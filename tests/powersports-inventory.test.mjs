@@ -205,6 +205,58 @@ test("browse preserves exact trim and applies numeric filters without inventing 
   );
 });
 
+test("LeadVenture universal XML uses header identity, usage, nested photos and typed metrics", () => {
+  const universal = `<feed><customer>11111</customer><item>
+    <id>unit-1</id><stocknumber>REUSED</stocknumber><location>Example Motors</location>
+    <manufacturer>Honda</manufacturer><year>2027</year><model_type>Dirt Bikes</model_type>
+    <model_name>CRF125F (Big Wheel)</model_name><model_typestyle>Trail</model_typestyle>
+    <price>3999.0000</price><condition>Excellent</condition><usage>New</usage>
+    <metric_type>Hours</metric_type><metric_value>12.5</metric_value>
+    <description><![CDATA[<b>Displacement:</b> 7.6 cu. in. (124.9 cc)</br>]]></description>
+    <link>https://dealer.example/inventory/unit-1</link>
+    <images><imageurl>https://images.example/one.jpg</imageurl><imageurl>https://images.example/two.jpg</imageurl></images>
+  </item><item>
+    <id>unit-2</id><stocknumber>REUSED</stocknumber><location>Example Motors</location>
+    <manufacturer>Honda</manufacturer><year>2025</year><model_type>Cruiser/V-Twin</model_type>
+    <model_name>Rebel 500</model_name><trim_name>ABS</trim_name>
+    <price>5000</price><condition>Good</condition><usage>Used</usage>
+    <metric_type>Miles</metric_type><metric_value>1200</metric_value>
+  </item></feed>`;
+  const univMapping = { ...map, __dealer_id: "11111", __dealer_location: "Example Motors" };
+  const parsed = (payload) => parseAndNormalizeInventoryXml(payload, univMapping);
+  const result = parsed(universal);
+  assert.equal(inventorySnapshotRejection(result, 2), null);
+  const [bike, cruiser] = result.records;
+  assert.deepEqual(
+    [bike.vehicleModel, bike.vehicleTrim, bike.vehicleMileage],
+    ["CRF125F", "Big Wheel", null],
+  );
+  assert.deepEqual(
+    [bike.rawRecord.condition, bike.rawRecord.engine_cc, bike.rawRecord.engine_hours],
+    ["new", "124.9", "12.5"],
+  );
+  assert.equal(bike.rawRecord.url, "https://dealer.example/inventory/unit-1");
+  assert.deepEqual(
+    bike.media.map((p) => p.mediaUrl),
+    ["https://images.example/one.jpg", "https://images.example/two.jpg"],
+  );
+  assert.deepEqual(
+    [
+      cruiser.vehicleBodyStyle,
+      cruiser.vehicleTrim,
+      cruiser.vehicleMileage,
+      cruiser.rawRecord.condition,
+      cruiser.rawRecord.powersports_subtype,
+    ],
+    ["Street bike", "ABS", 1200, "used", "Cruiser"],
+  );
+  assert.throws(() => parsed(universal.replace("11111", "22222")), /configured dealership/);
+  assert.throws(
+    () => parsed(universal.replace("Example Motors", "Other Dealer")),
+    /another location/,
+  );
+});
+
 test("saved searches still enforce powersports scope, exact trim and engine hours", () => {
   const search = {
     group: "motors",

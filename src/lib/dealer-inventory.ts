@@ -57,6 +57,7 @@ export type InventoryField =
 export type InventoryMapping = Partial<Record<InventoryField, string>> & {
   __provider?: string;
   __dealer_id?: string;
+  __dealer_location?: string;
   __dealer_city?: string;
   __dealer_state?: string;
   __dealer_postal_code?: string;
@@ -667,6 +668,10 @@ function parseDealerSpikeInventory(input: string, mapping: InventoryMapping): In
     removeNSPrefix: true,
     parseTagValue: false,
   }).parse(input);
+  const header = (tree as { feed?: Record<string, unknown> }).feed;
+  const customer = typeof header?.customer === "string" ? header.customer.trim() : "";
+  if (customer && mapping.__dealer_id && customer !== mapping.__dealer_id)
+    throw Error("Dealer Spike feed does not match the configured dealership.");
 
   const units: Record<string, unknown>[] = [];
   function collect(node: unknown) {
@@ -706,15 +711,31 @@ function parseDealerSpikeInventory(input: string, mapping: InventoryMapping): In
         )
         .map(clean)
         .find(Boolean) ?? "";
-    if (mapping.__dealer_id && field("dealerid", "locationid", "accountid") !== mapping.__dealer_id)
+    const unitDealer = field("dealerid", "locationid", "accountid") || customer;
+    if (mapping.__dealer_id && unitDealer !== mapping.__dealer_id)
       throw Error("Dealer Spike feed does not match the configured dealership.");
-    const rawType = field("type", "vehicletype", "itemtype", "unittype", "category", "bodytype");
-    const subtype = field("subtype", "itemsubtype", "class", "vehicleclass");
+    if (
+      mapping.__dealer_location &&
+      field("location").toLowerCase() !== mapping.__dealer_location.trim().toLowerCase()
+    )
+      throw Error("Dealer Spike contains inventory from another location.");
+    const rawType = field(
+      "type",
+      "vehicletype",
+      "itemtype",
+      "unittype",
+      "category",
+      "bodytype",
+      "modeltype",
+    );
+    const subtype =
+      field("subtype", "itemsubtype", "class", "vehicleclass", "modeltypestyle") ||
+      (/^cruiser[\s/]+v[\s-]*twin$/i.test(rawType) ? "Cruiser" : "");
     const type =
       /^motorcycles?$/i.test(rawType) &&
       /^(trail|off[ -]road|motocross|enduro|trials)$/i.test(subtype)
         ? "Dirt bike"
-        : normalizePowersportsType(`${rawType} ${subtype}`);
+        : (normalizePowersportsType(rawType) ?? normalizePowersportsType(subtype));
     if (!type) throw Error("Dealer Spike contains an unmapped vehicle type.");
     const make = powersportsMake(field("make", "manufacturer", "itemmake", "brand"));
     const exactModel = field("model", "itemmodel", "modelname");
@@ -722,13 +743,18 @@ function parseDealerSpikeInventory(input: string, mapping: InventoryMapping): In
       make,
       type,
       exactModel,
-      field("trim", "itemtrim", "variant"),
+      field("trim", "itemtrim", "variant", "trimname"),
     );
     const year = field("year", "modelyear", "itemyear");
     const stock = field("stocknumber", "stockno", "stock");
     const vin = normalizeVin(field("vin", "vehicleidentificationnumber"));
     const validVin = vin && /^[A-HJ-NPR-Z0-9]{17}$/.test(vin) ? vin : "";
-    const condition = field("condition", "usage", "usagestatus", "inventorytype").toLowerCase();
+    const condition = field("usage", "usagestatus", "inventorytype", "condition").toLowerCase();
+    const description = field("description", "dealerdescription", "comments");
+    const displacement = description
+      .match(/<(?:b|strong)>\s*Displacement\s*:?\s*<\/(?:b|strong)>([^<]*)/i)?.[1]
+      ?.match(/[\d,.]+\s*cc\b/i)?.[0];
+    const metricType = field("metrictype").toLowerCase();
     const availability = field("status", "availability", "inventorystatus").toLowerCase();
     const status = /^(sold|unavailable|inactive|out of stock)$/.test(availability)
       ? "removed"
@@ -752,7 +778,7 @@ function parseDealerSpikeInventory(input: string, mapping: InventoryMapping): In
               for (const [key, nested] of Object.entries(entry)) {
                 if (
                   Array.isArray(entry) ||
-                  /^(image|photo|picture|url|src|href|#text|@_url)$/i.test(key)
+                  /^(image|imageurl|photo|photourl|picture|url|src|href|#text|@_url)$/i.test(key)
                 )
                   append(nested);
               }
@@ -780,7 +806,7 @@ function parseDealerSpikeInventory(input: string, mapping: InventoryMapping): In
         ? String(number)
         : "";
     };
-    const url = field("vehicleurl", "itemurl", "detailurl", "vdpurl", "url").replace(
+    const url = field("vehicleurl", "itemurl", "detailurl", "vdpurl", "url", "link").replace(
       /^\/\//,
       "https://",
     );
@@ -790,7 +816,7 @@ function parseDealerSpikeInventory(input: string, mapping: InventoryMapping): In
       stock_number: stock,
       vin: validVin,
       title: [year, make, model, trim].filter(Boolean).join(" "),
-      description: field("description", "dealerdescription", "comments").replace(/<[^>]*>/g, " "),
+      description: description.replace(/<[^>]*>/g, " "),
       price: field("saleprice", "internetprice", "webprice", "itemprice", "price"),
       msrp: field("msrp", "retailprice").replace(/[$,]/g, ""),
       city: field("city", "dealercity") || clean(mapping.__dealer_city),
@@ -808,7 +834,12 @@ function parseDealerSpikeInventory(input: string, mapping: InventoryMapping): In
       model,
       year,
       trim,
-      mileage: numeric(field("mileage", "odometer", "miles"), 2_000_000, true),
+      mileage: numeric(
+        field("mileage", "odometer", "miles") ||
+          (metricType === "miles" ? field("metricvalue") : ""),
+        2_000_000,
+        true,
+      ),
       body_style: type,
       transmission: field("transmission"),
       drivetrain: field("drivetrain", "drivetype", "drive"),
@@ -818,8 +849,14 @@ function parseDealerSpikeInventory(input: string, mapping: InventoryMapping): In
       category_slug: categoryForPowersportsType(type),
       item_type: type,
       powersports_subtype: normalizePowersportsSubtype(type, subtype),
-      engine_cc: numeric(field("enginecc", "displacement", "enginedisplacement"), 20_000),
-      engine_hours: numeric(field("enginehours", "hours"), 100_000),
+      engine_cc: numeric(
+        field("enginecc", "displacement", "enginedisplacement") || displacement || "",
+        20_000,
+      ),
+      engine_hours: numeric(
+        field("enginehours", "hours") || (metricType === "hours" ? field("metricvalue") : ""),
+        100_000,
+      ),
       seats: numeric(field("seats", "seatcount", "passengercapacity"), 30, true),
       url: /^https:\/\//i.test(url) ? url : "",
     };
