@@ -1,5 +1,6 @@
 /** One website/app search contract. No router, server-function or tracking adapters. */
 import { normalizeBrowsePage } from "./classifieds-pagination.ts";
+import { isPowersportsCategory } from "../config/powersports.ts";
 import {
   isPetSelectionCompatible,
   normalizePetSpecies,
@@ -49,6 +50,14 @@ export type Search = {
   priceMax?: number | undefined;
   make?: string | undefined;
   model?: string | undefined;
+  trim?: string | undefined;
+  powersportsOnly?: boolean | undefined;
+  powersportsType?: string | undefined;
+  powersportsSubtype?: string | undefined;
+  engineCcMin?: number | undefined;
+  engineCcMax?: number | undefined;
+  engineHoursMax?: number | undefined;
+  seatsMin?: number | undefined;
   yearMin?: number | undefined;
   yearMax?: number | undefined;
   mileageMax?: number | undefined;
@@ -159,6 +168,14 @@ export const savedSearchFilterKeys: readonly (keyof Search)[] = [
   "priceMax",
   "make",
   "model",
+  "trim",
+  "powersportsOnly",
+  "powersportsType",
+  "powersportsSubtype",
+  "engineCcMin",
+  "engineCcMax",
+  "engineHoursMax",
+  "seatsMin",
   "yearMin",
   "yearMax",
   "mileageMax",
@@ -378,6 +395,14 @@ export function inputFromSearch(search: Search): ClassifiedBrowseInput {
     priceMax: search.priceMax ?? optionalNonNegativeNumber(search.homePrice?.split("||")[1]),
     make: search.make,
     model: search.model,
+    trim: search.trim,
+    powersportsOnly: search.powersportsOnly,
+    powersportsType: search.powersportsType,
+    powersportsSubtype: search.powersportsSubtype,
+    engineCcMin: search.engineCcMin,
+    engineCcMax: search.engineCcMax,
+    engineHoursMax: search.engineHoursMax,
+    seatsMin: search.seatsMin,
     yearMin: search.yearMin,
     yearMax: search.yearMax,
     mileageMax: mileageCeiling(search),
@@ -461,6 +486,14 @@ export function latestListingsInput(search: Search): ClassifiedBrowseInput {
 export const vehicleSearchKeys: readonly (keyof Search)[] = [
   "make",
   "model",
+  "trim",
+  "powersportsOnly",
+  "powersportsType",
+  "powersportsSubtype",
+  "engineCcMin",
+  "engineCcMax",
+  "engineHoursMax",
+  "seatsMin",
   "yearMin",
   "yearMax",
   "mileageMax",
@@ -573,7 +606,12 @@ export function normalizeBrowseSearch(search: Search): Search {
   const homes = next.category === "other-real-estate";
   const firearms = next.category === "firearms";
 
-  if (motors && next.itemDetailKey && next.itemDetailValue) next.vehicleMode = "results";
+  if (
+    isPowersportsCategory(next.category) ||
+    next.powersportsOnly ||
+    (motors && next.itemDetailKey && next.itemDetailValue)
+  )
+    next.vehicleMode = "results";
   if (!motors) clear(vehicleSearchKeys);
   if (!pets) clear(petSearchKeys);
   if (!jobs) clear(jobSearchKeys);
@@ -714,6 +752,15 @@ export function parseBrowseSearch(
     priceMax: numberParam(search, "priceMax"),
     make: stringParam(search, "make"),
     model: stringParam(search, "model"),
+    trim: stringParam(search, "trim", 80),
+    powersportsOnly:
+      search.powersportsOnly === true || search.powersportsOnly === "true" ? true : undefined,
+    powersportsType: stringParam(search, "powersportsType", 80),
+    powersportsSubtype: stringParam(search, "powersportsSubtype", 80),
+    engineCcMin: integerParam(search, "engineCcMin"),
+    engineCcMax: integerParam(search, "engineCcMax"),
+    engineHoursMax: numberParam(search, "engineHoursMax"),
+    seatsMin: integerParam(search, "seatsMin"),
     yearMin: integerParam(search, "yearMin"),
     yearMax: integerParam(search, "yearMax"),
     mileageMax: integerParam(search, "mileageMax"),

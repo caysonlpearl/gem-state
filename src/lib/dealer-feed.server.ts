@@ -1,3 +1,4 @@
+import { isPowersportsCategory, matchesPowersportsDetails } from "@/config/powersports";
 import { dealerInventoryPage } from "./vehicle-shopping";
 /* eslint-disable @typescript-eslint/no-explicit-any -- publication RPC is migration-backed */
 import { publicServerClient } from "./supabase-public.server";
@@ -5,6 +6,7 @@ import { marketCheckCard, matchesProviderFilters } from "./marketcheck.server";
 import { marketCheckDescription } from "./marketcheck-contract";
 import {
   DEALER_FEED_ID,
+  dealerFeedClassification,
   publishedFeedVehicle,
   type PublishedFeedDealer,
   type PublishedFeedVehicle,
@@ -33,18 +35,32 @@ export function canIncludeDealerFeed(data: ClassifiedBrowseInput) {
     !data.includeAllMocks &&
     !data.sellerSlug &&
     (!data.group || data.group === "motors") &&
-    (!data.category || data.category === "cars-trucks")
+    (!data.category ||
+      ["cars-trucks", "motorcycles", "powersports", "trailers"].includes(data.category))
   );
 }
 function cards(feed: Feed, data: ClassifiedBrowseInput): ClassifiedCard[] {
   return feed.vehicles.flatMap((row) => {
     const dealer = feed.dealers.find((d) => d.slug === row.dealer_slug);
     const vehicle = dealer && publishedFeedVehicle(row, dealer);
+    const classification = dealerFeedClassification(row);
+    if (data.category && classification.categorySlug !== data.category) return [];
+    if (data.powersportsOnly && !isPowersportsCategory(classification.categorySlug)) return [];
+    if (!matchesPowersportsDetails(classification.itemDetails, data)) return [];
+    if (
+      data.itemDetailKey &&
+      data.itemDetailValue &&
+      !classification.itemDetails[data.itemDetailKey]
+        ?.toLowerCase()
+        .includes(data.itemDetailValue.toLowerCase())
+    )
+      return [];
     if (!vehicle || !matchesProviderFilters(vehicle, data)) return [];
     const card = marketCheckCard(vehicle);
     return [
       {
         ...card,
+        ...classification,
         dealer: card.dealer
           ? { ...card.dealer, slug: dealer!.slug, logoUrl: dealer!.logo_url ?? null }
           : null,

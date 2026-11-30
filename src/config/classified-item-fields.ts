@@ -1,3 +1,5 @@
+import { powersportsTypesForCategory } from "./powersports.ts";
+
 export type ClassifiedItemField = {
   key: string;
   label: string;
@@ -97,11 +99,26 @@ export const firearmAccessoryTypes = [
   "Other accessories",
 ] as const;
 
+function powersportsItemFields(category: string): ClassifiedItemField[] {
+  return [
+    {
+      key: "itemType",
+      label: "Vehicle type",
+      options: powersportsTypesForCategory(category),
+      required: true,
+    },
+    { key: "powersportsSubtype", label: "Subtype" },
+    { key: "engineCc", label: "Engine displacement (cc)", placeholder: "686" },
+    { key: "engineHours", label: "Engine hours", placeholder: "120" },
+    { key: "seats", label: "Seat count", placeholder: "4" },
+  ];
+}
+
 export const classifiedItemFields: Record<string, ClassifiedItemField[]> = {
   "cars-trucks": [{ key: "itemType", label: "Vehicle category" }],
-  motorcycles: [{ key: "itemType", label: "Motorcycle type" }],
+  motorcycles: powersportsItemFields("motorcycles"),
   "rvs-campers": [{ key: "itemType", label: "RV or camper type" }],
-  powersports: [{ key: "itemType", label: "Powersports type" }],
+  powersports: powersportsItemFields("powersports"),
   "auto-parts": [{ key: "itemType", label: "Part or accessory type" }],
   trailers: [{ key: "itemType", label: "Trailer type" }],
   firearms: [
@@ -339,8 +356,15 @@ export function classifiedSubcategorySearch(category: string, value: string) {
     category,
     itemDetailKey: classifiedSubcategoryField(category).key,
     itemDetailValue: value,
-    ...(["cars-trucks", "motorcycles", "rvs-campers", "powersports", "auto-parts", "trailers"].includes(category)
-      ? {vehicleMode:"results" as const}
+    ...([
+      "cars-trucks",
+      "motorcycles",
+      "rvs-campers",
+      "powersports",
+      "auto-parts",
+      "trailers",
+    ].includes(category)
+      ? { vehicleMode: "results" as const }
       : {}),
   };
 }

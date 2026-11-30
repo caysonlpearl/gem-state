@@ -1,3 +1,13 @@
+import {
+  isPowersportsCategory,
+  powersportsTypeOptions,
+  powersportsTypesForCategory,
+  powersportsTransmissions,
+  powersportsDriveTypes,
+  powersportsMake,
+  powersportsModelAndTrim,
+  normalizePowersportsType,
+} from "@/config/powersports";
 import { z } from "zod";
 
 import { classifiedCategories, vehicleModelsByMake, vehicleOptions } from "@/config/classifieds";
@@ -7,9 +17,13 @@ import { findIdahoPlace } from "@/config/idaho-places";
 
 type NonEmpty = [string, ...string[]];
 const categorySlugs = classifiedCategories.map((category) => category.slug) as NonEmpty;
-const bodyStyles = [...vehicleOptions.bodyStyles] as NonEmpty;
-const transmissions = [...vehicleOptions.transmissions] as NonEmpty;
-const drivetrains = [...vehicleOptions.drivetrains] as NonEmpty;
+const bodyStyles = [...vehicleOptions.bodyStyles, ...powersportsTypeOptions] as NonEmpty;
+const transmissions = [
+  ...new Set([...vehicleOptions.transmissions, ...powersportsTransmissions]),
+] as NonEmpty;
+const drivetrains = [
+  ...new Set([...vehicleOptions.drivetrains, ...powersportsDriveTypes]),
+] as NonEmpty;
 const fuelTypes = [...vehicleOptions.fuelTypes] as NonEmpty;
 const titleStatuses = [...vehicleOptions.titleStatuses] as NonEmpty;
 const petPlacements = petPlacementTypes.map(([value]) => value) as NonEmpty;
@@ -55,13 +69,13 @@ export const classifiedListingSchema = z
         model: z.string().trim().min(1).max(80),
         year: z.number().int().min(1900).max(2100),
         trim: z.string().trim().max(80).optional(),
-        mileage: z.number().int().min(0).max(2_000_000),
-        bodyStyle: z.enum(bodyStyles),
-        transmission: z.enum(transmissions),
-        drivetrain: z.enum(drivetrains),
-        fuelType: z.enum(fuelTypes),
+        mileage: z.number().int().min(0).max(2_000_000).optional(),
+        bodyStyle: z.preprocess(emptyToUndefined, z.enum(bodyStyles).optional()),
+        transmission: z.preprocess(emptyToUndefined, z.enum(transmissions).optional()),
+        drivetrain: z.preprocess(emptyToUndefined, z.enum(drivetrains).optional()),
+        fuelType: z.preprocess(emptyToUndefined, z.enum(fuelTypes).optional()),
         exteriorColor: z.string().trim().max(50).optional(),
-        titleStatus: z.enum(titleStatuses),
+        titleStatus: z.preprocess(emptyToUndefined, z.enum(titleStatuses).optional()),
         vin: z.preprocess(
           emptyToUndefined,
           z
@@ -181,6 +195,63 @@ export const classifiedListingSchema = z
         message: "Vehicle details are required for motor listings.",
       });
     }
+    if (listing.vehicle) {
+      const vehicle = listing.vehicle;
+      if (isPowersportsCategory(listing.category)) {
+        const type = normalizePowersportsType(listing.itemDetails?.itemType ?? "");
+        if (!type || !powersportsTypesForCategory(listing.category).includes(type))
+          context.addIssue({
+            code: "custom",
+            path: ["itemDetails", "itemType"],
+            message: "Choose a vehicle type in this category.",
+          });
+        for (const [key, max, integer] of [
+          ["engineCc", 20_000, false],
+          ["engineHours", 100_000, false],
+          ["seats", 30, true],
+        ] as const) {
+          const raw = listing.itemDetails?.[key];
+          const value = Number(raw);
+          if (
+            raw &&
+            (!/^\d{1,6}(?:\.\d{1,2})?$/.test(raw) ||
+              value < 0 ||
+              value > max ||
+              (integer && (!Number.isInteger(value) || value < 1)))
+          )
+            context.addIssue({
+              code: "custom",
+              path: ["itemDetails", key],
+              message: "Enter a valid number.",
+            });
+        }
+      } else {
+        for (const key of [
+          "mileage",
+          "bodyStyle",
+          "transmission",
+          "drivetrain",
+          "fuelType",
+          "titleStatus",
+        ] as const) {
+          if (vehicle[key] == null)
+            context.addIssue({
+              code: "custom",
+              path: ["vehicle", key],
+              message: "This vehicle detail is required.",
+            });
+        }
+        if (
+          vehicle.bodyStyle &&
+          !(vehicleOptions.bodyStyles as readonly string[]).includes(vehicle.bodyStyle)
+        )
+          context.addIssue({
+            code: "custom",
+            path: ["vehicle", "bodyStyle"],
+            message: "Choose an automotive body style.",
+          });
+      }
+    }
     if (listing.category === "other-real-estate" && !listing.home) {
       context.addIssue({
         code: "custom",
@@ -269,6 +340,22 @@ export const classifiedListingSchema = z
     // Makes and models typed in any case are saved with the catalog's
     // spelling, so "toyota tacoma" lands on the Toyota Tacoma page.
     if (!located.vehicle) return located;
+    if (isPowersportsCategory(located.category)) {
+      const type = normalizePowersportsType(located.itemDetails?.itemType ?? "");
+      if (!type) return located;
+      const make = powersportsMake(located.vehicle.make);
+      const { model, trim } = powersportsModelAndTrim(
+        make,
+        type,
+        located.vehicle.model,
+        located.vehicle.trim ?? "",
+      );
+      return {
+        ...located,
+        itemDetails: { ...located.itemDetails, itemType: type },
+        vehicle: { ...located.vehicle, make, model, trim: trim || undefined, bodyStyle: type },
+      };
+    }
     const key = (value: string) => value.trim().toLowerCase();
     const make = vehicleOptions.makes.find((name) => key(name) === key(located.vehicle!.make));
     const model = make

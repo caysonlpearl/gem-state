@@ -49,7 +49,12 @@ const aliases = new Set([
   "employmentType",
   "jobSalaryMin",
 ]);
-const booleanKeys = new Set(["hasPhotos", "serviceLicenseRequired", "searchDescriptions"]);
+const booleanKeys = new Set([
+  "hasPhotos",
+  "serviceLicenseRequired",
+  "searchDescriptions",
+  "powersportsOnly",
+]);
 const active = (value: unknown) =>
   value !== undefined && value !== null && value !== "" && value !== false;
 const defined = (value: Record<string, unknown>) =>

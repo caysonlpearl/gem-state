@@ -1,3 +1,4 @@
+import { isPowersportsCategory, normalizePowersportsType } from "@/config/powersports";
 import { isMotorsCategory } from "@/lib/classifieds-display";
 import { isPetSubcategory, normalizePetSpecies, normalizePetSubcategory } from "@/config/pets";
 import type { ClassifiedListingInput } from "@/lib/classified-listing-contracts";
@@ -50,13 +51,16 @@ export function buildVehicle(
   form: ListingFormState,
 ): ClassifiedListingInput["vehicle"] | undefined {
   if (!isMotorsCategory(form.category)) return undefined;
+  const powersports = isPowersportsCategory(form.category);
   return {
     make: form.make,
     model: form.model,
     year: Number(form.year),
     trim: form.trim || undefined,
-    mileage: Number(form.mileage),
-    bodyStyle: form.bodyStyle as NonNullable<ClassifiedListingInput["vehicle"]>["bodyStyle"],
+    mileage: powersports && form.mileage.trim() === "" ? undefined : Number(form.mileage),
+    bodyStyle: (powersports
+      ? normalizePowersportsType(form.itemDetails.itemType ?? "")
+      : form.bodyStyle) as NonNullable<ClassifiedListingInput["vehicle"]>["bodyStyle"],
     transmission: form.transmission as NonNullable<
       ClassifiedListingInput["vehicle"]
     >["transmission"],

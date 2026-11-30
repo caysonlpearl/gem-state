@@ -1,3 +1,4 @@
+import { isPowersportsCategory, matchesPowersportsDetails } from "../config/powersports.ts";
 import { isHomepageVehicleListing } from "./homepage-listing-rows.ts";
 import type { ClassifiedBrowseInput } from "./classifieds.functions";
 import type { ListingCardSummary } from "./listing-card-summary";
@@ -39,7 +40,22 @@ export function matchesLandingCard(listing: ListingCardSummary, data: Classified
     !classifiedCategories.some((c) => c.slug === listing.categorySlug && c.group === "motors")
   )
     return false;
-  if (data.group === "motors" && !data.category && !isHomepageVehicleListing(listing)) return false;
+  if (data.powersportsOnly && !isPowersportsCategory(listing.categorySlug)) return false;
+  if (
+    data.group === "motors" &&
+    !data.category &&
+    !data.powersportsOnly &&
+    !isHomepageVehicleListing(listing)
+  )
+    return false;
+  if (!matchesPowersportsDetails(listing.itemDetails ?? {}, data)) return false;
+  if (
+    data.trim &&
+    !filterValues(data.trim).some(
+      (trim) => trim.toLowerCase() === listing.vehicle?.trim?.toLowerCase(),
+    )
+  )
+    return false;
   if (data.group === "classifieds" && listing.vehicle) return false;
   if (data.category && data.category !== listing.categorySlug) return false;
   if (data.homeTab && listing.home?.mode !== data.homeTab) return false;
@@ -128,8 +144,20 @@ export function matchesLandingCard(listing: ListingCardSummary, data: Classified
   ] as const) {
     if (filter && firearmDetails?.[key]?.toLowerCase() !== filter.toLowerCase()) return false;
   }
-  if (data.make && !filterValues(data.make).includes(listing.vehicle?.make ?? "")) return false;
-  if (data.model && !filterValues(data.model).includes(listing.vehicle?.model ?? "")) return false;
+  const powersportsScope = data.powersportsOnly || isPowersportsCategory(data.category);
+  for (const [filter, value] of [
+    [data.make, listing.vehicle?.make],
+    [data.model, listing.vehicle?.model],
+  ]) {
+    if (!filter) continue;
+    const values = filterValues(filter);
+    if (
+      !values.some((option) =>
+        powersportsScope ? option.toLowerCase() === value?.toLowerCase() : option === value,
+      )
+    )
+      return false;
+  }
   if (data.yearMin != null && (listing.vehicle?.year ?? -1) < data.yearMin) return false;
   if (
     data.yearMax != null &&

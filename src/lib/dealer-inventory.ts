@@ -1,4 +1,11 @@
-import { XMLValidator } from "fast-xml-parser";
+import { XMLParser, XMLValidator } from "fast-xml-parser";
+import {
+  categoryForPowersportsType,
+  normalizePowersportsSubtype,
+  normalizePowersportsType,
+  powersportsMake,
+  powersportsModelAndTrim,
+} from "../config/powersports.ts";
 
 export type InventorySourceType = "manual_upload" | "file_url" | "sftp" | "api" | "webhook";
 export type InventoryFileFormat = "csv" | "xml" | "json";
@@ -50,6 +57,9 @@ export type InventoryField =
 export type InventoryMapping = Partial<Record<InventoryField, string>> & {
   __provider?: string;
   __dealer_id?: string;
+  __dealer_city?: string;
+  __dealer_state?: string;
+  __dealer_postal_code?: string;
 };
 
 export const defaultInventoryMapping: InventoryMapping = {
@@ -615,6 +625,7 @@ export function parseAndNormalizeInventoryXml(
   input: string,
   mapping: InventoryMapping = {},
 ): InventoryParseResult {
+  if (mapping.__provider === "dealerspike") return parseDealerSpikeInventory(input, mapping);
   const rows = rowsFromXml(input);
   if (mapping.__provider !== "motive") return normalizeInventoryRows(rows, mapping);
   if (!mapping.__dealer_id || rows.some((row) => row.dealerid !== mapping.__dealer_id))
@@ -642,6 +653,180 @@ export function parseAndNormalizeInventoryXml(
       ...mapping,
       photos: "photos",
     },
+    { allowUnpriced: true },
+  );
+}
+
+function parseDealerSpikeInventory(input: string, mapping: InventoryMapping): InventoryParseResult {
+  if (/<!DOCTYPE|<!ENTITY/i.test(input))
+    throw Error("XML declarations and entities are not allowed.");
+  if (XMLValidator.validate(input) !== true)
+    throw Error("Inventory XML is malformed or incomplete.");
+  const tree: unknown = new XMLParser({
+    ignoreAttributes: false,
+    removeNSPrefix: true,
+    parseTagValue: false,
+  }).parse(input);
+
+  const units: Record<string, unknown>[] = [];
+  function collect(node: unknown) {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const entry of node) collect(entry);
+      return;
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (/^(unit|vehicle|listing|inventoryitem|inventoryunit|item)$/i.test(key)) {
+        const candidates = Array.isArray(value) ? value : [value];
+        for (const candidate of candidates) {
+          if (!candidate || typeof candidate !== "object" || Array.isArray(candidate))
+            throw Error("Dealer Spike contains an invalid inventory unit.");
+          units.push(candidate as Record<string, unknown>);
+        }
+      } else {
+        collect(value);
+      }
+    }
+  }
+  collect(tree);
+  if (units.length === 0) throw Error("Dealer Spike XML contains no inventory units.");
+  const rows = units.map((unit) => {
+    const fields = Object.fromEntries(
+      Object.entries(unit).map(([key, value]) => [
+        key.toLowerCase().replace(/[^a-z0-9]/g, ""),
+        value,
+      ]),
+    );
+    const field = (...keys: string[]) =>
+      keys
+        .map((key) => fields[key])
+        .filter(
+          (value): value is string | number =>
+            typeof value === "string" || typeof value === "number",
+        )
+        .map(clean)
+        .find(Boolean) ?? "";
+    if (mapping.__dealer_id && field("dealerid", "locationid", "accountid") !== mapping.__dealer_id)
+      throw Error("Dealer Spike feed does not match the configured dealership.");
+    const rawType = field("type", "vehicletype", "itemtype", "unittype", "category", "bodytype");
+    const subtype = field("subtype", "itemsubtype", "class", "vehicleclass");
+    const type =
+      /^motorcycles?$/i.test(rawType) &&
+      /^(trail|off[ -]road|motocross|enduro|trials)$/i.test(subtype)
+        ? "Dirt bike"
+        : normalizePowersportsType(`${rawType} ${subtype}`);
+    if (!type) throw Error("Dealer Spike contains an unmapped vehicle type.");
+    const make = powersportsMake(field("make", "manufacturer", "itemmake", "brand"));
+    const exactModel = field("model", "itemmodel", "modelname");
+    const { model, trim } = powersportsModelAndTrim(
+      make,
+      type,
+      exactModel,
+      field("trim", "itemtrim", "variant"),
+    );
+    const year = field("year", "modelyear", "itemyear");
+    const stock = field("stocknumber", "stockno", "stock");
+    const vin = normalizeVin(field("vin", "vehicleidentificationnumber"));
+    const validVin = vin && /^[A-HJ-NPR-Z0-9]{17}$/.test(vin) ? vin : "";
+    const condition = field("condition", "usage", "usagestatus", "inventorytype").toLowerCase();
+    const availability = field("status", "availability", "inventorystatus").toLowerCase();
+    const status = /^(sold|unavailable|inactive|out of stock)$/.test(availability)
+      ? "removed"
+      : /^(on order|in transit|coming soon|pre[ -]?order)$/.test(availability)
+        ? "pending"
+        : !availability || availability === "for sale"
+          ? "active"
+          : Object.hasOwn(STATUS_ALIASES, availability)
+            ? STATUS_ALIASES[availability]
+            : null;
+    if (!status) throw Error("Dealer Spike contains an unmapped inventory status.");
+    const photos = [
+      field("imageurl", "photourl", "imageurls", "itemthumbnailurl"),
+      ...Object.entries(unit)
+        .filter(([key]) => /^(images?|photos?|pictures?)$/i.test(key))
+        .flatMap(([, value]) => {
+          const links: string[] = [];
+          function append(entry: unknown) {
+            if (typeof entry === "string") links.push(entry);
+            else if (entry && typeof entry === "object") {
+              for (const [key, nested] of Object.entries(entry)) {
+                if (
+                  Array.isArray(entry) ||
+                  /^(image|photo|picture|url|src|href|#text|@_url)$/i.test(key)
+                )
+                  append(nested);
+              }
+            }
+          }
+          append(value);
+          return links;
+        }),
+    ]
+      .flatMap((value) => value.split(/\s*[|;\n]\s*|,\s*(?=https?:\/\/|\/\/)/i))
+      .map((value) => clean(value).replace(/^\/\//, "https://"))
+      .filter(
+        (value) =>
+          /^https:\/\//i.test(value) && !/[?&](?:api_?key|key|token|access_token)=/i.test(value),
+      );
+    const numeric = (value: string, limit: number, integer = false) => {
+      const raw = value.match(
+        /^([\d,]+(?:\.\d{1,2})?)\s*(?:cc|hours?|hrs?|miles?|mi|seats?)?$/i,
+      )?.[1];
+      const number = Number(raw?.replaceAll(",", ""));
+      return Number.isFinite(number) &&
+        number >= 0 &&
+        number <= limit &&
+        (!integer || Number.isInteger(number))
+        ? String(number)
+        : "";
+    };
+    const url = field("vehicleurl", "itemurl", "detailurl", "vdpurl", "url").replace(
+      /^\/\//,
+      "https://",
+    );
+    return {
+      source_record_key:
+        field("id", "unitid", "inventoryid", "productid", "itemid") || stock || validVin,
+      stock_number: stock,
+      vin: validVin,
+      title: [year, make, model, trim].filter(Boolean).join(" "),
+      description: field("description", "dealerdescription", "comments").replace(/<[^>]*>/g, " "),
+      price: field("saleprice", "internetprice", "webprice", "itemprice", "price"),
+      msrp: field("msrp", "retailprice").replace(/[$,]/g, ""),
+      city: field("city", "dealercity") || clean(mapping.__dealer_city),
+      state: field("state", "dealerstate") || clean(mapping.__dealer_state),
+      postal_code: (
+        field("zip", "zipcode", "postalcode") || clean(mapping.__dealer_postal_code)
+      ).replace(/^(\d{5})-\d{4}$/, "$1"),
+      status,
+      condition: /^(new|n)$/.test(condition)
+        ? "new"
+        : /^(used|u|pre.?owned|certified)$/.test(condition)
+          ? "used"
+          : "",
+      make,
+      model,
+      year,
+      trim,
+      mileage: numeric(field("mileage", "odometer", "miles"), 2_000_000, true),
+      body_style: type,
+      transmission: field("transmission"),
+      drivetrain: field("drivetrain", "drivetype", "drive"),
+      fuel_type: field("fueltype", "fuel"),
+      exterior_color: field("color", "exteriorcolor", "primarycolor"),
+      photos: [...new Set(photos)].slice(0, 80).join("|"),
+      category_slug: categoryForPowersportsType(type),
+      item_type: type,
+      powersports_subtype: normalizePowersportsSubtype(type, subtype),
+      engine_cc: numeric(field("enginecc", "displacement", "enginedisplacement"), 20_000),
+      engine_hours: numeric(field("enginehours", "hours"), 100_000),
+      seats: numeric(field("seats", "seatcount", "passengercapacity"), 30, true),
+      url: /^https:\/\//i.test(url) ? url : "",
+    };
+  });
+  return normalizeInventoryRows(
+    rows,
+    { source_record_key: "source_record_key" },
     { allowUnpriced: true },
   );
 }
