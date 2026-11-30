@@ -144,8 +144,20 @@ export function matchesLandingCard(listing: ListingCardSummary, data: Classified
   ] as const) {
     if (filter && firearmDetails?.[key]?.toLowerCase() !== filter.toLowerCase()) return false;
   }
-  if (data.make && !filterValues(data.make).includes(listing.vehicle?.make ?? "")) return false;
-  if (data.model && !filterValues(data.model).includes(listing.vehicle?.model ?? "")) return false;
+  const powersportsScope = data.powersportsOnly || isPowersportsCategory(data.category);
+  for (const [filter, value] of [
+    [data.make, listing.vehicle?.make],
+    [data.model, listing.vehicle?.model],
+  ]) {
+    if (!filter) continue;
+    const values = filterValues(filter);
+    if (
+      !values.some((option) =>
+        powersportsScope ? option.toLowerCase() === value?.toLowerCase() : option === value,
+      )
+    )
+      return false;
+  }
   if (data.yearMin != null && (listing.vehicle?.year ?? -1) < data.yearMin) return false;
   if (
     data.yearMax != null &&

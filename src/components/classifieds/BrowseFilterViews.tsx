@@ -2409,7 +2409,8 @@ export function VehicleResultsPage({
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
             <p className="text-[13px] text-muted-foreground">
-              <strong className="numeric text-foreground">{result.total}</strong> {resultNoun}
+              <strong className="numeric text-foreground">{result.total}</strong>{" "}
+              {powersports ? (result.total === 1 ? "listing" : "listings") : resultNoun}
             </p>
             <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
               Sort by

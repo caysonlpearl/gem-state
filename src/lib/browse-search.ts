@@ -1,6 +1,6 @@
-import { isPowersportsCategory } from "@/config/powersports";
 /** One website/app search contract. No router, server-function or tracking adapters. */
 import { normalizeBrowsePage } from "./classifieds-pagination.ts";
+import { isPowersportsCategory } from "../config/powersports.ts";
 import {
   isPetSelectionCompatible,
   normalizePetSpecies,

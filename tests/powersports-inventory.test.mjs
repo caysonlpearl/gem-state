@@ -13,6 +13,7 @@ import {
 } from "../src/lib/dealer-inventory.ts";
 import { dealerFeedClassification } from "../src/lib/dealer-feed-contract.ts";
 import { normalizeClassifiedBrowseInput } from "../src/lib/classified-browse-contract.ts";
+import { matchesShoppingSearch } from "../src/lib/shopping-contract.ts";
 import { loadSourceModule } from "./helpers/load-source-module.mjs";
 
 const map = {
@@ -198,5 +199,38 @@ test("browse preserves exact trim and applies numeric filters without inventing 
   assert.equal(
     dealerFeedClassification({ ...row, category_slug: undefined }).categorySlug,
     "cars-trucks",
+  );
+});
+
+test("saved searches still enforce powersports scope, exact trim and engine hours", () => {
+  const search = {
+    group: "motors",
+    powersportsOnly: "true",
+    make: "honda",
+    model: "pioneer 700-4",
+    powersportsType: "Side-by-side",
+    trim: "deluxe",
+    engineHoursMax: 105.5,
+  };
+  const listing = {
+    id: "fixture-side-by-side",
+    title: "2026 Honda Pioneer 700-4 Deluxe",
+    categorySlug: "powersports",
+    createdAt: "2026-11-30T12:00:00Z",
+    vehicle: { make: "Honda", model: "Pioneer 700-4", trim: "Deluxe" },
+    itemDetails: { itemType: "Side-by-side", engineHours: "105.4" },
+  };
+  assert.equal(matchesShoppingSearch(listing, search), true);
+  assert.equal(matchesShoppingSearch({ ...listing, categorySlug: "cars-trucks" }, search), false);
+  assert.equal(
+    matchesShoppingSearch({ ...listing, vehicle: { ...listing.vehicle, trim: "Forest" } }, search),
+    false,
+  );
+  assert.equal(
+    matchesShoppingSearch(
+      { ...listing, itemDetails: { ...listing.itemDetails, engineHours: "106" } },
+      search,
+    ),
+    false,
   );
 });
