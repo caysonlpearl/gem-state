@@ -32,6 +32,7 @@ const units = [
   ["Motorcycle Trailers", "Open", "Karavan", "KHD"],
   ["Personal Watercraft", "Performance", "BRP Sea-Doo", "RXP-X"],
   ["Snowmobile", "Mountain", "Ski Doo", "Summit"],
+  ["Off-road buggies", "Recreation", "Example Motors", "Trail Runner 700"],
 ];
 const unit = ([type, subtype, make, model], id, status = "In Stock") => `<Unit id="U${id}">
   <DealerID>1234</DealerID><Type>${type}</Type><Class>${subtype}</Class><Make>${make}</Make><Model>${model}</Model>
@@ -107,6 +108,7 @@ test("Dealer Spike XML routes every fixture type and keeps trim, specifications,
       "trailers",
       "powersports",
       "powersports",
+      "powersports",
     ],
   );
   assert.deepEqual(
@@ -137,6 +139,7 @@ test("Dealer Spike XML routes every fixture type and keeps trim, specifications,
   assert.ok(!("cost" in r.raw_record) && !("internalnotes" in r.raw_record));
   assert.equal(rows[6].vehicle_make, "Sea-Doo");
   assert.equal(rows[7].vehicle_make, "Ski-Doo");
+  assert.equal(rows[8].vehicle_model, "Trail Runner 700");
 });
 
 test("Dealer Spike rejects unknown types, malformed or wrong-dealer snapshots and keeps unavailable units off-market", () => {
