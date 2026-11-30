@@ -114,6 +114,12 @@ test("public RPC requires authorization and exposes only safe current eligible i
     await db.exec(`
       CREATE TABLE classified_listing_details(item_details jsonb,vehicle_trim text);
       CREATE TABLE dealer_inventory_controls(dealer_id uuid,vehicle_key text,visibility text);
+      CREATE FUNCTION public.assert_current_account_access() RETURNS void LANGUAGE plpgsql AS $$
+      BEGIN
+        IF current_setting('bluebird_test.account_access', true) = 'blocked' THEN
+          RAISE EXCEPTION 'account access is blocked';
+        END IF;
+      END $$;
       CREATE FUNCTION dealer_inventory_vehicle_key(text,uuid,text) RETURNS text LANGUAGE sql
       IMMUTABLE AS 'SELECT coalesce($1,$2::text || $3)';
     `);
@@ -126,6 +132,12 @@ test("public RPC requires authorization and exposes only safe current eligible i
         "utf8",
       ),
     );
+    await db.exec("SET bluebird_test.account_access = 'blocked'; SET ROLE authenticated;");
+    await assert.rejects(
+      db.query("SELECT public.read_published_dealer_inventory()"),
+      /account access is blocked/,
+    );
+    await db.exec("RESET ROLE; RESET bluebird_test.account_access;");
     await db.query("INSERT INTO classified_listing_details VALUES ($1, 'Deluxe'), ($2, 'Base')", [
       { engineCc: "675", engineHours: "102.5", seats: "4" },
       { engineCc: "bad", engineHours: "9", seats: "2" },

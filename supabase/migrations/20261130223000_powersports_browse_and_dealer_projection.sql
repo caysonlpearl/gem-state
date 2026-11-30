@@ -23,6 +23,7 @@ CREATE INDEX classified_listing_details_trim_idx
 CREATE OR REPLACE FUNCTION public.read_published_dealer_inventory(
   _record_id uuid DEFAULT NULL, _dealer_slug text DEFAULT NULL, _full_photos boolean DEFAULT false
 ) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT public.assert_current_account_access(); -- bluebird-account-boundary-v1
   WITH dealers AS (
     SELECT p.source_id, p.slug, coalesce(d.display_name,p.display_name) display_name,
       coalesce(d.website,p.website) website,coalesce(d.phone,p.phone) phone,coalesce(d.address_line1,p.address_line1) address_line1,

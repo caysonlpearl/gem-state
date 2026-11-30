@@ -5,6 +5,7 @@ import { parseBrowseSearch } from "../src/lib/browse-search.ts";
 import { normalizeClassifiedBrowseInput } from "../src/lib/classified-browse-contract.ts";
 import { mergeDealerFeedVehicles } from "../src/lib/dealer-feed-contract.ts";
 import { hasClassifiedRadiusCenter } from "../src/config/classifieds.ts";
+import { isPowersportsCategory, powersportsCatalogOptions } from "../src/config/powersports.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -193,6 +194,8 @@ function harness({
     normalizeBrowsePage,
     parseBrowseSearch,
     normalizeClassifiedBrowseInput,
+    isPowersportsCategory,
+    powersportsCatalogOptions,
     CLASSIFIEDS_MERGE_READ_LIMIT,
     comparableJobPay,
     PAGE_SIZE: 24,
