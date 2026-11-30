@@ -21,7 +21,7 @@ The authorized Motive feed is configured in the private `dealer_inventory_source
 
 ### Dealer Spike powersports XML
 
-Use source type `file_url`, format `xml`, and mapping profile `{"__provider":"dealerspike"}`. Set `__dealer_id` when the export includes a consistent dealer ID, and supply `__dealer_city`, `__dealer_state`, and `__dealer_postal_code` if the export omits the location. Keep the feed URL private. Confirm the actual provider snapshot contains the expected dealer, unit types and counts before enabling scheduled imports or public listings.
+Use source type `file_url`, format `xml`, and mapping profile `{"__provider":"dealerspike"}`. Bind a LeadVenture universal feed to its `customer` header with `__dealer_id` and its item `location` with `__dealer_location`. Supply `__dealer_city`, `__dealer_state`, and `__dealer_postal_code` if the individual items omit these fields. Keep the feed URL private. Confirm the actual provider snapshot contains the expected dealer, unit types and counts before enabling scheduled imports or public listings.
 
 Street bikes, dirt bikes and scooters appear under Motorcycles. ATVs, side-by-sides, snowmobiles, personal watercraft and off-road buggies appear under Powersports. Motorcycle trailers appear under Trailers. Feed-supplied year, make, model, trim and supported specs carry through to search and listing details. Apply `20261130223000_powersports_browse_and_dealer_projection.sql` before deploying this browse and feed code.
 

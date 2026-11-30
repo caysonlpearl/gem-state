@@ -1,11 +1,13 @@
 export const powersportsTypes = {
   "Street bike": [
     "Adventure",
+    "Classic",
     "Cruiser",
     "Dual sport",
     "MiniMOTO",
     "Naked",
     "Sport",
+    "Sport touring",
     "Standard",
     "Touring",
   ],
@@ -84,8 +86,15 @@ export function normalizePowersportsType(input: string): PowersportsType | undef
 export function normalizePowersportsSubtype(type: PowersportsType, input: string) {
   const value = input.trim();
   if (!value) return "";
+  const aliases: Record<string, string> = {
+    "adventure bike": "Adventure",
+    "super sport": "Sport",
+    "touring bike": "Touring",
+  };
+  const key = value.toLowerCase();
+  const comparable = Object.hasOwn(aliases, key) ? aliases[key].toLowerCase() : key;
   const exact = (powersportsTypes[type] as readonly string[]).find(
-    (entry) => entry.toLowerCase() === value.toLowerCase(),
+    (entry) => entry.toLowerCase() === comparable,
   );
   if (exact) return exact;
   if (/rec(?:reation)?[\s/]+utility|work\s*(?:&|and)\s*play/i.test(value)) return "Utility";
@@ -300,7 +309,14 @@ export function powersportsModelAndTrim(
   );
   return {
     model: family ?? exact,
-    trim: trim.trim() || (family ? exact.slice(family.length).trim() : ""),
+    trim:
+      trim.trim() ||
+      (family
+        ? exact
+            .slice(family.length)
+            .trim()
+            .replace(/^\(([^()]+)\)$/, "$1")
+        : ""),
   };
 }
 
