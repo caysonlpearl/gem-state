@@ -1,3 +1,4 @@
+import { isPowersportsCategory } from "@/config/powersports";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { findIdahoPlace } from "@/config/idaho-places";
 import { isMotorsCategory } from "@/lib/classifieds-display";
@@ -59,7 +60,31 @@ export function useListingFormState(
   }, [props.mode === "edit" ? props.listingId : null]);
 
   const set = (key: keyof ListingFormState, value: string | Record<string, string>) =>
-    setForm((current) => ({ ...current, [key]: value }) as ListingFormState);
+    setForm((current) => {
+      if (
+        key === "category" &&
+        typeof value === "string" &&
+        isPowersportsCategory(value) !== isPowersportsCategory(current.category)
+      ) {
+        const nextPowersports = isPowersportsCategory(value);
+        return {
+          ...current,
+          category: value,
+          bodyStyle: "",
+          drivetrain: "",
+          itemDetails: {},
+          transmission: nextPowersports ? "" : "Automatic",
+          titleStatus: nextPowersports ? "" : "Clean",
+        };
+      }
+      if (
+        key === "category" &&
+        value !== current.category &&
+        isPowersportsCategory(current.category)
+      )
+        return { ...current, category: String(value), itemDetails: {} };
+      return { ...current, [key]: value } as ListingFormState;
+    });
 
   // Idaho sellers pick their city from the full list of Idaho places; the
   // region follows from it. Other states keep free-text city and area.

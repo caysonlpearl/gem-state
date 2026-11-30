@@ -19,6 +19,27 @@ export type PublishedFeedDealer = {
 };
 export type PublishedFeedVehicle = Record<string, unknown> & { id: string; dealer_slug: string };
 
+export function dealerFeedClassification(row: PublishedFeedVehicle) {
+  const slug = row.category_slug;
+  const categorySlug =
+    slug === "motorcycles" || slug === "powersports" || slug === "trailers" ? slug : "cars-trucks";
+  const categoryName = {
+    motorcycles: "Motorcycles",
+    powersports: "Powersports",
+    trailers: "Trailers",
+    "cars-trucks": "Cars & Trucks",
+  }[categorySlug];
+  const facts = row.item_details;
+  const itemDetails: Record<string, string> = {};
+  if (categorySlug !== "cars-trucks" && facts && typeof facts === "object") {
+    for (const key of ["itemType", "powersportsSubtype", "engineCc", "engineHours", "seats"]) {
+      const fact = (facts as Record<string, unknown>)[key];
+      if (typeof fact === "string" && fact.trim()) itemDetails[key] = fact.trim().slice(0, 80);
+    }
+  }
+  return { categorySlug, categoryName, itemDetails };
+}
+
 /** Shared vehicle presentation, with explicit direct-dealer provenance. */
 export function publishedFeedVehicle(
   row: PublishedFeedVehicle,

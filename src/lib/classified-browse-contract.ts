@@ -73,6 +73,14 @@ export type ClassifiedBrowseInput = {
   priceMax?: number | undefined;
   make?: string | undefined;
   model?: string | undefined;
+  trim?: string | undefined;
+  powersportsOnly?: boolean | undefined;
+  powersportsType?: string | undefined;
+  powersportsSubtype?: string | undefined;
+  engineCcMin?: number | undefined;
+  engineCcMax?: number | undefined;
+  engineHoursMax?: number | undefined;
+  seatsMin?: number | undefined;
   yearMin?: number | undefined;
   yearMax?: number | undefined;
   mileageMax?: number | undefined;
@@ -198,6 +206,14 @@ export const normalizeClassifiedBrowseInput = (
   priceMax: num(input?.priceMax),
   make: text(input?.make),
   model: text(input?.model),
+  trim: text(input?.trim, 80),
+  powersportsOnly: input?.powersportsOnly === true ? true : undefined,
+  powersportsType: text(input?.powersportsType, 80),
+  powersportsSubtype: text(input?.powersportsSubtype, 80),
+  engineCcMin: integerNum(input?.engineCcMin),
+  engineCcMax: integerNum(input?.engineCcMax),
+  engineHoursMax: num(input?.engineHoursMax),
+  seatsMin: integerNum(input?.seatsMin),
   yearMin: integerNum(input?.yearMin),
   yearMax: integerNum(input?.yearMax),
   mileageMax: integerNum(input?.mileageMax),

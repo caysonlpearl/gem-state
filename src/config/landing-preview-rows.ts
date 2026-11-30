@@ -163,7 +163,7 @@ export const vehicleShowcaseRows: LandingPreviewRow[] = [
   showcaseRow(
     "Motorcycles & powersports",
     "Shop powersports",
-    "/browse?group=motors&vehicleMode=results&state=ID&bodyStyle=Motorcycle||ATV",
+    "/browse?group=motors&vehicleMode=results&powersportsOnly=true",
     [],
   ),
   showcaseRow(

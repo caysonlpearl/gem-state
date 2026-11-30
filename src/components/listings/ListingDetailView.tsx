@@ -37,6 +37,7 @@ import {
   fieldsForClassifiedItem,
 } from "@/config/classified-item-fields";
 import { formatUsd } from "@/config/fees";
+import { isPowersportsCategory } from "@/config/powersports";
 import { retailSavings } from "@/lib/retail-savings";
 import { hasApprovedDealer } from "@/lib/vehicle-shopping";
 import {
@@ -961,7 +962,9 @@ function TrustSafetyCard({ listing }: { listing: ClassifiedDetail }) {
       )}
       {isVehicle && (
         <p className="mt-3 text-[11px] leading-relaxed text-white/75">
-          Vehicle buyers should also verify title, mileage, condition, and ownership paperwork.
+          {isPowersportsCategory(listing.categorySlug)
+            ? "Verify operating hours or mileage, condition, and ownership paperwork."
+            : "Vehicle buyers should also verify title, mileage, condition, and ownership paperwork."}
         </p>
       )}
     </section>
@@ -1019,6 +1022,11 @@ function ListingDetailContent({
   const vehicle = listing.vehicle;
   const marketCheck = listing.externalVehicle;
   const isVehicle = Boolean(vehicle);
+  const powersports = isPowersportsCategory(listing.categorySlug);
+  const engineSize = listing.itemDetails?.engineCc ? `${listing.itemDetails.engineCc} cc` : null;
+  const engineHours = listing.itemDetails?.engineHours
+    ? `${listing.itemDetails.engineHours} hr`
+    : null;
   // Cars and trucks link to their make and model page.
   const pageMake = listing.categorySlug === "cars-trucks" ? canonicalMake(vehicle?.make) : null;
   const pageModel = pageMake ? canonicalModel(pageMake, vehicle?.model) : null;
@@ -1029,7 +1037,15 @@ function ListingDetailContent({
       : (conditionLabels[listing.condition] ?? listing.condition);
   const specRows: [string, string][] = vehicle
     ? ([
-        ["Body style", vehicle.bodyStyle],
+        [
+          listing.itemDetails?.itemType ? "Vehicle type" : "Body style",
+          listing.itemDetails?.itemType || vehicle.bodyStyle,
+        ],
+        ["Subtype", listing.itemDetails?.powersportsSubtype],
+        ["Trim", vehicle.trim],
+        ["Engine displacement", engineSize],
+        ["Engine hours", engineHours],
+        ["Seats", listing.itemDetails?.seats],
         ["Transmission", vehicle.transmission],
         ["Drivetrain", vehicle.drivetrain],
         ["Fuel", vehicle.fuelType],
@@ -1318,6 +1334,20 @@ function ListingDetailContent({
                   icon={<Gauge size={16} className="text-primary" />}
                 />
               )}
+              {engineSize && (
+                <QuickFact
+                  label="Engine displacement"
+                  value={engineSize}
+                  icon={<Wrench size={16} className="text-primary" />}
+                />
+              )}
+              {engineHours && (
+                <QuickFact
+                  label="Engine hours"
+                  value={engineHours}
+                  icon={<Clock size={16} className="text-primary" />}
+                />
+              )}
               {vehicle?.transmission && (
                 <QuickFact
                   label="Transmission"
@@ -1448,8 +1478,10 @@ function ListingDetailContent({
                   public place and verify the vehicle and paperwork before paying.
                 </li>
                 <li className="flex items-start gap-2">
-                  <Gauge size={16} className="mt-0.5 shrink-0 text-primary" /> Confirm mileage,
-                  title status, condition, and any fees with the seller.
+                  <Gauge size={16} className="mt-0.5 shrink-0 text-primary" />
+                  {powersports
+                    ? "Confirm operating hours or mileage, condition, ownership, and any fees with the seller."
+                    : "Confirm mileage, title status, condition, and any fees with the seller."}
                 </li>
                 <li className="flex items-start gap-2">
                   <Flag size={16} className="mt-0.5 shrink-0 text-primary" /> Report anything
@@ -1487,7 +1519,9 @@ function ListingDetailContent({
             <VehiclePriceInsight key={listing.id} listingId={listing.id} />
           ) : null}
 
-          <VehicleHistoryCard vehicle={vehicle} />
+          {!powersports && listing.itemDetails?.itemType !== "Motorcycle trailer" && (
+            <VehicleHistoryCard vehicle={vehicle} />
+          )}
 
           <TrustSafetyCard listing={listing} />
         </aside>

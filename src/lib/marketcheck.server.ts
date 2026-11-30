@@ -242,6 +242,7 @@ export function matchesProviderFilters(listing: MarketCheckListing, data: Classi
     selectedValues.length === 0 || selectedValues.includes(lower(actual));
   if (!equalsAny(selected(data.make), listing.build.make)) return false;
   if (!equalsAny(selected(data.model), listing.build.model)) return false;
+  if (!equalsAny(selected(data.trim), listing.build.trim)) return false;
   if (!matchesBodyStyle(selected(data.bodyStyle), listing.build.bodyType)) return false;
   if (!equalsAny(selected(data.transmission), listing.build.transmission)) return false;
   if (!equalsAny(selected(data.drivetrain), listing.build.drivetrain)) return false;
@@ -539,7 +540,17 @@ async function cachedSearchListing(
 
 export function canIncludeMarketCheck(data: ClassifiedBrowseInput) {
   if (data.includeAllMocks || data.sellerSlug || data.dealerSlug) return false;
-  if (data.category !== "cars-trucks" && data.group !== "motors") return false;
+  if (
+    data.powersportsOnly ||
+    data.powersportsType ||
+    data.powersportsSubtype ||
+    data.engineCcMin != null ||
+    data.engineCcMax != null ||
+    data.engineHoursMax != null ||
+    data.seatsMin != null
+  )
+    return false;
+  if (data.category ? data.category !== "cars-trucks" : data.group !== "motors") return false;
   if (data.group && data.group !== "motors") return false;
   return true;
 }

@@ -111,15 +111,31 @@ test("public RPC requires authorization and exposes only safe current eligible i
       CREATE TABLE dealer_profiles(id uuid,display_name text,website text,phone text,address_line1 text,city text,state text,postal_code text,owner_user_id uuid,logo_url text,email text,status text);
       CREATE TABLE account_contact_preferences(user_id uuid,allow_internal_messages boolean);
       ALTER TABLE dealer_feed_publications ADD COLUMN dealer_id uuid, ADD COLUMN inbox_enabled boolean DEFAULT true;`);
+    await db.exec(`
+      CREATE TABLE classified_listing_details(item_details jsonb,vehicle_trim text);
+      CREATE TABLE dealer_inventory_controls(dealer_id uuid,vehicle_key text,visibility text);
+      CREATE FUNCTION dealer_inventory_vehicle_key(text,uuid,text) RETURNS text LANGUAGE sql
+      IMMUTABLE AS 'SELECT coalesce($1,$2::text || $3)';
+    `);
     await db.exec(
       await readFile(
         new URL(
-          "../supabase/migrations/20261111230000_dealer_price_or_photos.sql",
+          "../supabase/migrations/20261130223000_powersports_browse_and_dealer_projection.sql",
           import.meta.url,
         ),
         "utf8",
       ),
     );
+    await db.query("INSERT INTO classified_listing_details VALUES ($1, 'Deluxe'), ($2, 'Base')", [
+      { engineCc: "675", engineHours: "102.5", seats: "4" },
+      { engineCc: "bad", engineHours: "9", seats: "2" },
+    ]);
+    const numeric = await db.query(`
+      SELECT vehicle_trim FROM classified_listing_details
+      WHERE powersports_engine_cc BETWEEN 650 AND 700
+        AND powersports_engine_hours <= 105 AND powersports_seats >= 4
+    `);
+    assert.deepEqual(numeric.rows, [{ vehicle_trim: "Deluxe" }]);
     const source = (
       await db.query(
         `INSERT INTO dealer_inventory_sources(owner_user_id,name,feed_url) VALUES ($1,'Authorized feed','https://provider.example/private?key=never-public') RETURNING id`,
@@ -156,6 +172,32 @@ test("public RPC requires authorization and exposes only safe current eligible i
     assert.ok(!JSON.stringify(data).includes("never-public"));
     assert.ok(!JSON.stringify(data).includes("Private written approval"));
     assert.ok(!JSON.stringify(data).includes("feed_url"));
+    assert.equal(data.vehicles[0].category_slug, "cars-trucks");
+    await db.query(
+      "UPDATE dealer_inventory_records SET raw_record = raw_record || $2::jsonb WHERE id=$1",
+      [
+        rec,
+        {
+          category_slug: "powersports",
+          item_type: "Side-by-side",
+          powersports_subtype: "Utility",
+          engine_cc: "675",
+          engine_hours: "102.5",
+          seats: "4",
+          engine_cost: "never-public",
+        },
+      ],
+    );
+    data = await read();
+    assert.equal(data.vehicles[0].category_slug, "powersports");
+    assert.deepEqual(data.vehicles[0].item_details, {
+      itemType: "Side-by-side",
+      powersportsSubtype: "Utility",
+      engineCc: "675",
+      engineHours: "102.5",
+      seats: "4",
+    });
+    assert.ok(!JSON.stringify(data).includes("never-public"));
     // Eligibility is the same in browse, detail and anonymous readers; only safe active photos count.
     for (const [price, photo, active, eligible] of [
       [null, null, true, false],

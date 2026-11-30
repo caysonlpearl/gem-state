@@ -1,3 +1,9 @@
+import {
+  isPowersportsCategory,
+  matchesPowersportsDetails,
+  powersportsCatalogOptions,
+  type PowersportsCatalogOption,
+} from "@/config/powersports";
 import { vehicleForRpc } from "./classified-listing-rpc";
 import {
   type ClassifiedBrowseInput,
@@ -225,6 +231,7 @@ export type ClassifiedBrowseResult = {
   pageSize: number;
   /** A bounded in-memory search omitted native rows; totals cover the pageable window only. */
   limitedResults?: boolean;
+  powersportsCatalog?: PowersportsCatalogOption[];
 };
 
 export type ClassifiedCategoryOption = {
@@ -1466,6 +1473,15 @@ function mockMatches(
   ] as const) {
     if (filter && firearmDetails?.[key]?.toLowerCase() !== filter.toLowerCase()) return false;
   }
+  if (data.powersportsOnly && !isPowersportsCategory(listing.categorySlug)) return false;
+  if (!matchesPowersportsDetails(firearmDetails ?? {}, data)) return false;
+  if (
+    data.trim &&
+    !filterValues(data.trim).some(
+      (trim) => trim.toLowerCase() === listing.vehicle?.trim?.toLowerCase(),
+    )
+  )
+    return false;
   if (data.make && !filterValues(data.make).includes(listing.vehicle?.make ?? "")) return false;
   if (data.model && !filterValues(data.model).includes(listing.vehicle?.model ?? "")) return false;
   if (data.yearMin != null && (listing.vehicle?.year ?? -1) < data.yearMin) return false;
@@ -1677,6 +1693,7 @@ async function runBrowseClassifieds(
     if (
       isInvertedRange(data.priceMin, data.priceMax) ||
       isInvertedRange(data.yearMin, data.yearMax) ||
+      isInvertedRange(data.engineCcMin, data.engineCcMax) ||
       isInvertedRange(data.jobPayMin, data.jobPayMax)
     ) {
       return empty;
@@ -1705,7 +1722,11 @@ async function runBrowseClassifieds(
       return empty;
     }
     const saleFeed = data.mobileCatalog && mobileSaleScope(data);
-    const requestedCategorySlugs = data.category ? [data.category] : groupSlugs;
+    const requestedCategorySlugs = data.category
+      ? [data.category]
+      : data.powersportsOnly
+        ? ["motorcycles", "powersports"]
+        : groupSlugs;
     const categorySlugs = data.mobileCatalog
       ? (requestedCategorySlugs.length
           ? requestedCategorySlugs
@@ -1886,14 +1907,47 @@ async function runBrowseClassifieds(
     if (data.hasPhotos) query = query.gt("public_media_count", 0);
     const createdAfter = postedSince(data.postedWithin);
     if (createdAfter) query = query.gte("created_at", createdAfter);
-    if (data.make) {
-      const makes = filterValues(data.make);
-      if (makes.length > 0) query = applyReferencedFilter(query, "vehicle_make", makes);
+    const powersportsScope = data.powersportsOnly || isPowersportsCategory(data.category);
+    for (const [value, column, looseCase] of [
+      [data.make, "vehicle_make", powersportsScope],
+      [data.model, "vehicle_model", powersportsScope],
+      [data.trim, "vehicle_trim", true],
+    ] as const) {
+      const values = filterValues(value);
+      if (values.length === 1 && looseCase)
+        query = query.ilike(`classified_listing_details.${column}`, escapeLikeValue(values[0]!));
+      else if (values.length) query = applyReferencedFilter(query, column, values);
     }
-    if (data.model) {
-      const models = filterValues(data.model);
-      if (models.length > 0) query = applyReferencedFilter(query, "vehicle_model", models);
-    }
+    if (data.powersportsType)
+      query = query.ilike(
+        "classified_listing_details.item_details->>itemType",
+        escapeLikeValue(data.powersportsType),
+      );
+    if (data.powersportsSubtype)
+      query = query.ilike(
+        "classified_listing_details.item_details->>powersportsSubtype",
+        escapeLikeValue(data.powersportsSubtype),
+      );
+    if (data.engineCcMin != null)
+      query = query.filter(
+        "classified_listing_details.powersports_engine_cc",
+        "gte",
+        data.engineCcMin,
+      );
+    if (data.engineCcMax != null)
+      query = query.filter(
+        "classified_listing_details.powersports_engine_cc",
+        "lte",
+        data.engineCcMax,
+      );
+    if (data.engineHoursMax != null)
+      query = query.filter(
+        "classified_listing_details.powersports_engine_hours",
+        "lte",
+        data.engineHoursMax,
+      );
+    if (data.seatsMin != null)
+      query = query.filter("classified_listing_details.powersports_seats", "gte", data.seatsMin);
     if (data.yearMin != null)
       query = query.gte("classified_listing_details.vehicle_year", data.yearMin);
     if (data.yearMax != null)
@@ -2253,6 +2307,9 @@ async function runBrowseClassifieds(
         .catch(() => undefined);
     }
     return {
+      ...((data.powersportsOnly || isPowersportsCategory(data.category)) && {
+        powersportsCatalog: powersportsCatalogOptions(orderedListings),
+      }),
       listings: options.selectHomePhotos
         ? await measure("leadPhotos", async () =>
             (await import("./homepage-photo-selection.server")).selectHomepagePhotoCards(

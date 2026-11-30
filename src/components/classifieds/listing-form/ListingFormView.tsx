@@ -309,7 +309,16 @@ export function ListingFormView({
                   <ItemFields
                     category={form.category}
                     details={form.itemDetails}
-                    set={(key, value) => set("itemDetails", { ...form.itemDetails, [key]: value })}
+                    set={(key, value) =>
+                      set("itemDetails", {
+                        ...form.itemDetails,
+                        ...(key === "itemType" &&
+                        (form.category === "motorcycles" || form.category === "powersports")
+                          ? { powersportsSubtype: "" }
+                          : {}),
+                        [key]: value,
+                      })
+                    }
                   />
                   <VehicleFields form={form} set={set} />
                 </div>

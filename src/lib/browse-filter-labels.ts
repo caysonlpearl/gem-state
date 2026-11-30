@@ -26,6 +26,13 @@ export function countActiveFilters(
     keys.push(
       "make",
       "model",
+      "trim",
+      "powersportsType",
+      "powersportsSubtype",
+      "engineCcMin",
+      "engineCcMax",
+      "engineHoursMax",
+      "seatsMin",
       "yearMin",
       "yearMax",
       "mileageMax",
@@ -104,6 +111,13 @@ export function activeFilterLabels(
           : `Up to $${search.priceMax}`,
     );
   if (motors) {
+    if (search.trim) labels.push(search.trim);
+    if (search.powersportsType) labels.push(search.powersportsType);
+    if (search.powersportsSubtype) labels.push(search.powersportsSubtype);
+    if (search.engineCcMin != null || search.engineCcMax != null)
+      labels.push(`${search.engineCcMin ?? "Any"}–${search.engineCcMax ?? "Any"} cc`);
+    if (search.engineHoursMax != null) labels.push(`≤ ${search.engineHoursMax} hours`);
+    if (search.seatsMin != null) labels.push(`${search.seatsMin}+ seats`);
     if (search.make) labels.push(formatSavedSearchFilter("make", search.make));
     if (search.model) labels.push(formatSavedSearchFilter("model", search.model));
     if (search.yearMin != null || search.yearMax != null)
