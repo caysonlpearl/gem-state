@@ -123,6 +123,9 @@ const cars =
     ? []
     : Array.from({ length: cached ? 80 : paginated ? 72 : allocation ? 32 : 6 }, (_, i) => {
         const car = make(`Synthetic-car-${i + 1}`, "cars-trucks");
+        if (mode === "card-layout" && i === 1) {
+          car.title = "2022 Example Synthetic Crew Cab Touring Edition with All-Wheel Drive";
+        }
         if (!allocation && i === 0) {
           car.dealer = {
             displayName: "Synthetic Motors",
@@ -209,7 +212,7 @@ export const getClassifiedsHome = async () =>
             ? [...previewItems, ...freshItems, ...cars]
             : allocation
               ? cars.slice(0, 32)
-              : [...noise.slice(0, 2), ...cars],
+              : [...freshItems, ...noise.slice(0, 2), ...cars],
       };
 export const browseClassifieds = async ({
   data,
