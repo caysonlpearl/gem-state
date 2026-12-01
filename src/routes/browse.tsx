@@ -52,6 +52,7 @@ import { shoppingTrack } from "@/lib/shopping-client";
 import {
   ArrowRight,
   CaretDown,
+  Check,
   FunnelSimple,
   MagnifyingGlass,
   MapPin,
@@ -3068,6 +3069,7 @@ function VehicleBrowseHero({
     null,
   );
   const [showAllFilters, setShowAllFilters] = useState(false);
+  const vehicleTypeTrigger = useRef<HTMLButtonElement>(null);
   const [previewTerm, setPreviewTerm] = useState(term.trim());
   const keyword = term.trim();
   const keywordChanged = keyword !== (search.q ?? "");
@@ -3456,17 +3458,30 @@ function VehicleBrowseHero({
             active={Boolean(vehicleTypeLabel)}
             expanded={expandedFilter === "vehicleType"}
             alignEnd
+            triggerRef={vehicleTypeTrigger}
             onClick={() => toggleFilter("vehicleType")}
           >
-            <VehicleSingleSelectList
-              label="Vehicle type"
-              value={search.category ?? ""}
-              options={vehicleTypeOptions}
-              onChange={(category) => {
-                setExpandedFilter(null);
-                onVehicleTypeChange(category);
-              }}
-            />
+            <div role="group" aria-label="Vehicle type options" className="space-y-1">
+              {vehicleTypeOptions.map(({ value, label }) => {
+                const selected = value === (search.category ?? "");
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setExpandedFilter(null);
+                      vehicleTypeTrigger.current?.focus({ preventScroll: true });
+                      if (!selected) onVehicleTypeChange(value);
+                    }}
+                    className="flex min-h-8 w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-primary hover:bg-secondary aria-pressed:bg-brand-blue/10 aria-pressed:font-semibold focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-blue"
+                  >
+                    {label}
+                    {selected && <Check size={16} className="shrink-0" aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </div>
           </VehicleQuickFilter>
           {quickFilters.map(({ key, label }) => (
             <VehicleQuickFilter
@@ -3565,6 +3580,7 @@ function VehicleQuickFilter({
   icon,
   ariaLabel,
   alignEnd = false,
+  triggerRef,
   children,
 }: {
   label: string;
@@ -3574,11 +3590,21 @@ function VehicleQuickFilter({
   icon?: React.ReactNode;
   ariaLabel?: string;
   alignEnd?: boolean;
+  triggerRef?: React.RefObject<HTMLButtonElement | null>;
   children: React.ReactNode;
 }) {
   return (
-    <div className={`relative min-w-0 ${expanded ? "z-30" : ""}`}>
+    <div
+      className={`relative min-w-0 ${expanded ? "z-30" : ""}`}
+      onKeyDown={(event) => {
+        if (!triggerRef || !expanded || event.key !== "Escape") return;
+        event.stopPropagation();
+        onClick();
+        triggerRef.current?.focus({ preventScroll: true });
+      }}
+    >
       <button
+        ref={triggerRef}
         type="button"
         onClick={onClick}
         aria-label={ariaLabel ? `${ariaLabel}: ${label}` : undefined}
@@ -3809,7 +3835,10 @@ function InlineRangeFilter({
         <label className="relative">
           <span className="sr-only">{firstLabel}</span>
           {prefix && (
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            >
               {prefix}
             </span>
           )}
@@ -3825,7 +3854,10 @@ function InlineRangeFilter({
         <label className="relative">
           <span className="sr-only">{secondLabel}</span>
           {prefix && (
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            >
               {prefix}
             </span>
           )}
