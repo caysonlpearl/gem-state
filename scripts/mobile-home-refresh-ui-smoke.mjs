@@ -231,7 +231,7 @@ try {
       "New vehicle arrivals",
     ]);
     assert(headings.length >= 13, `Expected a longer real feed, got ${headings.length} sections`);
-    await page.getByText("Find your next gem in the gem state 😁", { exact: true }).waitFor();
+    await page.getByText("Good things are closer than you think.", { exact: true }).waitFor();
     assert.equal(
       await page
         .locator(".mobile-home")

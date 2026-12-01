@@ -1,3 +1,5 @@
+import { brand } from "../config/brand.ts";
+
 /** Shared crawl policy. Search state is already validated by its route. */
 export const SEO_MIN_LISTINGS = 5;
 export const SEO_FRESH_DAYS = 30;
@@ -154,8 +156,8 @@ export function isOutOfRangePage(page: number, total: number, pageSize: number) 
 
 export function socialImageMeta(
   siteUrl: string,
-  imagePath = "/images/share/marketplace-share.jpg",
-  alt = "Bluebird Marketplace — find your next local gem",
+  imagePath = "/images/share/marketplace-share.jpg?v=good-things",
+  alt = `${brand.name} — ${brand.tagline}`,
 ) {
   const image = imagePath.startsWith("/") ? `${siteUrl}${imagePath}` : imagePath;
   return [

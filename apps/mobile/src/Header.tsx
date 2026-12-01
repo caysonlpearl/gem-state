@@ -1,5 +1,6 @@
 import { SearchSuggestions } from "../../../src/components/marketplace/SearchSuggestions";
 import { mobilePrimaryCategories } from "../../../src/config/mobile-navigation";
+import { brand } from "../../../src/config/brand";
 import {
   mobileCategoryAllowed,
   mobileListingAllowed,
@@ -216,7 +217,7 @@ export function NativeHeader({
               )
             }
           />
-          <p className="native-home-tagline">Find your next gem in the gem state 😁</p>
+          <p className="native-home-tagline">{brand.tagline}</p>
         </>
       )}
     </>
