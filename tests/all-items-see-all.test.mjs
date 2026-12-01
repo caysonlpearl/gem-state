@@ -1,4 +1,4 @@
-import { landingCards } from "../src/lib/landing-card-pool.ts";
+import { landingPreviewCards } from "../src/lib/landing-card-pool.ts";
 import { selectDiscoveryCards } from "../src/lib/discovery-ranking.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -25,7 +25,9 @@ const compiled = ts.transpileModule(showcase.getText(file), {
 }).outputText;
 const context = vm.createContext({
   selectDiscoveryCards,
-  landingCards,
+  landingPreviewCards,
+  LISTING_PREVIEW_LIMIT: 6,
+  categoryPreviewAction: "",
   inputFromSearch: (s) => s,
   useSuspenseQuery: () => ({ data: { recent: [], motors: [] } }),
   landingHomeQuery: {},
@@ -34,15 +36,24 @@ const context = vm.createContext({
   ArrowRight: "ArrowRight",
   AllCategoriesPopover: "AllCategoriesPopover",
   CategoryArtwork: "CategoryArtwork",
-  CategoryGettingStarted: "CategoryGettingStarted",
+  CategoryListingPreview: "CategoryListingPreview",
   ListingCard: "ListingCard",
   generalCategoryHighlights: [],
 });
-const tree = vm.runInContext(`${compiled}\nGeneralClassifiedShowcase({ listings: [] })`, context);
+const tree = vm.runInContext(
+  `${compiled}\nGeneralClassifiedShowcase({ listings: Array.from({ length: 12 }, (_, i) => ({
+    id: String(i), title: String(i), categorySlug: "general", state: "ID",
+  })) })`,
+  context,
+);
 function links(node) {
   if (Array.isArray(node)) return node.flatMap(links);
   if (!node || typeof node !== "object") return [];
-  return [...(node.type === "Link" ? [node] : []), ...links(node.children)];
+  return [
+    ...(node.type === "Link" ? [node] : []),
+    ...links(node.props?.action),
+    ...links(node.children),
+  ];
 }
 const destinations = links(tree);
 assert.equal(destinations.length, 2, "Both listing rows must expose a browse destination");

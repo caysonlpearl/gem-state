@@ -1,4 +1,4 @@
-import { listingPreviewTitle } from "../src/lib/listing-preview.ts";
+import { listingPreviewTitle, LISTING_PREVIEW_LIMIT } from "../src/lib/listing-preview.ts";
 import { selectDiscoveryCards } from "../src/lib/discovery-ranking.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -53,12 +53,16 @@ function render(source, fileName, entry, globals = {}) {
     selectDiscoveryCards,
     useSuspenseQuery: () => ({ data: { recent: [], motors: [] } }),
     landingHomeQuery: {},
-    landingCards: (cards) => cards,
+    landingPreviewCards: (cards) => cards,
+    LISTING_PREVIEW_LIMIT,
+    categoryPreviewAction: "",
     inputFromSearch: (s) => s,
     ListingCard: "ListingCard",
     Link: "Link",
     ArrowRight: "ArrowRight",
-    CategoryGettingStarted: "CategoryGettingStarted",
+    MarketplaceListingSection: "MarketplaceListingSection",
+    ListingPreviewRail: "ListingPreviewRail",
+    CategoryListingPreview: "CategoryListingPreview",
     AllCategoriesPopover: "AllCategoriesPopover",
     CategoryArtwork: "CategoryArtwork",
     generalCategoryHighlights: [],
@@ -94,17 +98,30 @@ test("website result adapter keeps only the first card high priority", () => {
   assert.match(browseSource, /ListingCard listing=\{listing\} priority=\{index === 0\}/);
 });
 
+function previewCards(tree) {
+  return elementsOfType(tree, "CategoryListingPreview").flatMap(({ props }) => {
+    const section = render(
+      componentSource(browseSource, "browse.tsx", ["CategoryListingPreview"]),
+      "browse.tsx",
+      "CategoryListingPreview(props)",
+      { props },
+    );
+    const [rail] = elementsOfType(section, "ListingPreviewRail");
+    return rail ? rail.props.items.map(rail.props.renderCard) : [];
+  });
+}
+
 test("All Items prioritizes its first Top listings card and leaves the rest lazy", () => {
   const tree = render(
     componentSource(browseSource, "browse.tsx", ["GeneralClassifiedShowcase"]),
     "browse.tsx",
     `GeneralClassifiedShowcase({ listings: ${JSON.stringify(listings)} })`,
   );
-  const priorities = elementsOfType(tree, "ListingCard").map((card) => card.props.priority);
+  const priorities = previewCards(tree).map((card) => card.props.priority);
   assert.deepEqual(priorities, [true, false, false, false, false, false]);
 });
 
-test("category landing and Pets listing showcases prioritize one card per page", () => {
+test("category landing and Pets listing showcases prioritize one card in a full preview rail", () => {
   const showcaseSource = componentSource(browseSource, "browse.tsx", [
     "varietyOf",
     "LandingListingsShowcase",
@@ -112,16 +129,13 @@ test("category landing and Pets listing showcases prioritize one card per page",
   const tree = render(
     showcaseSource,
     "browse.tsx",
-    `LandingListingsShowcase({ eyebrow: "Bluebird Marketplace Pets", title: "Latest pet listings", action: "Browse all pets", browseSearch: { category: "pets" }, listings: ${JSON.stringify(listings)}, compact: true })`,
+    `LandingListingsShowcase({ title: "Latest pet listings", action: "Browse all pets", browseSearch: { category: "pets" }, listings: ${JSON.stringify(listings)} })`,
   );
-  const cards = elementsOfType(tree, "ListingCard");
-  const priorities = cards.map((card) => card.props.priority);
-  assert.deepEqual(priorities, [true, false, false, false, false]);
-  const listItems = elementsOfType(tree, "li");
-  assert.match(listItems[4].props.className, /hidden lg:block/);
+  const priorities = previewCards(tree).map((card) => card.props.priority);
+  assert.deepEqual(priorities, [true, false, false, false, false, false]);
   assert.match(
     browseSource,
-    /pets && petLanding && \([\s\S]*?PetLandingListings search=\{search\} listings=\{result\.listings\}/,
+    /pets && petLanding && [\s\S]*?PetLandingListings search=\{search\} listings=\{result\.listings\}/,
   );
 });
 

@@ -8,7 +8,24 @@ import vm from "node:vm";
 import ts from "typescript";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { landingCards, matchesLandingCard } from "../src/lib/landing-card-pool.ts";
+import {
+  landingCards,
+  landingPreviewCards,
+  matchesLandingCard,
+} from "../src/lib/landing-card-pool.ts";
+
+import { LISTING_PREVIEW_LIMIT } from "../src/lib/listing-preview.ts";
+import { classifiedShowcaseRows } from "../src/config/landing-preview-rows.ts";
+
+const previewComponents = {
+  LISTING_PREVIEW_LIMIT,
+  categoryPreviewAction: "",
+  landingPreviewCards,
+  MarketplaceListingSection: ({ title, action, children }) =>
+    React.createElement("section", null, React.createElement("h2", null, title), action, children),
+  ListingPreviewRail: ({ label, items, renderCard }) =>
+    React.createElement("div", { "aria-label": label }, ...items.map(renderCard)),
+};
 
 const card = (id, extra = {}) => ({
   id,
@@ -247,18 +264,17 @@ test("landing rows render real cards on the server without scroll observers or p
     inputFromSearch: (s) => s,
     ListingCard: ({ listing }) =>
       React.createElement("article", { "data-id": listing.id }, listing.title),
-    CategoryPreviewEmpty: () => React.createElement("p", null, "No matching preview"),
+    ...previewComponents,
     ArrowRight: () => null,
   });
   vm.runInContext(
     compile(
-      `${declaration("varietyOf")}\n${declaration("showcaseSearch")}\n${declaration("HomepageShowcaseRows")}`,
+      `${declaration("varietyOf")}\n${declaration("showcaseSearch")}\n${declaration("CategoryListingPreview")}\n${declaration("HomepageShowcaseRows")}`,
     ),
     context,
   );
   const html = renderToStaticMarkup(
     React.createElement(context.HomepageShowcaseRows, {
-      eyebrow: "Vehicles",
       baseSearch: { group: "motors" },
       topListings: pool.slice(0, 4),
       rows: [
@@ -268,15 +284,41 @@ test("landing rows render real cards on the server without scroll observers or p
           action: "Browse",
         },
         { title: "Lowest prices", href: "/browse?group=motors&sort=price_low", action: "Browse" },
+        {
+          title: "No electric stock",
+          href: "/browse?group=motors&fuelType=Electric",
+          action: "Browse",
+        },
       ],
     }),
   );
-  assert.equal((html.match(/<article/g) ?? []).length, 10);
-  assert.doesNotMatch(html, /Loading|No matching preview/);
+  assert.equal((html.match(/<article/g) ?? []).length, 12);
+  assert.doesNotMatch(html, /Loading|No electric stock/);
   assert.doesNotMatch(
     declaration("HomepageShowcaseRows"),
     /IntersectionObserver|browseClassifieds|enabled: visible|useQuery\(/,
   );
+});
+
+test("mixed previews omit jobs and services and use the actual category for clothing", () => {
+  const cards = [
+    card("job", { categorySlug: "jobs" }),
+    card("service", { categorySlug: "services" }),
+    card("Boots", { categorySlug: "apparel-accessories" }),
+    card("Garden Cart", { categorySlug: "farm-garden" }),
+  ];
+  const matchedIds = (search) => landingPreviewCards(cards, search).map((listing) => listing.id);
+  assert.deepEqual(matchedIds({}), ["Boots", "Garden Cart"]);
+  assert.deepEqual(matchedIds({ category: "jobs" }), ["job"]);
+  assert.deepEqual(matchedIds({ category: "services" }), ["service"]);
+  for (const [title, expected] of [
+    ["Clothing & accessories", "Boots"],
+    ["Farm & garden finds", "Garden Cart"],
+  ]) {
+    const row = classifiedShowcaseRows.find((row) => row.title === title);
+    const search = Object.fromEntries(new URL(row.href, "https://onbluebird.com").searchParams);
+    assert.deepEqual(matchedIds(search), [expected]);
+  }
 });
 
 test("navigation retains the current page instead of replacing it with a loading skeleton", () => {
@@ -315,15 +357,16 @@ test("category lead previews can select older Idaho sellers beyond a refreshed f
       React.createElement("article", { "data-id": listing.id }, listing.title),
     Link: ({ children }) => React.createElement("a", null, children),
     ArrowRight: () => null,
-    CategoryGettingStarted: () => null,
+    ...previewComponents,
   });
   vm.runInContext(
-    compile(`${declaration("varietyOf")}\n${declaration("LandingListingsShowcase")}`),
+    compile(
+      `${declaration("varietyOf")}\n${declaration("CategoryListingPreview")}\n${declaration("LandingListingsShowcase")}`,
+    ),
     context,
   );
   const html = renderToStaticMarkup(
     React.createElement(context.LandingListingsShowcase, {
-      eyebrow: "Vehicles",
       title: "Latest",
       action: "Browse",
       browseSearch: { category: "cars-trucks" },
@@ -366,15 +409,16 @@ test("new query cards take precedence over older copies in the saved discovery p
     ListingCard: ({ listing }) => React.createElement("article", null, listing.title),
     Link: ({ children }) => React.createElement("a", null, children),
     ArrowRight: () => null,
-    CategoryGettingStarted: () => null,
+    ...previewComponents,
   });
   vm.runInContext(
-    compile(`${declaration("varietyOf")}\n${declaration("LandingListingsShowcase")}`),
+    compile(
+      `${declaration("varietyOf")}\n${declaration("CategoryListingPreview")}\n${declaration("LandingListingsShowcase")}`,
+    ),
     context,
   );
   const html = renderToStaticMarkup(
     React.createElement(context.LandingListingsShowcase, {
-      eyebrow: "Vehicles",
       title: "Latest",
       action: "Browse",
       browseSearch: { category: "cars-trucks" },

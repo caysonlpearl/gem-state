@@ -101,7 +101,7 @@ export const classifiedShowcaseRows: LandingPreviewRow[] = [
   {
     title: "Clothing & accessories",
     action: "Shop clothing",
-    href: "/browse?category=general&q=clothing",
+    href: "/browse?category=apparel-accessories",
     cards: [],
   },
   {

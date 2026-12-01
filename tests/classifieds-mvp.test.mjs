@@ -1001,7 +1001,7 @@ test("browse heroes surface the Bluebird sponsorship opportunity", () => {
   assert.match(browseSource, /min-h-\[430px\]/);
   // The classifieds hero hugs its content — no fixed 500px floor leaves dead space.
   assert.doesNotMatch(browseSource, /min-h-\[500px\]/);
-  assert.match(browseSource, /Bluebird Marketplace Classifieds/);
+  assert.match(browseSource, /aria-label="Bluebird Marketplace all classifieds"/);
   assert.match(browseSource, /Bluebird Marketplace Homes/);
   assert.match(browseSource, /Bluebird Marketplace Services/);
   assert.match(browseSource, /Bluebird Marketplace Jobs/);
@@ -1324,7 +1324,7 @@ test("vehicle browse uses a branded buy and category-accurate discovery filters"
   ]) {
     assert.match(browseSource, new RegExp(row.replaceAll("$", "\\$")));
   }
-  assert.match(browseSource, /Bluebird Marketplace Motors/);
+  assert.match(browseSource, /Bluebird Motors vehicle search/);
 });
 
 test("homes browse has a large landing hero and tab-specific filter views", () => {
@@ -1877,10 +1877,7 @@ test("firearms are a first-class category with linked safety guidance", async ()
   assert.match(browseSource, /title: "Handguns near you"/);
   assert.match(browseSource, /title: "Shotguns near you"/);
   assert.match(browseSource, /title: "Targets and range gear"/);
-  assert.match(
-    browseSource,
-    /eyebrow="Bluebird Marketplace Firearms"[\s\S]*?rows=\{firearmShowcaseRows\.slice\(/,
-  );
+  assert.match(browseSource, /<HomepageShowcaseRows[\s\S]*?rows=\{firearmShowcaseRows\.slice\(/);
   assert.match(browseSource, /Firearms category home/);
   assert.match(browseSource, /search=\{\{ category: "firearms" \}\}/);
   assert.match(browseSource, /<FirearmFilterFields search=\{search\}/);

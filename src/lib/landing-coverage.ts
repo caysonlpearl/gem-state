@@ -10,7 +10,7 @@ import {
 } from "../config/landing-preview-rows.ts";
 import { servicesShowcaseRows } from "../config/landing-service-rows.ts";
 import { homeRowFilters } from "./landing-home-filters.ts";
-import { landingCards } from "./landing-card-pool.ts";
+import { landingPreviewCards } from "./landing-card-pool.ts";
 
 export const landingPreviewInputs = [
   ...classifiedShowcaseRows,
@@ -46,10 +46,10 @@ export function selectLandingCoverage<T extends ListingCardSummary>(
   const selected = new Map<string, T>();
   const add = (card: ListingCardSummary) => selected.set(card.id, byId.get(card.id)!);
   for (const input of landingPreviewInputs) {
-    selectDiscoveryCards(landingCards(unique, input), 12).forEach(add);
+    selectDiscoveryCards(landingPreviewCards(unique, input), 12).forEach(add);
     // Preserve Idaho matches as well as regional results for entry links.
     if (!input.state)
-      selectDiscoveryCards(landingCards(unique, { ...input, state: "ID" }), 12).forEach(add);
+      selectDiscoveryCards(landingPreviewCards(unique, { ...input, state: "ID" }), 12).forEach(add);
   }
   for (const matches of Object.values(homeRowFilters)) {
     selectDiscoveryCards(unique.filter(matches), 12).forEach(add);
