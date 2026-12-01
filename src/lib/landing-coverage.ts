@@ -11,6 +11,7 @@ import {
 import { servicesShowcaseRows } from "../config/landing-service-rows.ts";
 import { homeRowFilters } from "./landing-home-filters.ts";
 import { landingPreviewCards } from "./landing-card-pool.ts";
+import { matchesSeasonalTheme, seasonalThemes, type SeasonalTheme } from "./seasonal-listings.ts";
 
 export const landingPreviewInputs = [
   ...classifiedShowcaseRows,
@@ -50,6 +51,12 @@ export function selectLandingCoverage<T extends ListingCardSummary>(
     // Preserve Idaho matches as well as regional results for entry links.
     if (!input.state)
       selectDiscoveryCards(landingPreviewCards(unique, { ...input, state: "ID" }), 12).forEach(add);
+  }
+  for (const theme of Object.keys(seasonalThemes) as SeasonalTheme[]) {
+    selectDiscoveryCards(
+      unique.filter((card) => matchesSeasonalTheme(card, theme)),
+      12,
+    ).forEach(add);
   }
   for (const matches of Object.values(homeRowFilters)) {
     selectDiscoveryCards(unique.filter(matches), 12).forEach(add);

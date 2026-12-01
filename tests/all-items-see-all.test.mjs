@@ -1,4 +1,5 @@
 import { landingPreviewCards } from "../src/lib/landing-card-pool.ts";
+import { seasonalListingRow } from "../src/lib/seasonal-listings.ts";
 import { selectDiscoveryCards } from "../src/lib/discovery-ranking.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -26,6 +27,7 @@ const compiled = ts.transpileModule(showcase.getText(file), {
 const context = vm.createContext({
   selectDiscoveryCards,
   landingPreviewCards,
+  seasonalListingRow,
   LISTING_PREVIEW_LIMIT: 6,
   categoryPreviewAction: "",
   inputFromSearch: (s) => s,
@@ -103,3 +105,30 @@ for (const [index, row] of ["Top listings", "Newest listings"].entries()) {
     );
   });
 }
+
+test("the second All Items row reserves only matching seasonal listings and keeps its location", () => {
+  context.useSuspenseQuery = () => ({
+    data: { recent: [], seasonalThemes: ["christmas", "winter"] },
+  });
+  const holidayTree = vm.runInContext(
+    `GeneralClassifiedShowcase({ listings: [
+      { id: "gift", title: "Christmas ornament", categorySlug: "general", state: "ID" },
+      { id: "book", title: "Hardcover cookbook", categorySlug: "general", state: "ID" },
+      { id: "job", title: "Christmas retail help", categorySlug: "jobs", state: "ID" },
+    ] })`,
+    context,
+  );
+  const [first, second] = holidayTree.children.at(-1);
+  assert.equal(first.props.title, "Top listings");
+  assert.equal(first.props.listings[0].id, "book");
+  assert.equal(second.props.title, "Christmas finds");
+  assert.deepEqual(
+    Array.from(second.props.listings, (card) => card.id),
+    ["gift"],
+  );
+  const params = second.props.action.props.search({ allCategories: true, state: "ID" });
+  assert.deepEqual(
+    { ...params },
+    { q: "Christmas", allCategories: undefined, state: "ID", page: 1 },
+  );
+});

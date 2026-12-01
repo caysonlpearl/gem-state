@@ -2889,6 +2889,7 @@ export type ClassifiedsHome = {
   cachedFeedHasMore?: boolean;
   nativeFeedHasMore?: boolean;
   onlineMerchandise?: ListingCardSummary[];
+  seasonalThemes?: import("./seasonal-listings.ts").SeasonalTheme[];
   totalActive: number;
   categoryCounts: Record<string, number>;
   motors: ListingCardSummary[];

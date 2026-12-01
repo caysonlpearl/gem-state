@@ -7,6 +7,7 @@ import {
   isGeneralHomepageListing,
   isHomepageVehicleListing,
 } from "./homepage-listing-rows.ts";
+import { seasonalListingRow } from "./seasonal-listings.ts";
 
 const HOMEPAGE_ROW_SIZE = 4;
 export const HOMEPAGE_FEED_SIZE = 24;
@@ -73,7 +74,8 @@ export function allocateHomepageRows(
     ...localRecent.filter((listing) => listing.categorySlug === "firearms"),
     ...(home.onlineMerchandise ?? []).filter((listing) => listing.categorySlug === "firearms"),
   ]);
-  const freshListings = pick(generalSource);
+  const seasonal = home.seasonalThemes && seasonalListingRow(generalSource, home.seasonalThemes);
+  const freshListings = pick(seasonal?.listings ?? generalSource);
   const distanceRow = homepageDistanceRow(
     [...home.recent, ...home.motors],
     hasLocalArea,
@@ -127,6 +129,7 @@ export function allocateHomepageRows(
     petListings,
     firearmListings,
     freshListings,
+    seasonalTheme: seasonal?.theme,
     distanceRow,
     fartherAwayListings,
     vehicleListings,
