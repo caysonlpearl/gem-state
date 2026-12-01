@@ -1721,6 +1721,7 @@ export function VehicleResultsPage({
   onSave,
   onSell,
   header,
+  afterHeader,
 }: {
   renderListing: BrowseListingRenderer;
   loadPreview: (search: Search, signal: AbortSignal) => Promise<{ total: number }>;
@@ -1731,21 +1732,27 @@ export function VehicleResultsPage({
   onSave: (patch?: Partial<Search>) => void;
   onSell: () => void;
   header?: ReactNode;
+  afterHeader?: ReactNode;
 }) {
   const [term, setTerm] = useState(search.q ?? "");
   const subtypeField = classifiedSubcategoryField(search.category ?? "cars-trucks");
   const powersports = isPowersportsCategory(search.category) || search.powersportsOnly === true;
   const recreational = search.group === "recreational";
+  const commercial = search.vehicleSection === "commercial";
   const recreationalOverview = recreational && !search.category;
   const usePowersportsCatalog = powersports || recreationalOverview;
   const automotive =
-    !powersports && !recreational && (!search.category || search.category === "cars-trucks");
+    !commercial &&
+    !powersports &&
+    !recreational &&
+    (!search.category || search.category === "cars-trucks");
   const subtypeSuggestions = recreationalSubtypeSuggestions[search.category ?? ""];
   const parts = search.category === "auto-parts";
-  const hasMileage = automotive || powersports || search.category === "rvs-campers";
-  const scopeName =
-    classifiedCategories.find((category) => category.slug === search.category)?.name ??
-    (recreational ? "Recreational Vehicles" : powersports ? "Powersports" : "Vehicles");
+  const hasMileage = automotive || commercial || powersports || search.category === "rvs-campers";
+  const scopeName = commercial
+    ? "Commercial Trucks"
+    : (classifiedCategories.find((category) => category.slug === search.category)?.name ??
+      (recreational ? "Recreational Vehicles" : powersports ? "Powersports" : "Vehicles"));
   const [powersportsType, setPowersportsType] = useState(search.powersportsType ?? "");
   const [powersportsSubtype, setPowersportsSubtype] = useState(search.powersportsSubtype ?? "");
   const [trim, setTrim] = useState(search.trim ?? "");
@@ -2063,6 +2070,7 @@ export function VehicleResultsPage({
         </section>
       )}
 
+      {afterHeader}
       <div className="mt-7 grid gap-6 lg:grid-cols-[300px_minmax(0,1fr)]">
         <ResponsiveBrowseFilters
           title={automotive ? "Vehicle filters" : `${scopeName} filters`}

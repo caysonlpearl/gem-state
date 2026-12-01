@@ -124,7 +124,7 @@ test("pets and firearms stay adjacent in the compact category header without dup
     new URL("../src/components/classifieds/HomeCategoryShortcuts.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(shortcuts, /"cars-trucks",\s+"recreational-vehicles",\s+"pets",\s+"firearms"/);
+  assert.match(shortcuts, /"cars-trucks",\s+"pets",\s+"firearms"/);
   assert.match(homeSource, /<HomeCategoryShortcuts/);
   assert.doesNotMatch(homeSource, /homepage-featured-categories/);
 });

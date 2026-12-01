@@ -1,3 +1,4 @@
+import { isCommercialTruck } from "../config/commercial-trucks.ts";
 import { discoverySellerToken } from "./discovery-ranking.ts";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Supabase's generated client does not include the new cache tables yet. */
 import { createClient } from "@supabase/supabase-js";
@@ -539,6 +540,7 @@ async function cachedSearchListing(
 }
 
 export function canIncludeMarketCheck(data: ClassifiedBrowseInput) {
+  if (data.vehicleSection === "commercial") return false;
   if (data.includeAllMocks || data.sellerSlug || data.dealerSlug) return false;
   if (
     data.powersportsOnly ||
@@ -704,7 +706,8 @@ export async function marketCheckCards(
       if (vin) seenVins.add(vin);
       return true;
     })
-    .map(marketCheckCard);
+    .map(marketCheckCard)
+    .filter((card) => data.vehicleSection !== "cars" || !isCommercialTruck(card));
 }
 
 export async function marketCheckDetail(

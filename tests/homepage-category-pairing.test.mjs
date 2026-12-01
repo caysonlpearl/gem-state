@@ -11,7 +11,7 @@ test("homepage moves Pets and Firearms into the app-style category strip beside 
   );
   assert.match(
     strip,
-    /\[\s*"cars-trucks",\s+"recreational-vehicles",\s+"pets",\s+"firearms",\s+"other-real-estate",\s+"jobs",\s+"services",?\s*\]/,
+    /\[\s*"cars-trucks",\s+"pets",\s+"firearms",\s+"other-real-estate",\s+"jobs",\s+"services",?\s*\]/,
   );
   assert.doesNotMatch(homeSource, /HomepageFeaturedCategories|Explore pets and firearms/);
 });

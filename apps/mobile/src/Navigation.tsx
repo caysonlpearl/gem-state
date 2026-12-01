@@ -140,9 +140,8 @@ export function NativeNavigation({
           <MarketplaceMobileMenu
             alwaysVisible
             compact
-            categories={mobilePrimaryCategories.filter(
-              (category) =>
-                category.slug === "recreational-vehicles" || mobileCategoryAllowed(category.slug),
+            categories={mobilePrimaryCategories.filter((category) =>
+              mobileCategoryAllowed(category.slug),
             )}
             isSignedIn={signedIn && notifications.ready}
             onClose={() => setMenuOpen(false)}

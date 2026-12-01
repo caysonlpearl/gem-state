@@ -387,7 +387,11 @@ try {
     await page.getByRole("button", { name: "Open categories", exact: true }).click();
     await page
       .getByRole("list", { name: "Main categories", exact: true })
-      .getByRole("link", { name: /^Recreational Vehicles/ })
+      .getByRole("link", { name: /^Vehicles/ })
+      .click();
+    await page
+      .getByRole("navigation", { name: "Vehicle sections", exact: true })
+      .getByRole("button", { name: "Rec Vehicles", exact: true })
       .click();
     await page.waitForURL(/group=recreational/);
     assert.equal(searchState().get("state"), "UT");

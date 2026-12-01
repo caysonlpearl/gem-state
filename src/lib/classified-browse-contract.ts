@@ -57,6 +57,7 @@ export type ClassifiedBrowseInput = {
   serviceLicenseRequired?: boolean | undefined;
   postedWithin?: "hour" | "day" | "week" | "month" | undefined;
   hasPhotos?: boolean | undefined;
+  vehicleSection?: "cars" | "commercial" | undefined;
   group?: string | undefined;
   region?: string | undefined;
   state?: string | undefined;
@@ -179,6 +180,11 @@ export const normalizeClassifiedBrowseInput = (
     : undefined,
   hasPhotos: input?.hasPhotos === true ? true : undefined,
   group: text(input?.group, 20),
+  vehicleSection:
+    input?.category === "cars-trucks" &&
+    (input?.vehicleSection === "cars" || input?.vehicleSection === "commercial")
+      ? input.vehicleSection
+      : undefined,
   region: text(input?.region),
   state: text(input?.state, 2)?.toUpperCase(),
   city: text(input?.city),

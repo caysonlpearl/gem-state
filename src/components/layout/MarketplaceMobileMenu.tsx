@@ -5,7 +5,13 @@ import { Plus } from "@phosphor-icons/react";
 
 export type MarketplaceMenuLinkProps = {
   to: "/browse" | "/create-listing" | "/notifications" | "/policies";
-  search?: { allCategories?: boolean; group?: string; category?: string; sort?: string };
+  search?: {
+    allCategories?: boolean;
+    group?: string;
+    category?: string;
+    sort?: string;
+    vehicleSection?: "cars";
+  };
   onClick: () => void;
   className: string;
   children: ReactNode;
@@ -60,9 +66,11 @@ export function MarketplaceMobileMenu({
                 search={
                   category.slug === "general"
                     ? { allCategories: true }
-                    : "group" in category
-                      ? { group: category.group }
-                      : { category: category.slug }
+                    : category.slug === "cars-trucks"
+                      ? { category: category.slug, vehicleSection: "cars" }
+                      : "group" in category
+                        ? { group: category.group }
+                        : { category: category.slug }
                 }
                 onClick={onClose}
                 className="group flex w-full min-w-0 min-h-[72px] items-center gap-3 rounded-2xl border border-border bg-card px-3 py-2.5 transition-colors hover:border-primary/40 hover:bg-secondary"

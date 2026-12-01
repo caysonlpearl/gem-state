@@ -1,3 +1,4 @@
+import { isCommercialTruck } from "../config/commercial-trucks.ts";
 import { isPowersportsCategory, matchesPowersportsDetails } from "../config/powersports.ts";
 import { isHomepageVehicleListing } from "./homepage-listing-rows.ts";
 import type { ClassifiedBrowseInput } from "./classifieds.functions";
@@ -42,6 +43,8 @@ export function matchesLandingCard(listing: ListingCardSummary, data: Classified
   )
     return false;
   if (data.group === "recreational" && !isRecreationalVehicleCategory(listing.categorySlug))
+    return false;
+  if (data.vehicleSection && isCommercialTruck(listing) !== (data.vehicleSection === "commercial"))
     return false;
   if (data.powersportsOnly && !isPowersportsCategory(listing.categorySlug)) return false;
   if (

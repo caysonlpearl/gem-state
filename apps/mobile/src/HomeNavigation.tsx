@@ -11,14 +11,7 @@ import type { Search } from "../../../src/lib/browse-search";
 
 /** Compact shortcuts replace the app's large hero/category cards. */
 export function NativeHomeShortcuts({ onBrowse }: { onBrowse: (scope: Partial<Search>) => void }) {
-  const ordered = [
-    "cars-trucks",
-    "recreational-vehicles",
-    "other-real-estate",
-    "pets",
-    "jobs",
-    "services",
-  ];
+  const ordered = ["cars-trucks", "other-real-estate", "pets", "jobs", "services"];
   return (
     <ScrollRail
       as="nav"
@@ -35,11 +28,7 @@ export function NativeHomeShortcuts({ onBrowse }: { onBrowse: (scope: Partial<Se
       </button>
       {ordered
         .map((slug) => mobilePrimaryCategories.find((category) => category.slug === slug))
-        .filter(
-          (category) =>
-            category &&
-            (category.slug === "recreational-vehicles" || mobileCategoryAllowed(category.slug)),
-        )
+        .filter((category) => category && mobileCategoryAllowed(category.slug))
         .map(
           (category) =>
             category && (
@@ -48,7 +37,9 @@ export function NativeHomeShortcuts({ onBrowse }: { onBrowse: (scope: Partial<Se
                 type="button"
                 onClick={() =>
                   onBrowse(
-                    "group" in category ? { group: category.group } : { category: category.slug },
+                    category.slug === "cars-trucks"
+                      ? { category: category.slug, vehicleSection: "cars" }
+                      : { category: category.slug },
                   )
                 }
                 className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-border/70 bg-card px-3.5 text-[12px] font-medium"

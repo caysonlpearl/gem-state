@@ -6,6 +6,7 @@ import {
   latestListingsInput,
   thresholdValue,
   vehicleCategoryPatch,
+  vehicleSectionPatch,
 } from "../src/lib/browse-search.ts";
 import { savedSearchBrowseInput } from "../src/lib/saved-search-contract.ts";
 import { mobileSearchInput } from "../src/lib/mobile-search.ts";
@@ -214,6 +215,53 @@ test("recreational scope follows the same category and filters in browse, mobile
   assert.equal(switched.yearMin, raw.yearMin);
   assert.equal(switched.make, undefined);
   assert.equal(switched.powersportsType, undefined);
+});
+
+test("vehicle sections preserve price and place while separating pickups from commercial trucks", () => {
+  const source = {
+    category: "cars-trucks",
+    vehicleSection: "cars",
+    state: "ID",
+    priceMax: 80000,
+    make: "Ford",
+  };
+  const truckTab = parseBrowseSearch({ ...source, ...vehicleSectionPatch("commercial") });
+  assert.equal(truckTab.vehicleSection, "commercial");
+  assert.equal(truckTab.state, "ID");
+  assert.equal(truckTab.priceMax, 80000);
+  assert.equal(truckTab.make, undefined);
+  assert.equal(
+    mobileSearchInput(
+      new URLSearchParams({ category: "cars-trucks", vehicleSection: "commercial" }),
+    ).vehicleSection,
+    "commercial",
+  );
+  for (const [vehicle, itemDetails, commercial] of [
+    [{ make: "Ford", model: "F-150", bodyStyle: "Pickup" }, {}, false],
+    [{ make: "Ram", model: "3500", bodyStyle: "Pickup" }, {}, false],
+    [{ make: "Volvo", model: "XC90", bodyStyle: "SUV" }, {}, false],
+    [{ make: "Volvo", model: "VNL 760", bodyStyle: "Truck" }, {}, true],
+    [{ make: "Ford", model: "F-750", bodyStyle: "Truck" }, {}, true],
+    [{ make: "Kenworth", model: "T680" }, {}, true],
+    [{ make: "Ford", model: "E-450" }, { itemType: "Box Trucks" }, true],
+  ]) {
+    const listing = card({
+      categorySlug: "cars-trucks",
+      priceCents: 3500000,
+      vehicle,
+      itemDetails,
+    });
+    assert.equal(matchesShoppingSearch(listing, truckTab), commercial, vehicle.model);
+    assert.equal(
+      matchesShoppingSearch(listing, { ...source, make: undefined }),
+      !commercial,
+      vehicle.model,
+    );
+  }
+  assert.equal(
+    parseBrowseSearch({ ...truckTab, ...vehicleSectionPatch("recreational") }).vehicleSection,
+    undefined,
+  );
 });
 
 test("mileage bands use their numeric ceiling across website search and alerts", () => {

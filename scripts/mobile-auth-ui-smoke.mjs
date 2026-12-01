@@ -165,10 +165,10 @@ try {
       style: getComputedStyle(line).fontStyle,
     }));
     assert(taglineStyle.size >= 11 && taglineStyle.size <= 13 && taglineStyle.style === "normal");
-    assert.equal(await shortcuts.getByRole("button").count(), 7);
+    assert.equal(await shortcuts.getByRole("button").count(), 6);
     assert.equal(
       await shortcuts.getByRole("button", { name: "Recreational Vehicles", exact: true }).count(),
-      1,
+      0,
     );
     assert.equal(await shortcuts.getByRole("button", { name: /Firearms/ }).count(), 0);
     for (const chip of await shortcuts.getByRole("button").all()) {
@@ -296,15 +296,20 @@ try {
       .waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Open categories", exact: true }).click();
     assert.equal(await page.getByRole("link", { name: /Firearms/ }).count(), 0);
+    const menu = page.getByRole("dialog", { name: "Marketplace categories", exact: true });
+    assert.equal(await menu.getByRole("link", { name: /^Recreational Vehicles/ }).count(), 0);
+    await menu.getByRole("link", { name: /^Vehicles/ }).click();
+    const sections = page.getByRole("navigation", { name: "Vehicle sections", exact: true });
+    await sections.getByRole("button", { name: "Cars", exact: true }).waitFor();
+    assert.deepEqual(await sections.getByRole("button").allTextContents(), [
+      "Cars",
+      "Rec Vehicles",
+      "Commercial Trucks",
+    ]);
     const groupRequest = page.waitForRequest(
       (request) => new URL(request.url()).searchParams.get("group") === "recreational",
     );
-    await page
-      .getByRole("link", {
-        name: "Recreational Vehicles Motorcycles, powersports, RVs & trailers",
-        exact: true,
-      })
-      .click();
+    await sections.getByRole("button", { name: "Rec Vehicles", exact: true }).click();
     await groupRequest;
     await page.waitForFunction(
       () =>

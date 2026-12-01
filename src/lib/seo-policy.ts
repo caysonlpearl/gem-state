@@ -71,6 +71,7 @@ const COLLECTION_KEYS = new Set([
   "allCategories",
   "page",
   "vehicleMode",
+  "vehicleSection",
   "homeMode",
   "jobMode",
   "serviceMode",
@@ -136,6 +137,8 @@ export function canonicalPagePath(pathname: string, search: Record<string, unkno
     params.set("group", search.group);
   else if (search.allCategories === true || search.allCategories === "true")
     params.set("allCategories", "true");
+  if (search.vehicleSection === "commercial" || search.vehicleSection === "cars")
+    params.set("vehicleSection", search.vehicleSection);
   for (const key of ["vehicleMode", "homeMode", "jobMode", "serviceMode", "petMode"])
     if (search[key] === "results") params.set(key, "results");
   if (search.category === "other-real-estate" && ["rent", "build"].includes(String(search.homeTab)))
