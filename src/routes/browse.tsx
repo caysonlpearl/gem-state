@@ -902,7 +902,9 @@ function Browse() {
   );
 
   return (
-    <main className="mx-auto max-w-[1400px] px-4 py-10 sm:px-8">
+    <main
+      className={`mx-auto max-w-[1400px] px-4 pb-10 sm:px-8 ${allCategoriesLanding ? "pt-3 sm:pt-4" : "pt-10"}`}
+    >
       {allCategoriesLanding && (
         <>
           <ClassifiedsLandingHero
@@ -1835,16 +1837,14 @@ function PetsLandingHero({
 }
 
 const generalCategoryHighlights = [
-  { slug: "furniture", name: "Furniture", description: "Home pieces and decor" },
-  { slug: "electronics", name: "Electronics", description: "Devices, audio, and gear" },
-  { slug: "firearms", name: "Firearms", description: "Rifles, handguns, and range gear" },
-  {
-    slug: "outdoor-sporting",
-    name: "Outdoor & Sporting",
-    description: "Gear for your next outing",
-  },
-  { slug: "farm-garden", name: "Farm & Garden", description: "Yard, farm, and garden" },
-  { slug: "pets", name: "Pets", description: "Dogs, cats, and supplies" },
+  { slug: "furniture", name: "Furniture" },
+  { slug: "electronics", name: "Electronics" },
+  { slug: "firearms", name: "Firearms" },
+  { slug: "outdoor-sporting", name: "Outdoor & Sporting" },
+  { slug: "farm-garden", name: "Farm & Garden" },
+  { slug: "pets", name: "Pets" },
+  { slug: "recreational-vehicles", name: "Recreational Vehicles" },
+  { slug: "industrial", name: "Industrial" },
 ] as const;
 
 type HomepagePreviewCard = {
@@ -1906,7 +1906,7 @@ function ClassifiedsLandingHero({
   return (
     <section
       aria-label="Bluebird Marketplace all classifieds"
-      className="classifieds-hero-shell relative isolate flex flex-col justify-center sm:min-h-[430px] overflow-hidden rounded-[32px] border border-brand-blue/20 bg-secondary px-4 pb-5 pt-4 shadow-xl sm:px-10 sm:pb-12 sm:pt-20"
+      className="classifieds-hero-shell relative isolate overflow-hidden rounded-[32px] border border-brand-blue/20 bg-secondary px-4 py-3 shadow-xl sm:px-8"
     >
       <span
         className="classifieds-hero-orb classifieds-hero-orb--blue absolute -right-20 -top-24 h-72 w-72 rounded-full bg-brand-blue/12"
@@ -1920,34 +1920,26 @@ function ClassifiedsLandingHero({
         className="classifieds-hero-sheen pointer-events-none absolute inset-y-0 -left-1/3 z-0 w-1/3 skew-x-[-18deg] bg-white/20"
         aria-hidden="true"
       />
-      <div className="relative z-20 mb-4 flex justify-end sm:absolute sm:right-10 sm:top-6 sm:mb-0">
-        <SponsoredHeroBadge />
+      <div className="relative z-20 mb-2 flex justify-end">
+        <SponsoredHeroBadge compact />
       </div>
       <div className="relative z-10 mx-auto w-full max-w-[920px] text-center">
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-primary">
-          Bluebird Marketplace Classifieds
-        </p>
-        <h1 className="mx-auto mt-2 max-w-[22ch] text-[28px] font-bold leading-[1.05] tracking-tight sm:text-[56px]">
+        <h1 className="mx-auto max-w-[22ch] text-[28px] font-bold leading-[1.05] tracking-tight sm:max-w-none sm:text-[36px] lg:text-[40px]">
           Good finds.{" "}
           <span className="relative inline-block text-brand-blue">
             Great neighbors.
             <span
-              className="absolute -bottom-2 left-1/4 h-1 w-1/2 rounded-full bg-brand-warm/80 sm:-bottom-3"
+              className="absolute -bottom-1 left-1/4 h-0.5 w-1/2 rounded-full bg-brand-warm/80"
               aria-hidden="true"
             />
           </span>
         </h1>
-        <p className="mx-auto mt-3 max-w-[54ch] text-[13px] leading-relaxed text-muted-foreground sm:text-[15px]">
+        <p className="mx-auto mt-2 max-w-[54ch] text-[13px] leading-relaxed text-muted-foreground sm:text-[15px]">
           Local listings. Plenty to discover.
         </p>
-        <div className="mx-auto mt-5 hidden w-fit sm:flex items-center gap-1.5" aria-hidden="true">
-          <span className="h-1.5 w-9 rounded-full bg-brand-blue" />
-          <span className="h-1.5 w-5 rounded-full bg-brand-warm" />
-          <span className="h-1.5 w-2.5 rounded-full bg-brand-blue/60" />
-        </div>
 
         <form
-          className="mx-auto mt-5 grid max-w-[860px] grid-cols-[minmax(0,1fr)_auto] gap-2 sm:mt-7 sm:flex sm:flex-row rounded-[24px] border border-brand-blue/20 bg-card p-2 shadow-[0_20px_45px_-28px_rgb(31_53_87_/_55%)] ring-1 ring-brand-warm/10 sm:flex-row"
+          className="mx-auto mt-3 grid max-w-[860px] grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-[24px] border border-brand-blue/20 bg-card p-2 shadow-[0_20px_45px_-28px_rgb(31_53_87_/_55%)] ring-1 ring-brand-warm/10 sm:flex sm:p-1.5"
           onSubmit={(event) => {
             event.preventDefault();
             onSearch();
@@ -2011,38 +2003,32 @@ function GeneralClassifiedShowcase({
   ];
 
   return (
-    <div className="mt-10 space-y-12 sm:mt-14 sm:space-y-16">
+    <div className="mt-4 space-y-12 sm:space-y-16">
       <section aria-labelledby="top-general-categories">
-        <div className="mb-4 flex items-end justify-between gap-3 border-b border-border pb-3">
-          <div>
-            <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-primary">
-              Bluebird Marketplace Classifieds
-            </p>
-            <h2
-              id="top-general-categories"
-              className="mt-1 text-[22px] font-bold tracking-tight sm:text-[27px]"
-            >
-              Top categories
-            </h2>
-          </div>
+        <div className="mb-3 flex items-center justify-between gap-3 border-b border-border pb-2">
+          <h2
+            id="top-general-categories"
+            className="text-[20px] font-bold tracking-tight sm:text-[24px]"
+          >
+            Top categories
+          </h2>
           <AllCategoriesPopover label="Browse all" className="h-10 rounded-full px-4 text-[12px]" />
         </div>
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
           {generalCategoryHighlights.map((category) => (
             <Link
               key={category.slug}
               to="/browse"
-              search={{ category: category.slug }}
-              className="group rounded-2xl border border-border/70 bg-card px-4 py-5 text-center shadow-sm transition-shadow hover:shadow-lg"
+              search={
+                category.slug === "recreational-vehicles"
+                  ? { group: "recreational" }
+                  : { category: category.slug }
+              }
+              className="group flex min-w-0 flex-col items-center justify-center gap-1 rounded-2xl border border-border/70 bg-card px-2 py-2 text-center shadow-sm transition-shadow hover:shadow-md"
             >
-              <span className="mx-auto flex h-16 items-center justify-center">
-                <CategoryArtwork slug={category.slug} size={68} className="category-art--nav" />
-              </span>
-              <span className="mt-2 block text-[13px] font-semibold leading-tight group-hover:text-primary">
+              <CategoryArtwork slug={category.slug} size={40} className="category-art--nav" />
+              <span className="flex min-h-[30px] items-center text-[12px] font-semibold leading-tight group-hover:text-primary">
                 {category.name}
-              </span>
-              <span className="mt-1 block text-[11px] leading-tight text-muted-foreground">
-                {category.description}
               </span>
             </Link>
           ))}
