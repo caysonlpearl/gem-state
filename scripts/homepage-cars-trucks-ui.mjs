@@ -327,14 +327,13 @@ try {
       check.checks.push("only submitting the hero search applies the city and radius");
 
       await page.goto(origin + "/?fixture=empty");
-      await lead.getByText("Bluebird is just getting started.", { exact: true }).waitFor();
+      await page.waitForFunction(() => window.__bluebirdHomepageFixture.calls.length > 0);
+      await lead.waitFor({ state: "hidden" });
       assert.equal(await cards().count(), 0);
-      assert.doesNotMatch(await lead.innerText(), /Loading Idaho|couldn’t load/);
       await noOverflow();
-      await lead.scrollIntoViewIfNeeded();
       await capture("empty");
       check.checks.push(
-        "successful empty car query stays empty even though broader Motors contains parts/trailers",
+        "successful empty car query hides the row even though broader Motors contains parts/trailers",
       );
 
       await page.goto(origin + "/?fixture=error");
@@ -351,6 +350,20 @@ try {
         "request failure is distinct from empty; Try again recovers to real synthetic car results",
       );
       await page.goto(origin + "/?fixture=card-layout");
+      const vehicleRail = lead.getByRole("list", { name: "Vehicles in Idaho" });
+      await vehicleRail.locator(".listing-preview-price").last().waitFor();
+      const vehicleLayout = await vehicleRail.locator("article").evaluateAll((cards) =>
+        cards.map((card) => ({
+          titleHeight: card.querySelector("h3").getBoundingClientRect().height,
+          priceBottom: card.querySelector(".listing-preview-price").getBoundingClientRect().bottom,
+        })),
+      );
+      assert.ok(new Set(vehicleLayout.map(({ titleHeight }) => titleHeight)).size > 1);
+      assert.ok(
+        vehicleLayout.every(({ priceBottom }) => priceBottom === vehicleLayout[0].priceBottom),
+        "vehicle prices share a baseline across different title lengths",
+      );
+      check.checks.push("one- and two-line vehicle titles keep prices aligned");
       const recommendations = page
         .getByRole("heading", { name: "Recommended for you", exact: true })
         .locator("..");

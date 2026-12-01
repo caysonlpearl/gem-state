@@ -700,7 +700,7 @@ function ListingPreviewBody({ listing, soldAt }: { listing: ListingCardSummary; 
       {listing.directory ? (
         <DirectoryRating directory={listing.directory} />
       ) : (
-        <p className="numeric py-0.5 text-[18px] font-bold leading-5 tracking-tight text-primary sm:text-[20px]">
+        <p className="listing-preview-price numeric py-0.5 text-[18px] font-bold leading-5 tracking-tight text-primary sm:text-[20px]">
           {soldAt ? (
             <span className="mr-1 text-[11px] font-semibold text-muted-foreground">Asked</span>
           ) : null}

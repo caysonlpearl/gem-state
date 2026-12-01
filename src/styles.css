@@ -779,6 +779,9 @@
 .listing-preview-rail .listing-preview-body {
   min-block-size: 120px;
 }
+:where(.listing-preview-rail:not(.shopping-listing-rail)) .listing-preview-price {
+  margin-block-start: auto;
+}
 @media (min-width: 1024px) {
   .listing-preview-rail {
     scrollbar-width: thin;
