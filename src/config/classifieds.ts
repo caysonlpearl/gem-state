@@ -862,6 +862,22 @@ export const classifiedCategories = [
   { slug: "pets", name: "Pets", group: "classifieds" },
 ] as const;
 
+// Public browse umbrella. Individual listings retain their original categories.
+export const recreationalVehicleSlugs = [
+  "motorcycles",
+  "powersports",
+  "rvs-campers",
+  "trailers",
+] as const;
+
+export function isRecreationalVehicleCategory(slug: string | null | undefined) {
+  return recreationalVehicleSlugs.some((category) => category === slug);
+}
+
+export const recreationalVehicleCategories = recreationalVehicleSlugs.map((slug) =>
+  classifiedCategories.find((category) => category.slug === slug)!,
+);
+
 export const vehicleModelsByMake: Record<string, readonly string[]> = {
   Abarth: ["124 Spider", "500", "500e", "595", "695"],
   Acura: ["Integra", "ILX", "TL", "TLX", "RL", "RLX", "TSX", "MDX", "RDX", "ZDX", "NSX"],

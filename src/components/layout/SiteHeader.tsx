@@ -34,16 +34,15 @@ import { getMyNotifications } from "@/lib/notifications.functions";
  * redirect after the SSR pass.
  */
 const navLinkClass =
-  "inline-flex h-[96px] w-auto min-w-[164px] shrink-0 flex-row items-center justify-start gap-3 rounded-2xl px-4 text-left text-[12px] font-semibold leading-tight tracking-[-0.01em] text-foreground transition-[background-color,color,box-shadow] hover:bg-brand-blue/10 hover:text-primary hover:shadow-md";
+  "inline-flex h-[96px] w-full min-w-0 flex-row items-center justify-start gap-2 rounded-2xl px-2 xl:gap-3 xl:px-4 text-left text-[12px] font-semibold leading-tight tracking-[-0.01em] text-foreground transition-[background-color,color,box-shadow] hover:bg-brand-blue/10 hover:text-primary hover:shadow-md";
 
 const utilityLinkClass =
   "hidden h-9 items-center px-2.5 text-[12.5px] text-muted-foreground transition-colors hover:text-primary md:inline-flex";
 const pinned = { activeProps: { className: "" }, inactiveProps: { className: "" } } as const;
 
-// "Vehicles" covers the whole motors group (cars, trucks, motorcycles, RVs,
-// powersports, trailers), so the pill links by group instead of one category.
 const featuredHeaderCategories = [
-  { slug: "cars-trucks", name: "Vehicles", group: "motors" },
+  { slug: "cars-trucks", name: "Vehicles" },
+  { slug: "recreational-vehicles", name: "Recreational Vehicles", group: "recreational" },
   { slug: "other-real-estate", name: "Homes" },
   { slug: "jobs", name: "Jobs" },
   { slug: "services", name: "Services" },
@@ -221,13 +220,13 @@ export function SiteHeader() {
         className="relative z-10 hidden border-t border-border bg-background lg:block"
       >
         <div className="mx-auto max-w-[1440px]">
-          <ul className="mx-auto flex max-w-[1280px] flex-nowrap items-center justify-center gap-3 px-4 py-2 sm:gap-2 sm:px-8">
+          <ul className="mx-auto grid max-w-[1280px] grid-cols-6 items-center gap-2 px-4 py-2 xl:px-8">
             <li>
               <Link
                 to="/browse"
                 search={{ allCategories: true }}
                 aria-label="All items"
-                className={`${navLinkClass} w-[190px]`}
+                className={navLinkClass}
                 {...pinned}
               >
                 <span className="category-header-art-frame category-header-art-frame--grounded">
@@ -250,7 +249,9 @@ export function SiteHeader() {
                 >
                   <span
                     className={`category-header-art-frame ${
-                      c.slug === "cars-trucks" ? "category-header-art-frame--grounded" : ""
+                      c.slug === "cars-trucks" || c.slug === "recreational-vehicles"
+                        ? "category-header-art-frame--grounded"
+                        : ""
                     }`}
                   >
                     <CategoryArtwork
@@ -267,8 +268,7 @@ export function SiteHeader() {
         </div>
       </nav>
 
-      {/* Mobile browse menu. The five primary destinations keep the header useful
-          without forcing the desktop artwork row into a narrow viewport. */}
+      {/* Mobile browse menu uses the shared category shortcuts. */}
       {menuOpen && (
         <MarketplaceMobileMenu
           isSignedIn={isSignedIn}

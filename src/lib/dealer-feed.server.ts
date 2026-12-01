@@ -1,3 +1,4 @@
+import { isRecreationalVehicleCategory } from "@/config/classifieds";
 import { isPowersportsCategory, matchesPowersportsDetails } from "@/config/powersports";
 import { dealerInventoryPage } from "./vehicle-shopping";
 /* eslint-disable @typescript-eslint/no-explicit-any -- publication RPC is migration-backed */
@@ -34,7 +35,7 @@ export function canIncludeDealerFeed(data: ClassifiedBrowseInput) {
   return (
     !data.includeAllMocks &&
     !data.sellerSlug &&
-    (!data.group || data.group === "motors") &&
+    (!data.group || data.group === "motors" || data.group === "recreational") &&
     (!data.category ||
       ["cars-trucks", "motorcycles", "powersports", "trailers"].includes(data.category))
   );
@@ -44,6 +45,11 @@ function cards(feed: Feed, data: ClassifiedBrowseInput): ClassifiedCard[] {
     const dealer = feed.dealers.find((d) => d.slug === row.dealer_slug);
     const vehicle = dealer && publishedFeedVehicle(row, dealer);
     const classification = dealerFeedClassification(row);
+    if (
+      data.group === "recreational" &&
+      !isRecreationalVehicleCategory(classification.categorySlug)
+    )
+      return [];
     if (data.category && classification.categorySlug !== data.category) return [];
     if (data.powersportsOnly && !isPowersportsCategory(classification.categorySlug)) return [];
     if (!matchesPowersportsDetails(classification.itemDetails, data)) return [];

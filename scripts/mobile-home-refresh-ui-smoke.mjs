@@ -387,9 +387,9 @@ try {
     await page.getByRole("button", { name: "Open categories", exact: true }).click();
     await page
       .getByRole("list", { name: "Main categories", exact: true })
-      .getByRole("link", { name: /^Vehicles/ })
+      .getByRole("link", { name: /^Recreational Vehicles/ })
       .click();
-    await page.waitForURL(/group=motors/);
+    await page.waitForURL(/group=recreational/);
     assert.equal(searchState().get("state"), "UT");
     assert.equal(searchState().get("city"), "Salt Lake City");
     await goHome();

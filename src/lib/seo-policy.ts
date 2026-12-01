@@ -132,7 +132,8 @@ export function canonicalPagePath(pathname: string, search: Record<string, unkno
   const params = new URLSearchParams();
   if (typeof search.category === "string" && search.category)
     params.set("category", search.category);
-  else if (search.group === "motors") params.set("group", "motors");
+  else if (search.group === "motors" || search.group === "recreational")
+    params.set("group", search.group);
   else if (search.allCategories === true || search.allCategories === "true")
     params.set("allCategories", "true");
   for (const key of ["vehicleMode", "homeMode", "jobMode", "serviceMode", "petMode"])

@@ -6,7 +6,15 @@ import { CategoryArtwork } from "./CategoryIcon";
 
 /** Match the app's compact category navigation without growing the mobile hero. */
 export function HomeCategoryShortcuts() {
-  const ordered = ["cars-trucks", "pets", "firearms", "other-real-estate", "jobs", "services"];
+  const ordered = [
+    "cars-trucks",
+    "recreational-vehicles",
+    "pets",
+    "firearms",
+    "other-real-estate",
+    "jobs",
+    "services",
+  ];
   const pill =
     "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-border/70 bg-card px-3.5 text-xs font-medium shadow-sm";
   return (

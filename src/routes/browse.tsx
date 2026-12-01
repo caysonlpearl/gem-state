@@ -42,6 +42,7 @@ import {
   latestListingsInput,
   parseBrowseSearch,
   savedSearchFilterKeys,
+  vehicleCategoryPatch,
   type HomeTab,
   type Search,
 } from "@/lib/browse-search";
@@ -78,7 +79,11 @@ import {
   firearmListingTypes,
   firearmTypes,
 } from "@/config/classified-item-fields";
-import { classifiedCategories, vehicleOptions } from "@/config/classifieds";
+import {
+  classifiedCategories,
+  recreationalVehicleCategories,
+  vehicleOptions,
+} from "@/config/classifieds";
 import { servicesShowcaseRows } from "@/config/landing-service-rows";
 import {
   isPowersportsCategory,
@@ -129,11 +134,16 @@ type VehicleHeroFilter =
   | "fuelType"
   | "exteriorColor";
 
-const vehicleTypeOptions = [
+const allVehicleTypeOptions = [
   { value: "", label: "All vehicles" },
   ...classifiedCategories
     .filter((category) => category.group === "motors")
     .map(({ slug, name }) => ({ value: slug, label: name })),
+];
+
+const recreationalVehicleTypeOptions = [
+  { value: "", label: "All recreational vehicles" },
+  ...recreationalVehicleCategories.map(({ slug, name }) => ({ value: slug, label: name })),
 ];
 
 const homeAmenitiesOptions = [
@@ -382,7 +392,11 @@ const petLandingQuery = queryOptions({
 function isLandingPage(search: Search) {
   if ((search.page ?? 1) !== 1) return false;
   if (search.allCategories) return true;
-  if (search.group === "motors" || isMotorsCategory(search.category))
+  if (
+    search.group === "motors" ||
+    search.group === "recreational" ||
+    isMotorsCategory(search.category)
+  )
     return search.vehicleMode !== "results";
   const mode = (
     {
@@ -426,6 +440,7 @@ function browseHeadHeading(search: Search) {
         : "Homes for sale and rent";
   if (category?.slug === "pets") return "Pets";
   if (category) return `${category.name} for sale`;
+  if (search.group === "recreational") return "Recreational Vehicles for sale";
   if (search.group === "motors") return "Vehicles for sale";
   return null;
 }
@@ -618,7 +633,8 @@ function Browse() {
     (category) => category.slug === search.category,
   );
   const allCategoriesLanding = search.allCategories === true && (search.page ?? 1) === 1;
-  const motors = search.group === "motors" || isMotorsCategory(search.category);
+  const recreational = search.group === "recreational";
+  const motors = recreational || search.group === "motors" || isMotorsCategory(search.category);
   const homes = search.category === "other-real-estate";
   const jobs = search.category === "jobs";
   const services = search.category === "services";
@@ -691,7 +707,8 @@ function Browse() {
   const alertPlace = search.city ? ` near ${search.city}` : "";
   const activeFilterCount = countActiveFilters(search, motors, pets, firearms);
   const heading =
-    selectedCategory?.name ?? (search.group === "motors" ? "Vehicles" : "All classifieds");
+    selectedCategory?.name ??
+    (recreational ? "Recreational Vehicles" : motors ? "Vehicles" : "All classifieds");
   const noResultsHint = pets
     ? "Try widening the animal, breed, placement type, location, or price filters."
     : homes
@@ -903,13 +920,11 @@ function Browse() {
           onVehicleTypeChange={(category) =>
             void navigate({
               to: "/browse",
-              search: scopedWithoutVehicleFilters({
-                category: category || undefined,
-                group: "motors",
+              search: scoped({
+                ...vehicleCategoryPatch(category),
+                group: recreational ? "recreational" : "motors",
                 vehicleMode: "landing",
                 q: term.trim() || undefined,
-                yearMin: category === "auto-parts" ? undefined : search.yearMin,
-                yearMax: category === "auto-parts" ? undefined : search.yearMax,
               }),
               resetScroll: false,
             })
@@ -1033,18 +1048,38 @@ function Browse() {
       {motors && vehicleLanding && (
         <>
           <LandingListingsShowcase
-            eyebrow="Bluebird Marketplace Motors"
-            title="Latest vehicles"
-            action="Browse all vehicles"
-            browseSearch={{ group: "motors", vehicleMode: "results" }}
+            eyebrow={recreational ? "Bluebird Marketplace" : "Bluebird Marketplace Motors"}
+            title={recreational ? "Latest listings" : "Latest vehicles"}
+            action={
+              recreational
+                ? "Browse all"
+                : search.category === "cars-trucks"
+                  ? "Browse cars & trucks"
+                  : "Browse all vehicles"
+            }
+            browseSearch={{
+              group: recreational ? "recreational" : "motors",
+              category: recreational ? undefined : search.category,
+              vehicleMode: "results",
+            }}
             listings={result.listings}
           />
-          <HomepageShowcaseRows
-            topListings={result.listings}
-            eyebrow="Bluebird Marketplace Motors"
-            rows={vehicleShowcaseRows}
-            baseSearch={search}
-          />
+          {!recreational && (
+            <HomepageShowcaseRows
+              topListings={result.listings}
+              eyebrow="Bluebird Marketplace Motors"
+              rows={
+                search.category === "cars-trucks"
+                  ? vehicleShowcaseRows.filter(
+                      (row) =>
+                        !row.href.includes("powersportsOnly=true") &&
+                        !row.href.includes("bodyStyle=RV||Trailer"),
+                    )
+                  : vehicleShowcaseRows
+              }
+              baseSearch={search}
+            />
+          )}
         </>
       )}
 
@@ -3087,8 +3122,10 @@ function VehicleBrowseHero({
       : undefined
     : resultCount;
 
+  const recreational = search.group === "recreational";
+  const vehicleTypeOptions = recreational ? recreationalVehicleTypeOptions : allVehicleTypeOptions;
   const powersports = isPowersportsCategory(search.category);
-  const automotive = !search.category || search.category === "cars-trucks";
+  const automotive = (!recreational && !search.category) || search.category === "cars-trucks";
   const parts = search.category === "auto-parts";
   const hasMileage = automotive || powersports || search.category === "rvs-campers";
   const selectedPowersportsType = normalizePowersportsType(search.powersportsType ?? "");
@@ -3377,17 +3414,19 @@ function VehicleBrowseHero({
 
   return (
     <section
-      aria-label="Bluebird Motors vehicle search"
+      aria-label={recreational ? "Recreational vehicle search" : "Bluebird Motors vehicle search"}
       className="floating-card relative overflow-visible bg-surface px-4 py-4 sm:px-8 sm:py-6"
     >
       <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
         <div className="absolute -right-24 -top-32 h-72 w-72 rounded-full bg-brand-blue/12" />
         <div className="absolute -bottom-40 left-1/3 h-64 w-64 rounded-full bg-brand-warm/20" />
       </div>
-      <div className="relative flex items-center justify-between gap-3">
-        <p className="shrink-0 font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-primary sm:text-[10px]">
-          Bluebird motors
-        </p>
+      <div className="relative flex items-center justify-end gap-3">
+        {!recreational && (
+          <p className="mr-auto shrink-0 font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-primary sm:text-[10px]">
+            Bluebird motors
+          </p>
+        )}
         <SponsoredHeroBadge compact />
       </div>
 
@@ -3395,10 +3434,14 @@ function VehicleBrowseHero({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
             <h1 className="max-w-[22ch] text-[30px] font-bold leading-tight tracking-tight sm:text-[38px]">
-              Find your next gem on wheels.
+              {recreational ? "Recreational Vehicles" : "Find your next gem on wheels."}
             </h1>
             <p className="mt-2 max-w-[52ch] text-[13.5px] leading-relaxed text-muted-foreground">
-              Shop cars, trucks, powersports, trailers, and more from local sellers.
+              {recreational
+                ? "Shop motorcycles, ATVs, side-by-sides, campers, and trailers from local sellers."
+                : search.category === "cars-trucks"
+                  ? "Shop cars, trucks, and SUVs from local sellers."
+                  : "Shop cars, trucks, powersports, trailers, and more from local sellers."}
             </p>
           </div>
 
@@ -3422,7 +3465,7 @@ function VehicleBrowseHero({
 
         <form
           aria-label="Vehicle quick search"
-          className="mt-5 grid grid-cols-2 gap-2 rounded-2xl border border-brand-blue/15 bg-brand-blue/5 p-2 sm:gap-3 sm:p-3 lg:grid-cols-4"
+          className={`mt-5 grid grid-cols-2 gap-2 rounded-2xl border border-brand-blue/15 bg-brand-blue/5 p-2 sm:gap-3 sm:p-3 ${recreational && !search.category ? "lg:grid-cols-3" : "lg:grid-cols-4"}`}
           onSubmit={(event) => {
             event.preventDefault();
             onSearch();
@@ -3700,7 +3743,8 @@ function InlineVehicleMakeModelFields({
 }) {
   const [make, setMake] = useState(search.make ?? "");
   const [model, setModel] = useState(search.model ?? "");
-  const powersports = isPowersportsCategory(search.category);
+  const powersports =
+    isPowersportsCategory(search.category) || (search.group === "recreational" && !search.category);
   const selectedType = normalizePowersportsType(search.powersportsType ?? "");
   const types = selectedType ? [selectedType] : powersportsTypesForCategory(search.category);
   const vehicles = catalog.filter((vehicle) => !selectedType || vehicle.bodyStyle === selectedType);

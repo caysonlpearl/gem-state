@@ -4,7 +4,12 @@ import type { ReactNode } from "react";
 import { categoryUrlSlug, placeSlug } from "@/lib/place-pages";
 
 import { brand, policyTopics } from "@/config/brand";
-import { classifiedCategories, idahoCities } from "@/config/classifieds";
+import {
+  classifiedCategories,
+  idahoCities,
+  isRecreationalVehicleCategory,
+  recreationalVehicleCategories,
+} from "@/config/classifieds";
 
 // Native disclosures keep the complete link directory in the server-rendered
 // HTML while letting readers choose when to expand it, even without JavaScript.
@@ -15,7 +20,9 @@ const quickLinkClass =
   "inline-flex min-h-11 items-center text-[12.5px] font-semibold text-primary underline-offset-4 hover:underline";
 const pinned = { activeProps: { className: "" }, inactiveProps: { className: "" } } as const;
 
-const motorsCategories = classifiedCategories.filter((c) => c.group === "motors");
+const motorsCategories = classifiedCategories.filter(
+  (c) => c.group === "motors" && !isRecreationalVehicleCategory(c.slug),
+);
 const generalCategories = classifiedCategories.filter((c) => c.group === "classifieds");
 
 function FooterGroup({ title, children }: { title: string; children: ReactNode }) {
@@ -67,6 +74,37 @@ export function SiteFooter() {
                         {...pinned}
                       >
                         {c.name}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div>
+                <h3 className={headingClass}>
+                  <Link
+                    to="/browse"
+                    search={{ group: "recreational" }}
+                    className="hover:underline"
+                    {...pinned}
+                  >
+                    Recreational Vehicles
+                  </Link>
+                </h3>
+                <ul className="mt-2">
+                  {recreationalVehicleCategories.map((category) => (
+                    <li key={category.slug}>
+                      <Link
+                        to="/browse"
+                        search={{
+                          group: "recreational",
+                          category: category.slug,
+                          vehicleMode: "results",
+                        }}
+                        className={linkClass}
+                        {...pinned}
+                      >
+                        {category.name}
                       </Link>
                     </li>
                   ))}

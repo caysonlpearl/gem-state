@@ -19,15 +19,19 @@ import {
 } from "@/components/classifieds/LocationRadiusPicker";
 import { ResponsiveBrowseFilters } from "@/components/classifieds/ResponsiveBrowseFilters";
 import { BluebirdEmptyState } from "@/components/layout/BluebirdEmptyState";
-import { classifiedSubcategoryField } from "@/config/classified-item-fields";
+import {
+  classifiedSubcategoryField,
+  recreationalSubtypeSuggestions,
+} from "@/config/classified-item-fields";
 import {
   classifiedCategories,
+  recreationalVehicleCategories,
   idahoRegions,
   usStates,
   vehicleModelsByMake,
   vehicleOptions,
 } from "@/config/classifieds";
-import { type HomeTab, type Search, type Sort } from "@/lib/browse-search";
+import { vehicleCategoryPatch, type HomeTab, type Search, type Sort } from "@/lib/browse-search";
 import {
   comparableJobPay,
   isInvertedRange,
@@ -1731,12 +1735,17 @@ export function VehicleResultsPage({
   const [term, setTerm] = useState(search.q ?? "");
   const subtypeField = classifiedSubcategoryField(search.category ?? "cars-trucks");
   const powersports = isPowersportsCategory(search.category) || search.powersportsOnly === true;
-  const automotive = !powersports && (!search.category || search.category === "cars-trucks");
+  const recreational = search.group === "recreational";
+  const recreationalOverview = recreational && !search.category;
+  const usePowersportsCatalog = powersports || recreationalOverview;
+  const automotive =
+    !powersports && !recreational && (!search.category || search.category === "cars-trucks");
+  const subtypeSuggestions = recreationalSubtypeSuggestions[search.category ?? ""];
   const parts = search.category === "auto-parts";
   const hasMileage = automotive || powersports || search.category === "rvs-campers";
   const scopeName =
     classifiedCategories.find((category) => category.slug === search.category)?.name ??
-    (powersports ? "Powersports" : "Vehicles");
+    (recreational ? "Recreational Vehicles" : powersports ? "Powersports" : "Vehicles");
   const [powersportsType, setPowersportsType] = useState(search.powersportsType ?? "");
   const [powersportsSubtype, setPowersportsSubtype] = useState(search.powersportsSubtype ?? "");
   const [trim, setTrim] = useState(search.trim ?? "");
@@ -1868,7 +1877,7 @@ export function VehicleResultsPage({
       q: term.trim() || undefined,
       itemDetailKey: !powersports && subtype.trim() ? subtypeField.key : undefined,
       itemDetailValue: powersports ? undefined : subtype.trim() || undefined,
-      make: (powersports ? powersportsMake(make) : make) || undefined,
+      make: (usePowersportsCatalog ? powersportsMake(make) : make.trim()) || undefined,
       model: model.trim() || undefined,
       trim: trim.trim() || undefined,
       powersportsType: powersports ? powersportsType || undefined : undefined,
@@ -2060,6 +2069,25 @@ export function VehicleResultsPage({
           resetKey={JSON.stringify(search)}
         >
           <div className="space-y-3">
+            {recreational && (
+              <VehicleFilterGroup title="Recreational vehicle type">
+                <select
+                  aria-label="Recreational vehicle type"
+                  className="filter-input w-full"
+                  value={search.category ?? ""}
+                  onChange={(event) =>
+                    onApply({ ...currentPatch(), ...vehicleCategoryPatch(event.target.value) })
+                  }
+                >
+                  <option value="">All recreational vehicles</option>
+                  {recreationalVehicleCategories.map(({ slug, name }) => (
+                    <option key={slug} value={slug}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </VehicleFilterGroup>
+            )}
             {powersports && (
               <VehicleFilterGroup title="Vehicle type">
                 <select
@@ -2100,6 +2128,8 @@ export function VehicleResultsPage({
                   value={subtype}
                   onChange={setSubtype}
                   placeholder="Any subcategory"
+                  list={subtypeSuggestions ? "recreational-subtypes" : undefined}
+                  suggestions={subtypeSuggestions}
                 />
               </VehicleFilterGroup>
             )}
@@ -2116,8 +2146,8 @@ export function VehicleResultsPage({
                         setModel("");
                         setTrim("");
                       }}
-                      list={powersports ? "powersports-makes" : undefined}
-                      suggestions={powersports ? makeSuggestions : undefined}
+                      list={usePowersportsCatalog ? "powersports-makes" : undefined}
+                      suggestions={usePowersportsCatalog ? makeSuggestions : undefined}
                     />
                     <VehicleTextField
                       label="Model"
@@ -2127,8 +2157,8 @@ export function VehicleResultsPage({
                         setModel(value);
                         setTrim("");
                       }}
-                      list={powersports ? "powersports-models" : undefined}
-                      suggestions={powersports ? modelSuggestions : undefined}
+                      list={usePowersportsCatalog ? "powersports-models" : undefined}
+                      suggestions={usePowersportsCatalog ? modelSuggestions : undefined}
                     />
                   </div>
                 </VehicleFilterGroup>

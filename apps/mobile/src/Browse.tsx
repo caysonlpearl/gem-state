@@ -269,7 +269,10 @@ export function NativeBrowse({
     pageSize: result?.pageSize ?? 24,
     incomplete: result?.incomplete,
   };
-  const motors = search.group === "motors" || isMotorsCategory(search.category);
+  const motors =
+    search.group === "motors" ||
+    search.group === "recreational" ||
+    isMotorsCategory(search.category);
   const onPost = () => onNavigate("/post");
   async function more() {
     if (loadingMore.current?.scope === key || !result?.nextPage) return;
@@ -402,7 +405,11 @@ export function NativeBrowse({
       {motors ? (
         <VehicleResultsPage
           header={
-            <NativeVehicleSearchHeader search={search} onApply={apply} onSave={() => save()} />
+            search.group === "recreational" ? (
+              <NativeCategorySearchHeader title="Recreational Vehicles" onSave={() => save()} />
+            ) : (
+              <NativeVehicleSearchHeader search={search} onApply={apply} onSave={() => save()} />
+            )
           }
           search={search}
           result={resultView}

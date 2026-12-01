@@ -320,7 +320,7 @@
     position: relative;
     isolation: isolate;
     display: grid;
-    width: 88px;
+    width: clamp(60px, 6.875vw, 88px);
     height: 88px;
     flex: none;
     place-items: center;
@@ -341,6 +341,7 @@
   }
 
   .category-header-art-frame > .category-art {
+    max-width: 100%;
     position: relative;
     z-index: 1;
   }

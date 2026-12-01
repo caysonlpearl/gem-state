@@ -165,7 +165,11 @@ try {
       style: getComputedStyle(line).fontStyle,
     }));
     assert(taglineStyle.size >= 11 && taglineStyle.size <= 13 && taglineStyle.style === "normal");
-    assert.equal(await shortcuts.getByRole("button").count(), 6);
+    assert.equal(await shortcuts.getByRole("button").count(), 7);
+    assert.equal(
+      await shortcuts.getByRole("button", { name: "Recreational Vehicles", exact: true }).count(),
+      1,
+    );
     assert.equal(await shortcuts.getByRole("button", { name: /Firearms/ }).count(), 0);
     for (const chip of await shortcuts.getByRole("button").all()) {
       const box = await chip.boundingBox();
@@ -272,7 +276,7 @@ try {
       0,
     );
     const featuredVehicleRequest = page.waitForRequest(
-      (request) => new URL(request.url()).searchParams.get("group") === "motors",
+      (request) => new URL(request.url()).searchParams.get("category") === "cars-trucks",
     );
     await page.getByRole("button", { name: "Vehicles", exact: true }).click();
     await featuredVehicleRequest;
@@ -293,20 +297,21 @@ try {
     await page.getByRole("button", { name: "Open categories", exact: true }).click();
     assert.equal(await page.getByRole("link", { name: /Firearms/ }).count(), 0);
     const groupRequest = page.waitForRequest(
-      (request) => new URL(request.url()).searchParams.get("group") === "motors",
+      (request) => new URL(request.url()).searchParams.get("group") === "recreational",
     );
     await page
-      .getByRole("link", { name: "Vehicles Cars, trucks, RVs & trailers", exact: true })
+      .getByRole("link", {
+        name: "Recreational Vehicles Motorcycles, powersports, RVs & trailers",
+        exact: true,
+      })
       .click();
     await groupRequest;
     await page.waitForFunction(
       () =>
         location.hash.startsWith("#/search?") &&
-        new URLSearchParams(location.hash.split("?")[1]).get("group") === "motors",
+        new URLSearchParams(location.hash.split("?")[1]).get("group") === "recreational",
     );
-    await page
-      .getByRole("heading", { name: "Find your next gem on wheels.", exact: true })
-      .waitFor();
+    await page.getByRole("heading", { name: "Recreational Vehicles", exact: true }).waitFor();
     await primary.getByRole("link", { name: "Sell", exact: true }).click();
     await page
       .getByRole("heading", { name: "Sign in to post your listing", exact: true })
@@ -409,10 +414,10 @@ try {
       pinnedSearchAndSaved: true,
       logoScrollsAway: true,
       headerSearchPreservesFilters: true,
-      featuredVehiclesKeepMotorGroup: true,
+      featuredVehiclesOpenCarsAndTrucks: true,
       categoryMenuBackDismissesOverlay: true,
       floatingFiveControls: true,
-      vehicleGroupMenuRetainsScope: true,
+      recreationalMenuRetainsScope: true,
       appIneligibleCategoryAbsent: true,
       sellPreservesSignInIntent: true,
       sharedAuthModes: true,
