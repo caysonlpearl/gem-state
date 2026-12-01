@@ -2495,29 +2495,29 @@ function ServicesLandingHero({
   return (
     <section
       aria-label="Bluebird Marketplace Services"
-      className="relative isolate overflow-hidden rounded-[32px] bg-primary bg-cover bg-center shadow-xl sm:min-h-[680px]"
+      className="relative isolate z-10 rounded-[32px] bg-primary bg-cover bg-center shadow-xl"
       style={{
         backgroundImage:
           "linear-gradient(90deg, rgb(11 26 38 / 64%), rgb(11 26 38 / 30%) 58%, rgb(11 26 38 / 12%)), url(https://images.unsplash.com/photo-1556912167-f556f1f39fdf?auto=format&fit=crop&w=2200&q=85)",
       }}
     >
-      <div className="absolute inset-0 bg-gradient-to-t from-primary/60 via-transparent to-primary/10" />
-      <div className="relative z-20 flex justify-end px-4 pt-4 sm:absolute sm:right-7 sm:top-7 sm:p-0">
+      <div className="pointer-events-none absolute inset-0 rounded-[inherit] bg-gradient-to-t from-primary/60 via-transparent to-primary/10" />
+      <div className="relative z-20 flex justify-end px-4 pt-4 sm:absolute sm:right-7 sm:top-5 sm:p-0">
         <SponsoredHeroBadge />
       </div>
-      <div className="relative flex items-center justify-center px-4 pb-5 pt-3 sm:min-h-[680px] sm:px-8 sm:pb-12 sm:pt-16">
-        <div className="w-full max-w-[720px] rounded-[28px] border border-white/20 bg-primary/80 p-4 text-primary-foreground shadow-2xl backdrop-blur-md sm:p-8">
+      <div className="relative flex items-center justify-center px-4 pb-5 pt-3 sm:min-h-[476px] sm:px-8 sm:pb-6 sm:pt-20">
+        <div className="w-full max-w-[720px] rounded-[28px] border border-white/20 bg-primary/80 p-4 text-primary-foreground shadow-2xl backdrop-blur-md sm:p-6">
           <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-accent">
             Bluebird Marketplace Services
           </p>
-          <h1 className="mt-2 text-center font-display text-[28px] font-bold leading-[1.05] tracking-tight sm:text-[54px]">
+          <h1 className="mt-2 text-center font-display text-[28px] font-bold leading-[1.05] tracking-tight sm:text-[40px] lg:text-[48px]">
             Big plans. <span className="text-accent">Local hands.</span>
           </h1>
           <p className="mx-auto mt-3 max-w-[46ch] text-center text-[13px] leading-relaxed text-white/80 sm:text-[15px]">
             Local help for your next project.
           </p>
 
-          <div className="mt-4 grid sm:mt-7 grid-cols-2 rounded-2xl bg-white/10 p-1.5 ring-1 ring-white/20">
+          <div className="mt-4 grid grid-cols-2 rounded-2xl bg-white/10 p-1.5 ring-1 ring-white/20 sm:mt-5">
             <button
               type="button"
               aria-pressed={mode === "search"}
@@ -2547,7 +2547,7 @@ function ServicesLandingHero({
               <ServiceCategoryPicker value={subcategory} onChange={setSubcategory} />
               <button
                 type="submit"
-                className="mx-auto inline-flex h-12 sm:mt-4 items-center justify-center gap-2 rounded-xl bg-accent px-3 text-[13px] sm:px-6 font-bold text-accent-foreground shadow-sm transition-transform hover:-translate-y-0.5"
+                className="mx-auto inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-accent px-3 text-[13px] font-bold text-accent-foreground shadow-sm transition-transform hover:-translate-y-0.5 sm:mt-3 sm:px-6"
               >
                 <MagnifyingGlass size={17} aria-hidden="true" />
                 <span className="sm:hidden">Search</span>
@@ -2557,15 +2557,17 @@ function ServicesLandingHero({
               </button>
             </form>
           ) : (
-            <div className="mt-3 rounded-2xl bg-card p-6 text-center text-foreground sm:p-8">
-              <p className="text-[18px] font-bold">Have a service to offer?</p>
-              <p className="mx-auto mt-2 max-w-[40ch] text-[13px] leading-relaxed text-muted-foreground">
-                Reach local customers and show them what makes your work worth choosing.
-              </p>
+            <div className="mt-3 rounded-2xl bg-card p-6 text-center text-foreground sm:flex sm:items-center sm:justify-between sm:gap-4 sm:px-4 sm:py-3 sm:text-left">
+              <div>
+                <p className="text-[18px] font-bold">Have a service to offer?</p>
+                <p className="mx-auto mt-2 max-w-[40ch] text-[13px] leading-relaxed text-muted-foreground sm:mx-0 sm:mt-1 sm:leading-snug">
+                  Reach local customers and show them what makes your work worth choosing.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={onPost}
-                className="mt-5 inline-flex h-12 items-center justify-center rounded-xl bg-primary px-6 text-[13px] font-bold text-primary-foreground hover:opacity-90"
+                className="mt-5 inline-flex h-12 items-center justify-center rounded-xl bg-primary px-6 text-[13px] font-bold text-primary-foreground hover:opacity-90 sm:mt-0 sm:shrink-0 sm:px-4"
               >
                 Post a Service Listing
               </button>
@@ -2573,7 +2575,7 @@ function ServicesLandingHero({
           )}
 
           {mode === "search" && (
-            <div className="mt-5 text-center text-[12px] text-white/70">
+            <div className="mt-5 text-center text-[12px] text-white/70 sm:hidden">
               {resultCount.toLocaleString()} local services to explore
             </div>
           )}
