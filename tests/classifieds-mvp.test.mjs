@@ -1008,7 +1008,7 @@ test("browse heroes surface the Bluebird sponsorship opportunity", () => {
   assert.match(browseSource, /Bluebird motors/);
   // The jobs hero is compact, and its badge sits in its own row above the
   // card so the two can't overlap.
-  assert.match(browseSource, /relative flex flex-col px-4 pb-8 pt-4 sm:min-h-\[520px\]/);
+  assert.match(browseSource, /relative flex flex-col px-4 pb-8 pt-4 sm:min-h-\[508px\]/);
   assert.match(browseSource, /relative z-20 flex justify-end/);
   // On mobile the badge stays in flow; desktop keeps its corner placement.
   assert.match(

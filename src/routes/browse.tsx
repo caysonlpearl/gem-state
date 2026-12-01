@@ -2825,23 +2825,23 @@ function JobsLandingHero({
     >
       <div className="absolute inset-0 bg-gradient-to-t from-primary/60 via-transparent to-primary/10" />
       {/* The badge gets its own row above the card, so the two never overlap. */}
-      <div className="relative flex flex-col px-4 pb-8 pt-4 sm:min-h-[520px] sm:px-8 sm:pb-10 sm:pt-6">
+      <div className="relative flex flex-col px-4 pb-8 pt-4 sm:min-h-[508px] sm:px-8 sm:pb-5">
         <div className="relative z-20 flex justify-end">
           <SponsoredHeroBadge />
         </div>
-        <div className="flex flex-1 items-center justify-center pt-4">
-          <div className="w-full max-w-[640px] rounded-[24px] border border-white/20 bg-primary/80 p-5 text-primary-foreground shadow-2xl backdrop-blur-md sm:p-7">
+        <div className="flex flex-1 items-center justify-center pt-4 sm:pt-2">
+          <div className="w-full max-w-[640px] rounded-[24px] border border-white/20 bg-primary/80 p-5 text-primary-foreground shadow-2xl backdrop-blur-md">
             <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-accent">
               Bluebird Marketplace Jobs
             </p>
-            <h1 className="mt-2 text-center font-display text-[28px] font-bold leading-[1.05] tracking-tight sm:text-[44px]">
+            <h1 className="mx-auto mt-2 text-center font-display text-[28px] font-bold leading-[1.05] tracking-tight sm:max-w-[20ch] sm:text-[44px]">
               Your next move. <span className="text-accent">Starts here.</span>
             </h1>
-            <p className="mx-auto mt-3 max-w-[46ch] text-center text-[13.5px] leading-relaxed text-white/80 sm:text-[14.5px]">
+            <p className="mx-auto mt-3 max-w-[46ch] text-center text-[13.5px] leading-relaxed text-white/80 sm:mt-2 sm:text-[14.5px]">
               Local jobs. New possibilities.
             </p>
 
-            <div className="mt-5 grid grid-cols-2 rounded-2xl bg-white/10 p-1.5 ring-1 ring-white/20">
+            <div className="mt-5 grid grid-cols-2 rounded-2xl bg-white/10 p-1.5 ring-1 ring-white/20 sm:mt-3">
               <button
                 type="button"
                 aria-pressed={mode === "search"}
@@ -2863,7 +2863,7 @@ function JobsLandingHero({
             {mode === "search" ? (
               <>
                 <form
-                  className="mt-3 flex flex-col gap-2 rounded-2xl bg-card p-2 text-foreground"
+                  className="mt-3 flex flex-col gap-2 rounded-2xl bg-card p-2 text-foreground sm:mt-2 sm:p-1.5"
                   onSubmit={(event) => {
                     event.preventDefault();
                     onSearch({
@@ -2887,17 +2887,17 @@ function JobsLandingHero({
                       onChange={(event) => setDraft(event.target.value)}
                       placeholder="What job are you looking for?"
                       aria-label="Search jobs"
-                      className="h-12 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
+                      className="h-12 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground sm:h-11"
                     />
                     <button
                       type="submit"
-                      className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-[13px] font-bold text-primary-foreground hover:opacity-90"
+                      className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-[13px] font-bold text-primary-foreground hover:opacity-90 sm:h-11"
                     >
                       Search
                     </button>
                   </label>
                 </form>
-                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-2 sm:grid-cols-3">
                   <label className="relative col-span-2 block min-w-0 sm:col-span-1">
                     <span className="sr-only">City or ZIP code</span>
                     <MapPin
@@ -2931,7 +2931,7 @@ function JobsLandingHero({
                     onChange={setPayType}
                   />
                 </div>
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[12px]">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[12px] sm:mt-2">
                   <span className="text-white/70">
                     {resultCount.toLocaleString()} local jobs to explore
                   </span>
@@ -2951,15 +2951,17 @@ function JobsLandingHero({
                 </div>
               </>
             ) : (
-              <div className="mt-3 rounded-2xl bg-card p-6 text-center text-foreground sm:p-8">
-                <p className="text-[18px] font-bold">Have a great opportunity?</p>
-                <p className="mx-auto mt-2 max-w-[40ch] text-[13px] leading-relaxed text-muted-foreground">
-                  Reach local candidates and share the details that make your team worth joining.
-                </p>
+              <div className="mt-3 rounded-2xl bg-card p-6 text-center text-foreground sm:flex sm:items-center sm:justify-between sm:gap-4 sm:px-4 sm:py-3 sm:text-left">
+                <div>
+                  <p className="text-[18px] font-bold">Have a great opportunity?</p>
+                  <p className="mx-auto mt-2 max-w-[40ch] text-[13px] leading-relaxed text-muted-foreground sm:mx-0 sm:mt-1 sm:leading-snug">
+                    Reach local candidates and share the details that make your team worth joining.
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={onPost}
-                  className="mt-5 inline-flex h-12 items-center justify-center rounded-xl bg-primary px-6 text-[13px] font-bold text-primary-foreground hover:opacity-90"
+                  className="mt-5 inline-flex h-12 items-center justify-center rounded-xl bg-primary px-6 text-[13px] font-bold text-primary-foreground hover:opacity-90 sm:mt-0 sm:shrink-0 sm:px-4"
                 >
                   Post a Job Listing
                 </button>
