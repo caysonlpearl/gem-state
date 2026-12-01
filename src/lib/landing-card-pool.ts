@@ -342,3 +342,17 @@ export function landingCards(cards: readonly ListingCardSummary[], input: Classi
     return Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id);
   });
 }
+
+/** Jobs and services belong in explicitly scoped discovery rows. */
+export function landingPreviewCards(
+  cards: readonly ListingCardSummary[],
+  input: ClassifiedBrowseInput,
+) {
+  return landingCards(cards, input).filter((card) => {
+    if (card.categorySlug === "jobs" || card.job || card.externalJob)
+      return input.category === "jobs";
+    if (card.categorySlug === "services" || card.service || card.directory)
+      return input.category === "services";
+    return true;
+  });
+}

@@ -67,11 +67,13 @@ import {
 import { queryOptions, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, notFound, useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { AllCategoriesPopover } from "@/components/classifieds/AllCategoriesPopover";
 import { CategoryArtwork } from "@/components/classifieds/CategoryIcon";
 import { ListingCard, ListingRow } from "@/components/classifieds/ListingCard";
+import { ListingPreviewRail } from "@/components/classifieds/ListingPreviewRail";
+import { MarketplaceListingSection } from "@/components/classifieds/MarketplaceListingSection";
 import { SavedSearchNameDialog } from "@/components/classifieds/SavedSearchNameDialog";
 import { BluebirdEmptyState } from "@/components/layout/BluebirdEmptyState";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -113,8 +115,9 @@ import {
   type ClassifiedBrowseResult,
   type ClassifiedCard,
 } from "@/lib/classifieds.functions";
-import { landingCards } from "@/lib/landing-card-pool";
+import { landingPreviewCards } from "@/lib/landing-card-pool";
 import type { ListingCardSummary } from "@/lib/listing-card-summary";
+import { LISTING_PREVIEW_LIMIT } from "@/lib/listing-preview";
 import { varietyOfPets } from "@/lib/pet-showcase";
 import { isIndexableCollection, isOutOfRangePage } from "@/lib/seo-policy";
 import { getServiceTradeCounts } from "@/lib/service-directory.functions";
@@ -903,7 +906,7 @@ function Browse() {
 
   return (
     <main
-      className={`mx-auto max-w-[1400px] px-4 pb-10 sm:px-8 ${allCategoriesLanding ? "pt-3 sm:pt-4" : "pt-10"}`}
+      className={`mx-auto px-4 pb-10 ${isLandingPage(search) ? "max-w-[1360px] sm:px-6" : "max-w-[1400px] sm:px-8"} ${allCategoriesLanding ? "pt-3 sm:pt-4" : "pt-10"}`}
     >
       {allCategoriesLanding && (
         <>
@@ -920,7 +923,6 @@ function Browse() {
           <GeneralClassifiedShowcase listings={result.listings} search={search} />
           <HomepageShowcaseRows
             topListings={result.listings}
-            eyebrow="Bluebird Marketplace Classifieds"
             rows={classifiedShowcaseRows}
             baseSearch={search}
           />
@@ -1027,7 +1029,6 @@ function Browse() {
         <>
           <FirearmsSafetyCallout />
           <LandingListingsShowcase
-            eyebrow="Bluebird Marketplace Firearms"
             title="Latest firearm listings"
             action="Browse all firearms"
             browseSearch={{
@@ -1035,14 +1036,12 @@ function Browse() {
               firearmMode: "results",
               firearmListingType: "Firearm",
             }}
-            listings={varietyOfFirearms(result.listings, 4)}
-            mobileCarousel
+            listings={varietyOfFirearms(result.listings, LISTING_PREVIEW_LIMIT)}
           />
           <FirearmsCategoryShowcase
             afterTypes={
               <HomepageShowcaseRows
                 topListings={result.listings}
-                eyebrow="Bluebird Marketplace Firearms"
                 rows={firearmShowcaseRows.slice(0, 2)}
                 baseSearch={search}
               />
@@ -1050,7 +1049,6 @@ function Browse() {
             afterBrands={
               <HomepageShowcaseRows
                 topListings={result.listings}
-                eyebrow="Bluebird Marketplace Firearms"
                 rows={firearmShowcaseRows.slice(2, 4)}
                 baseSearch={search}
               />
@@ -1072,7 +1070,6 @@ function Browse() {
           />
           <HomepageShowcaseRows
             topListings={result.listings}
-            eyebrow="Bluebird Marketplace Firearms"
             rows={firearmShowcaseRows.slice(4)}
             baseSearch={search}
           />
@@ -1082,7 +1079,6 @@ function Browse() {
       {motors && vehicleLanding && (
         <>
           <LandingListingsShowcase
-            eyebrow={recreational ? "Bluebird Marketplace" : "Bluebird Marketplace Motors"}
             title={recreational || commercial ? "Latest listings" : "Latest vehicles"}
             action={
               recreational || commercial
@@ -1102,7 +1098,6 @@ function Browse() {
           {!recreational && !commercial && (
             <HomepageShowcaseRows
               topListings={result.listings}
-              eyebrow="Bluebird Marketplace Motors"
               rows={
                 search.category === "cars-trucks" ? roadVehicleShowcaseRows : vehicleShowcaseRows
               }
@@ -1163,7 +1158,6 @@ function Browse() {
       {homeLanding && (
         <>
           <LandingListingsShowcase
-            eyebrow="Bluebird Marketplace Homes"
             title={`${homeTab.charAt(0).toUpperCase()}${homeTab.slice(1)} listings`}
             action="Browse all homes"
             browseSearch={{
@@ -1200,18 +1194,15 @@ function Browse() {
       {jobs && jobLanding && (
         <>
           <LandingListingsShowcase
-            eyebrow="Bluebird Marketplace Jobs"
             title="Latest local jobs"
             action="Browse all jobs"
             browseSearch={{ category: "jobs", jobMode: "results" }}
             listings={result.listings}
-            compact
           />
           <HomepageShowcaseRows
             topListings={result.listings}
-            eyebrow="Bluebird Marketplace Jobs"
             rows={jobsShowcaseRows}
-            jobSearch={search}
+            baseSearch={search}
           />
         </>
       )}
@@ -1255,7 +1246,6 @@ function Browse() {
       {services && serviceLanding && (
         <>
           <LandingListingsShowcase
-            eyebrow="Bluebird Marketplace Services"
             title="Latest local services"
             action="Browse all services"
             browseSearch={{ category: "services", serviceMode: "results" }}
@@ -1263,9 +1253,8 @@ function Browse() {
           />
           <HomepageShowcaseRows
             topListings={result.listings}
-            eyebrow="Bluebird Marketplace Services"
             rows={servicesShowcaseRows}
-            jobSearch={search}
+            baseSearch={search}
           />
         </>
       )}
@@ -1836,6 +1825,9 @@ function PetsLandingHero({
   );
 }
 
+const categoryPreviewAction =
+  "inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary hover:underline";
+
 const generalCategoryHighlights = [
   { slug: "furniture", name: "Furniture" },
   { slug: "electronics", name: "Electronics" },
@@ -1979,15 +1971,15 @@ function GeneralClassifiedShowcase({
   search?: Search;
 }) {
   const { data: saved } = useSuspenseQuery(landingHomeQuery);
-  const generalListings = landingCards(
+  const generalListings = landingPreviewCards(
     [...(saved?.recent ?? []), ...listings],
     inputFromSearch(search),
   ).filter((listing) => !listing.vehicle);
   const sellerCounts = new Map<string, number>();
-  const first = selectDiscoveryCards(generalListings, 4, sellerCounts);
+  const first = selectDiscoveryCards(generalListings, LISTING_PREVIEW_LIMIT, sellerCounts);
   const second = selectDiscoveryCards(
     generalListings,
-    4,
+    LISTING_PREVIEW_LIMIT,
     sellerCounts,
     new Set(first.map((card) => card.id)),
   );
@@ -2003,7 +1995,7 @@ function GeneralClassifiedShowcase({
   ];
 
   return (
-    <div className="mt-4 space-y-12 sm:space-y-16">
+    <div className="mt-4">
       <section aria-labelledby="top-general-categories">
         <div className="mb-3 flex items-center justify-between gap-3 border-b border-border pb-2">
           <h2
@@ -2035,61 +2027,50 @@ function GeneralClassifiedShowcase({
         </div>
       </section>
 
-      {listingRows.map((row, rowIndex) => (
-        <section key={row.title} aria-labelledby={row.title.replaceAll(" ", "-")}>
-          <div className="mb-4 flex items-end justify-between gap-3 border-b border-border pb-3">
-            <div>
-              <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-primary">
-                Bluebird Marketplace Classifieds
-              </p>
-              <h2
-                id={row.title.replaceAll(" ", "-")}
-                className="mt-1 text-[22px] font-bold tracking-tight sm:text-[27px]"
-              >
-                {row.title}
-              </h2>
-            </div>
+      {listingRows.map((row, index) => (
+        <CategoryListingPreview
+          key={row.title}
+          title={row.title}
+          listings={row.listings}
+          priority={index === 0}
+          action={
             <Link
               to="/browse"
               search={(prev) => ({ ...prev, allCategories: undefined, page: 1 })}
-              className="inline-flex shrink-0 items-center gap-1 text-[12px] font-bold text-primary hover:underline"
+              className={categoryPreviewAction}
             >
-              See all <ArrowRight size={14} aria-hidden="true" />
+              See all <ArrowRight size={12} aria-hidden="true" />
             </Link>
-          </div>
-          {row.listings.length === 0 ? (
-            <CategoryGettingStarted />
-          ) : (
-            <ul className="no-scrollbar grid grid-cols-1 gap-4 overflow-x-auto pb-2 sm:grid-cols-2 lg:grid-cols-4">
-              {row.listings.map((listing, index) => (
-                <li key={row.title + "-" + listing.id} className="min-w-0">
-                  <ListingCard listing={listing} priority={rowIndex === 0 && index === 0} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+          }
+        />
       ))}
     </div>
   );
 }
 
-function CategoryPreviewEmpty() {
+function CategoryListingPreview({
+  title,
+  action,
+  listings,
+  priority = false,
+}: {
+  title: string;
+  action: ReactNode;
+  listings: readonly ListingCardSummary[];
+  priority?: boolean;
+}) {
+  if (!listings.length) return null;
   return (
-    <BluebirdEmptyState
-      headingLevel="h2"
-      title="No matches in this preview."
-      description="Use the browse link above to search the full category."
-    />
-  );
-}
-
-function CategoryGettingStarted() {
-  return (
-    <BluebirdEmptyState
-      title="Bluebird is just getting started."
-      description="New listings from Idaho sellers show up here as soon as they're posted. Have something to sell? Be one of the first."
-    />
+    <MarketplaceListingSection eyebrow="" title={title} action={action} className="mt-6 sm:mt-8">
+      <ListingPreviewRail
+        label={title}
+        items={listings}
+        className="mt-3 sm:mt-4"
+        renderCard={(listing, index) => (
+          <ListingCard listing={listing} priority={priority && index === 0} />
+        )}
+      />
+    </MarketplaceListingSection>
   );
 }
 
@@ -2138,15 +2119,17 @@ function varietyOfFirearms(listings: readonly ClassifiedCard[], count: number): 
 function PetLandingListings({ search, listings }: { search: Search; listings: ClassifiedCard[] }) {
   const { data: inventory } = useSuspenseQuery(petLandingQuery);
   const { data: saved } = useSuspenseQuery(landingHomeQuery);
-  const matching = landingCards(
+  const matching = landingPreviewCards(
     [...(saved?.recent ?? []), ...listings, ...inventory],
     inputFromSearch(search),
   );
-  const latest = selectDiscoveryCards(varietyOfPets(matching, matching.length), 4);
+  const latest = selectDiscoveryCards(
+    varietyOfPets(matching, matching.length),
+    LISTING_PREVIEW_LIMIT,
+  );
   return (
     <>
       <LandingListingsShowcase
-        eyebrow="Bluebird Marketplace Pets"
         title="Latest pet listings"
         action="Browse all pets"
         browseSearch={{ ...search, petMode: "results", page: 1 }}
@@ -2155,7 +2138,6 @@ function PetLandingListings({ search, listings }: { search: Search; listings: Cl
       <HomepageShowcaseRows
         topListings={latest}
         extraInventory={inventory}
-        eyebrow="Bluebird Marketplace Pets"
         rows={petShowcaseRows}
         baseSearch={search}
       />
@@ -2164,26 +2146,18 @@ function PetLandingListings({ search, listings }: { search: Search; listings: Cl
 }
 
 function LandingListingsShowcase({
-  eyebrow,
   title,
   action,
   browseSearch,
   listings,
-  compact,
-  mobileCarousel,
 }: {
-  eyebrow: string;
   title: string;
   action: string;
   browseSearch: Search;
   listings: readonly ListingCardSummary[];
-  compact?: boolean;
-  mobileCarousel?: boolean;
 }) {
-  // This showcase is a single curated row. Keep it to the desktop row width
-  // so a short second row can never appear beneath it.
   const { data: saved } = useSuspenseQuery(landingHomeQuery);
-  const candidates = landingCards(
+  const candidates = landingPreviewCards(
     [
       ...(saved?.recent ?? []),
       ...(saved?.motors ?? []),
@@ -2192,57 +2166,17 @@ function LandingListingsShowcase({
     ],
     inputFromSearch(browseSearch),
   );
-  const visibleListings = varietyOf(mixPetSpecies(candidates), compact ? 5 : 4);
-
   return (
-    <section
-      className="mt-10 sm:mt-14"
-      aria-labelledby={`${eyebrow}-${title}`.replaceAll(" ", "-").toLowerCase()}
-    >
-      <div className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3 border-b border-border pb-3 sm:flex sm:justify-between">
-        <div className="min-w-0">
-          <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-primary">{eyebrow}</p>
-          <h2
-            id={`${eyebrow}-${title}`.replaceAll(" ", "-").toLowerCase()}
-            className="mt-1 text-[22px] font-bold tracking-tight sm:text-[27px]"
-          >
-            {title}
-          </h2>
-        </div>
-        <Link
-          to="/browse"
-          search={browseSearch}
-          className="inline-flex shrink-0 items-center gap-1 text-[12px] font-bold text-primary hover:underline"
-        >
-          {action}
-          <ArrowRight size={14} aria-hidden="true" />
+    <CategoryListingPreview
+      title={title}
+      listings={varietyOf(mixPetSpecies(candidates), LISTING_PREVIEW_LIMIT)}
+      priority
+      action={
+        <Link to="/browse" search={browseSearch} className={categoryPreviewAction}>
+          {action} <ArrowRight size={12} aria-hidden="true" />
         </Link>
-      </div>
-
-      {visibleListings.length > 0 ? (
-        <ul
-          className={
-            mobileCarousel
-              ? "no-scrollbar grid auto-cols-[220px] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain snap-x snap-mandatory pb-2 sm:auto-cols-auto sm:grid-flow-row sm:grid-cols-2 sm:gap-4 sm:overflow-visible lg:grid-cols-4"
-              : compact
-                ? "grid grid-cols-2 gap-3 lg:grid-cols-5"
-                : "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
-          }
-        >
-          {visibleListings.map((listing, index) => (
-            // Compact rows show four (2 × 2) below desktop, five across on it.
-            <li
-              key={listing.id}
-              className={`min-w-0 ${mobileCarousel ? "snap-start" : ""} ${compact && index === 4 ? "hidden lg:block" : ""}`}
-            >
-              <ListingCard listing={listing} priority={index === 0} />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <CategoryGettingStarted />
-      )}
-    </section>
+      }
+    />
   );
 }
 
@@ -2260,116 +2194,83 @@ function showcaseSearch(search: Search, href: string): Search {
 }
 
 function HomepageShowcaseRows({
-  eyebrow,
   rows,
-  jobSearch,
   baseSearch,
   topListings,
   extraInventory,
 }: {
-  eyebrow: string;
   rows: readonly HomepagePreviewRow[];
-  jobSearch?: Search;
-  baseSearch?: Search;
+  baseSearch: Search;
   /** The listings the "Latest" showcase above the rows already shows. */
-  topListings?: readonly ListingCardSummary[];
+  topListings: readonly ListingCardSummary[];
   extraInventory?: readonly ListingCardSummary[];
 }) {
-  const querySearch = jobSearch ?? baseSearch;
   const { data: saved } = useSuspenseQuery(landingHomeQuery);
   const pool = [
     ...(saved?.recent ?? []),
     ...(saved?.motors ?? []),
     ...(saved?.onlineMerchandise ?? []),
-    ...(topListings ?? []),
+    ...topListings,
     ...(extraInventory ?? []),
   ];
   const sellerCounts = new Map<string, number>();
-  const topCandidates = querySearch
-    ? landingCards(
-        pool,
-        inputFromSearch(
-          querySearch.category === "firearms"
-            ? {
-                ...querySearch,
-                firearmMode: "landing",
-                firearmListingType: "Firearm",
-                firearmType: undefined,
-                firearmBrand: undefined,
-                firearmAccessoryType: undefined,
-              }
-            : querySearch,
-        ),
-      )
-    : [...(topListings ?? [])];
-  const top = selectDiscoveryCards(varietyOf(topCandidates, topCandidates.length), 5, sellerCounts);
+  const topCandidates = landingPreviewCards(
+    pool,
+    inputFromSearch(
+      baseSearch.category === "firearms"
+        ? {
+            ...baseSearch,
+            firearmMode: "landing",
+            firearmListingType: "Firearm",
+            firearmType: undefined,
+            firearmBrand: undefined,
+            firearmAccessoryType: undefined,
+          }
+        : baseSearch,
+    ),
+  );
+  const top = selectDiscoveryCards(
+    varietyOf(topCandidates, topCandidates.length),
+    LISTING_PREVIEW_LIMIT,
+    sellerCounts,
+  );
   const shownIds = new Set(top.map((listing) => listing.id));
-  const allocated = rows.map((row) => {
-    const matching = querySearch
-      ? landingCards(pool, inputFromSearch(showcaseSearch(querySearch, row.href)))
-      : [];
-    const select = querySearch?.category === "pets" ? varietyOfPets : varietyOf;
+  const select = baseSearch.category === "pets" ? varietyOfPets : varietyOf;
+  return rows.map((row) => {
+    const matching = landingPreviewCards(
+      pool,
+      inputFromSearch(showcaseSearch(baseSearch, row.href)),
+    );
     const fresh = selectDiscoveryCards(
       select(matching, matching.length),
-      5,
+      LISTING_PREVIEW_LIMIT,
       sellerCounts,
       shownIds,
     );
     const picks =
-      fresh.length >= 5
+      fresh.length >= LISTING_PREVIEW_LIMIT
         ? fresh
         : [
             ...fresh,
             ...select(
               matching.filter((listing) => !fresh.some((pick) => pick.id === listing.id)),
-              5 - fresh.length,
+              LISTING_PREVIEW_LIMIT - fresh.length,
             ),
           ];
     for (const listing of picks) shownIds.add(listing.id);
-    return { row, picks };
+    return (
+      <CategoryListingPreview
+        key={row.title}
+        title={row.title}
+        listings={picks}
+        action={
+          <a href={row.href} className={categoryPreviewAction}>
+            {row.action} <ArrowRight size={12} aria-hidden="true" />
+          </a>
+        }
+      />
+    );
   });
-  return (
-    <div className="mt-10 space-y-12 sm:mt-14 sm:space-y-16">
-      {allocated.map(({ row, picks }) => (
-        <section key={row.title} aria-labelledby={row.title.replaceAll(" ", "-").toLowerCase()}>
-          <div className="mb-4 flex items-end justify-between gap-3 border-b border-border pb-3">
-            <div>
-              <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-primary">
-                {eyebrow}
-              </p>
-              <h2
-                id={row.title.replaceAll(" ", "-").toLowerCase()}
-                className="mt-1 text-[22px] font-bold tracking-tight sm:text-[27px]"
-              >
-                {row.title}
-              </h2>
-            </div>
-            <a
-              href={row.href}
-              className="inline-flex shrink-0 items-center gap-1 text-[12px] font-bold text-primary hover:underline"
-            >
-              {row.action}
-              <ArrowRight size={14} aria-hidden="true" />
-            </a>
-          </div>
-          {picks.length > 0 ? (
-            <div className="min-h-32 grid grid-cols-2 gap-3 lg:grid-cols-5">
-              {picks.map((listing, index) => (
-                <div
-                  key={listing.id}
-                  className={index === 4 ? "hidden min-w-0 lg:block" : "min-w-0"}
-                >
-                  <ListingCard listing={listing} />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <CategoryPreviewEmpty />
-          )}
-        </section>
-      ))}
-    </div>
-  );
 }
 
 function SponsoredHeroBadge({ compact = false }: { compact?: boolean } = {}) {
@@ -2531,65 +2432,52 @@ function HomeShowcaseRows({
   search: Search;
 }) {
   const { data: saved } = useSuspenseQuery(landingHomeQuery);
-  const pool = landingCards([...(saved?.recent ?? []), ...listings], inputFromSearch(search));
+  const pool = landingPreviewCards(
+    [...(saved?.recent ?? []), ...listings],
+    inputFromSearch(search),
+  );
   // Each row shows only homes that match its heading and that no row above
   // (or the "Buy listings" showcase) already shows; it repeats a home only
-  // when it has fewer than four new ones. A row with nothing that fits stays
-  // hidden.
+  // when it has fewer new matches than the row can show.
   const sellerCounts = new Map<string, number>();
   const shownIds = new Set(
-    selectDiscoveryCards(pool, 4, sellerCounts).map((listing) => listing.id),
+    selectDiscoveryCards(pool, LISTING_PREVIEW_LIMIT, sellerCounts).map((listing) => listing.id),
   );
   const rows = homePreviewRowsByTab[activeTab]
     .map((row) => {
       const matching = pool.filter(homeRowFilters[row.title] ?? (() => false));
-      const fresh = selectDiscoveryCards(matching, 4, sellerCounts, shownIds);
+      const fresh = selectDiscoveryCards(matching, LISTING_PREVIEW_LIMIT, sellerCounts, shownIds);
       const homes =
-        fresh.length >= 4
+        fresh.length >= LISTING_PREVIEW_LIMIT
           ? fresh
-          : varietyOf([...fresh, ...matching.filter((listing) => !fresh.includes(listing))], 4);
+          : varietyOf(
+              [...fresh, ...matching.filter((listing) => !fresh.includes(listing))],
+              LISTING_PREVIEW_LIMIT,
+            );
       for (const listing of homes) shownIds.add(listing.id);
       return { row, homes };
     })
     .filter(({ homes }) => homes.length > 0);
-  return (
-    <div className="mt-10 space-y-12 sm:mt-14 sm:space-y-16">
-      {rows.map(({ row, homes }) => (
-        <section key={row.title} aria-labelledby={row.title.replaceAll(" ", "-").toLowerCase()}>
-          <div className="mb-4 flex items-end justify-between gap-3 border-b border-border pb-3">
-            <div>
-              <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-primary">
-                Bluebird Marketplace Homes
-              </p>
-              <h2
-                id={row.title.replaceAll(" ", "-").toLowerCase()}
-                className="mt-1 text-[22px] font-bold tracking-tight sm:text-[27px]"
-              >
-                {row.title}
-              </h2>
-            </div>
-            <Link
-              to="/browse"
-              search={{
-                category: "other-real-estate",
-                homeMode: "results",
-                homeTab: activeTab,
-              }}
-              className="inline-flex shrink-0 items-center gap-1 text-[12px] font-bold text-primary hover:underline"
-            >
-              {row.action}
-              <ArrowRight size={14} aria-hidden="true" />
-            </Link>
-          </div>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {homes.slice(0, 4).map((listing) => (
-              <ListingCard key={`${row.title}-${listing.id}`} listing={listing} />
-            ))}
-          </div>
-        </section>
-      ))}
-    </div>
-  );
+  return rows.map(({ row, homes }) => (
+    <CategoryListingPreview
+      key={row.title}
+      title={row.title}
+      listings={homes}
+      action={
+        <Link
+          to="/browse"
+          search={{
+            category: "other-real-estate",
+            homeMode: "results",
+            homeTab: activeTab,
+          }}
+          className={categoryPreviewAction}
+        >
+          {row.action} <ArrowRight size={12} aria-hidden="true" />
+        </Link>
+      }
+    />
+  ));
 }
 
 function ServicesLandingHero({

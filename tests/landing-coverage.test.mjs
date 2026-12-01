@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { selectLandingCoverage, landingPreviewInputs } from "../src/lib/landing-coverage.ts";
-import { landingCards } from "../src/lib/landing-card-pool.ts";
+import { landingCards, landingPreviewCards } from "../src/lib/landing-card-pool.ts";
 import { homepageCard } from "../src/lib/homepage-snapshot-contract.ts";
 const card = (id, extra = {}) => ({ id, title: id, city: "Boise", state: "ID", priceCents: 1000000,
   categorySlug: "cars-trucks", createdAt: "2026-10-31T00:00:00Z", isFeatured: false, vehicle: null, ...extra });
@@ -22,8 +22,8 @@ test("every existing row with saved matches retains up to twelve even beyond the
   const all = [...busy, older, homes];
   const selected = selectLandingCoverage(all, 120);
   for (const input of landingPreviewInputs) {
-    const expected = landingCards(all, input).slice(0,12).map(c => c.id);
-    const actual = new Set(landingCards(selected, input).map(c => c.id));
+    const expected = landingPreviewCards(all, input).slice(0,12).map(c => c.id);
+    const actual = new Set(landingPreviewCards(selected, input).map(c => c.id));
     for (const id of expected) assert.ok(actual.has(id), `${JSON.stringify(input)} lost ${id}`);
   }
   assert.ok(selected.some(c => c.id === homes.id));
