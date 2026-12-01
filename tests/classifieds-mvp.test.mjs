@@ -1678,6 +1678,9 @@ test("all categories routes to its own general classifieds landing page", () => 
   assert.match(allCategoriesSource, /Browse Categories/);
   assert.match(browseSource, /function ClassifiedsLandingHero/);
   assert.match(browseSource, /function GeneralClassifiedShowcase/);
+  assert.match(browseSource, /grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8/);
+  assert.match(browseSource, /slug: "recreational-vehicles", name: "Recreational Vehicles"/);
+  assert.match(browseSource, /slug: "industrial", name: "Industrial"/);
   for (const category of [
     "Furniture",
     "Electronics",
