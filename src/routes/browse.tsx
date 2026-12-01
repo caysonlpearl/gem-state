@@ -1898,7 +1898,7 @@ function ClassifiedsLandingHero({
   return (
     <section
       aria-label="Bluebird Marketplace all classifieds"
-      className="classifieds-hero-shell relative isolate overflow-hidden rounded-[32px] border border-brand-blue/20 bg-secondary px-4 py-3 shadow-xl sm:px-8"
+      className="classifieds-hero-shell relative isolate overflow-hidden rounded-[32px] border border-brand-blue/20 bg-secondary px-4 py-3 shadow-xl sm:px-8 lg:py-4 lg:[@media(min-height:670px)]:py-7"
     >
       <span
         className="classifieds-hero-orb classifieds-hero-orb--blue absolute -right-20 -top-24 h-72 w-72 rounded-full bg-brand-blue/12"
