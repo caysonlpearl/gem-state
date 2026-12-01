@@ -119,4 +119,5 @@ export function seasonalListingRow(
       return { theme, title, search, listings };
     }
   }
+  return undefined;
 }
