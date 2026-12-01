@@ -9,7 +9,7 @@ export const brand = {
   name: "Bluebird Marketplace",
   shortName: "Bluebird",
   wordmarkInitials: "BM",
-  tagline: "Idaho's local marketplace for cars, gear, home goods, and more.",
+  tagline: "Good things are closer than you think.",
   description:
     "Idaho classifieds for cars, trucks, outdoor gear, tools, home goods, and more from local sellers.",
   domain: "onbluebird.com",

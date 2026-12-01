@@ -1068,7 +1068,7 @@ test("the Vehicles header leads to Cars and keeps the three vehicle sections bel
   assert.doesNotMatch(headerSource, /scrollBy\(/);
   assert.match(headerSource, /mobilePrimaryCategories = \[/);
   assert.match(headerSource, /aria-label="Main categories"/);
-  assert.match(headerSource, /Find your next local gem\./);
+  assert.match(headerSource, /\{brand\.tagline\}/);
   assert.match(headerSource, /category\.description/);
   assert.match(headerSource, /size=\{42\}/);
   assert.match(headerSource, /size=\{88\}/);
