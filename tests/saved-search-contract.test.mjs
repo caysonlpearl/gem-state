@@ -5,6 +5,7 @@ import {
   inputFromSearch,
   latestListingsInput,
   thresholdValue,
+  vehicleCategoryPatch,
 } from "../src/lib/browse-search.ts";
 import { savedSearchBrowseInput } from "../src/lib/saved-search-contract.ts";
 import { mobileSearchInput } from "../src/lib/mobile-search.ts";
@@ -166,6 +167,53 @@ test("vehicle quick search and submitted results use the same category, price an
     parseBrowseSearch({ group: "motors", powersportsOnly: true }).vehicleMode,
     "results",
   );
+});
+
+test("recreational scope follows the same category and filters in browse, mobile and alerts", () => {
+  const raw = { group: "recreational", state: "UT", priceMax: 10000, yearMin: 2022 };
+  const landing = parseBrowseSearch(raw);
+  assert.equal(landing.group, "recreational");
+  assert.equal(parseBrowseSearch({ ...raw, category: "cars-trucks" }).category, undefined);
+  const expected = { ...raw, vehicleMode: "results" };
+  assert.deepEqual(latestListingsInput(landing), inputFromSearch(parseBrowseSearch(expected)));
+  const accepted = mobileSearchInput(new URLSearchParams(expected));
+  assert.equal(accepted.group, "recreational");
+  assert.equal(accepted.yearMin, 2022);
+  for (const categorySlug of [
+    "motorcycles",
+    "powersports",
+    "rvs-campers",
+    "trailers",
+    "cars-trucks",
+    "auto-parts",
+    "water-sports",
+  ]) {
+    const listing = card({
+      categorySlug,
+      state: "UT",
+      priceCents: 350000,
+      vehicle: { make: "Honda", year: 2025 },
+    });
+    const included = ["motorcycles", "powersports", "rvs-campers", "trailers"].includes(
+      categorySlug,
+    );
+    assert.equal(matchesShoppingSearch(listing, raw), included, categorySlug);
+  }
+  const switched = parseBrowseSearch({
+    ...expected,
+    category: "powersports",
+    make: "Honda",
+    model: "Pioneer 700",
+    powersportsType: "Side-by-side",
+    ...vehicleCategoryPatch("trailers"),
+  });
+  assert.equal(switched.category, "trailers");
+  assert.equal(switched.group, raw.group);
+  assert.equal(switched.priceMax, raw.priceMax);
+  assert.equal(switched.state, raw.state);
+  assert.equal(switched.yearMin, raw.yearMin);
+  assert.equal(switched.make, undefined);
+  assert.equal(switched.powersportsType, undefined);
 });
 
 test("mileage bands use their numeric ceiling across website search and alerts", () => {

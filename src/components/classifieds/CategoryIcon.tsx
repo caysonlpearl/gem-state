@@ -6,6 +6,7 @@ import { SquaresFour } from "@phosphor-icons/react";
 const artworkAliases: Record<string, CategoryArtworkSlug> = {
   clothing: "clothing-apparel",
   boats: "water-sports",
+  "recreational-vehicles": "rvs-campers",
   travel: "general",
 };
 

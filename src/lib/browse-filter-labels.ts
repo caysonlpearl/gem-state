@@ -82,6 +82,7 @@ export function activeFilterLabels(
         search.category,
     );
   if (search.group === "motors" && !search.category) labels.push("Vehicles");
+  if (search.group === "recreational" && !search.category) labels.push("Recreational Vehicles");
   if (search.region) labels.push(`Region · ${search.region}`);
   if (search.state) {
     const stateName = usStates.find(([code]) => code === search.state)?.[1];

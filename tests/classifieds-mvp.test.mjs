@@ -1048,15 +1048,21 @@ test("shared category icons and no-photo cards have deterministic presentation",
   assert.match(stylesSource, /prefers-reduced-motion: no-preference/);
 });
 
-test("header categories show four primary destinations and an All items control", () => {
+test("header categories show road and recreational vehicle destinations alongside the other primary categories", () => {
   assert.match(headerSource, /featuredHeaderCategories = \[/);
-  for (const label of ["Vehicles", "Homes", "Jobs", "Services"]) {
+  for (const label of ["Vehicles", "Recreational Vehicles", "Homes", "Jobs", "Services"]) {
     assert.match(headerSource, new RegExp(`name: "${label.replace(/&/g, "\\&")}"`));
   }
-  // The Vehicles pill covers the whole motors group, not just cars & trucks.
-  assert.match(headerSource, /slug: "cars-trucks", name: "Vehicles", group: "motors"/);
+  assert.match(headerSource, /slug: "cars-trucks", name: "Vehicles" \}/);
+  assert.match(
+    headerSource,
+    /slug: "recreational-vehicles", name: "Recreational Vehicles", group: "recreational"/,
+  );
   assert.match(headerSource, /\{ group: c\.group \}/);
-  assert.match(browseSource, /search\.group === "motors" \? "Vehicles"/);
+  assert.match(
+    browseSource,
+    /search\.group === "recreational"\) return "Recreational Vehicles for sale"/,
+  );
   assert.match(headerSource, /aria-label="All items"/);
   assert.match(headerSource, /<span>All items<\/span>/);
   assert.doesNotMatch(headerSource, /Scroll categories left/);
@@ -1151,7 +1157,7 @@ test("all categories opens a labeled icon menu with KSL-style sections", () => {
   );
   assert.match(allCategoriesSource, /break-words whitespace-normal/);
   assert.match(allCategoriesSource, /xl:grid-cols-6/);
-  assert.match(headerSource, /w-auto min-w-\[164px\]/);
+  assert.match(headerSource, /grid-cols-6 items-center/);
   assert.match(allCategoriesSource, /sm:gap-2/);
   assert.match(allCategoriesSource, /hover:bg-secondary/);
   for (const label of [

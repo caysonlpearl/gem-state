@@ -114,6 +114,30 @@ function powersportsItemFields(category: string): ClassifiedItemField[] {
   ];
 }
 
+// Suggestions for browse. Sellers can still describe less common styles in their own words.
+export const recreationalSubtypeSuggestions: Record<string, readonly string[]> = {
+  "rvs-campers": [
+    "Motorhome",
+    "Camper van",
+    "Travel trailer",
+    "Fifth wheel",
+    "Toy hauler",
+    "Pop-up camper",
+    "Truck camper",
+  ],
+  trailers: [
+    "Utility trailer",
+    "Enclosed cargo trailer",
+    "Car hauler",
+    "Dump trailer",
+    "Motorcycle trailer",
+    "ATV trailer",
+    "UTV trailer",
+    "Boat trailer",
+    "Snowmobile trailer",
+  ],
+};
+
 export const classifiedItemFields: Record<string, ClassifiedItemField[]> = {
   "cars-trucks": [{ key: "itemType", label: "Vehicle category" }],
   motorcycles: powersportsItemFields("motorcycles"),

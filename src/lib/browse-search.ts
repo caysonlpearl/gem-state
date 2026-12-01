@@ -1,5 +1,6 @@
 /** One website/app search contract. No router, server-function or tracking adapters. */
 import { normalizeBrowsePage } from "./classifieds-pagination.ts";
+import { isRecreationalVehicleCategory } from "../config/classifieds.ts";
 import { isPowersportsCategory } from "../config/powersports.ts";
 import {
   isPetSelectionCompatible,
@@ -36,7 +37,7 @@ export type Search = {
   q?: string | undefined;
   savedSearchId?: string | undefined;
   category?: string | undefined;
-  group?: "motors" | "classifieds" | undefined;
+  group?: "motors" | "recreational" | "classifieds" | undefined;
   state?: string | undefined;
   region?: string | undefined;
   city?: string | undefined;
@@ -507,6 +508,20 @@ export const vehicleSearchKeys: readonly (keyof Search)[] = [
   "titleStatus",
 ];
 
+export function vehicleCategoryPatch(category: string): Partial<Search> {
+  const reset = Object.fromEntries(
+    vehicleSearchKeys
+      .filter((key) => category === "auto-parts" || (key !== "yearMin" && key !== "yearMax"))
+      .map((key) => [key, undefined]),
+  );
+  return {
+    ...reset,
+    category: category || undefined,
+    itemDetailKey: undefined,
+    itemDetailValue: undefined,
+  };
+}
+
 export const petSearchKeys: readonly (keyof Search)[] = [
   "petMode",
   "petSubcategory",
@@ -600,7 +615,14 @@ export function normalizeBrowseSearch(search: Search): Search {
   const clear = (keys: readonly (keyof Search)[]) => {
     for (const key of keys) next[key] = undefined;
   };
-  const motors = next.group === "motors" || isMotorsCategory(next.category);
+  if (
+    next.group === "recreational" &&
+    next.category &&
+    !isRecreationalVehicleCategory(next.category)
+  )
+    next.category = undefined;
+  const motors =
+    next.group === "motors" || next.group === "recreational" || isMotorsCategory(next.category);
   const pets = next.category === "pets";
   const jobs = next.category === "jobs";
   const services = next.category === "services";
@@ -739,7 +761,8 @@ export function parseBrowseSearch(
     q: stringParam(search, "q"),
     savedSearchId,
     category,
-    group: group === "motors" || group === "classifieds" ? group : undefined,
+    group:
+      group === "motors" || group === "recreational" || group === "classifieds" ? group : undefined,
     state: stringParam(search, "state", 2)?.toUpperCase(),
     region: stringParam(search, "region"),
     city: stringParam(search, "city"),

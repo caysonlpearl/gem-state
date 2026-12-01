@@ -11,7 +11,14 @@ import type { Search } from "../../../src/lib/browse-search";
 
 /** Compact shortcuts replace the app's large hero/category cards. */
 export function NativeHomeShortcuts({ onBrowse }: { onBrowse: (scope: Partial<Search>) => void }) {
-  const ordered = ["cars-trucks", "other-real-estate", "pets", "jobs", "services"];
+  const ordered = [
+    "cars-trucks",
+    "recreational-vehicles",
+    "other-real-estate",
+    "pets",
+    "jobs",
+    "services",
+  ];
   return (
     <ScrollRail
       as="nav"
@@ -28,7 +35,11 @@ export function NativeHomeShortcuts({ onBrowse }: { onBrowse: (scope: Partial<Se
       </button>
       {ordered
         .map((slug) => mobilePrimaryCategories.find((category) => category.slug === slug))
-        .filter((category) => category && mobileCategoryAllowed(category.slug))
+        .filter(
+          (category) =>
+            category &&
+            (category.slug === "recreational-vehicles" || mobileCategoryAllowed(category.slug)),
+        )
         .map(
           (category) =>
             category && (

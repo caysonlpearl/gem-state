@@ -95,7 +95,12 @@ export function browseSavedSearchFilters(params: URLSearchParams, patch: Partial
   if (category === "jobs") raw.jobMode = "results";
   if (category === "services") raw.serviceMode = "results";
   if (category === "pets") raw.petMode = "results";
-  if (isMotorsCategory(category) || next.search.group === "motors") raw.vehicleMode = "results";
+  if (
+    isMotorsCategory(category) ||
+    next.search.group === "motors" ||
+    next.search.group === "recreational"
+  )
+    raw.vehicleMode = "results";
   delete raw.page;
   delete raw.view;
   return raw;

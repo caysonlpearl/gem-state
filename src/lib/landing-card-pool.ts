@@ -6,6 +6,7 @@ import {
   classifiedCategories,
   hasClassifiedRadiusCenter,
   isWithinClassifiedRadius,
+  isRecreationalVehicleCategory,
 } from "../config/classifieds.ts";
 import { normalizePetSpecies, normalizePetSubcategory } from "../config/pets.ts";
 import { comparableJobPay, matchesLeaseLength } from "./classifieds-query.ts";
@@ -39,6 +40,8 @@ export function matchesLandingCard(listing: ListingCardSummary, data: Classified
     data.group === "motors" &&
     !classifiedCategories.some((c) => c.slug === listing.categorySlug && c.group === "motors")
   )
+    return false;
+  if (data.group === "recreational" && !isRecreationalVehicleCategory(listing.categorySlug))
     return false;
   if (data.powersportsOnly && !isPowersportsCategory(listing.categorySlug)) return false;
   if (

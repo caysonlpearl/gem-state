@@ -7,18 +7,15 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 type CategoryMenuItem = {
   slug: string;
   name: string;
-  group: "motors" | "classifieds";
+  group: "motors" | "classifieds" | "recreational";
 };
 
 // The complete category menu stays in one place so the header and the
 // classifieds landing page open the same taxonomy and behave identically.
 const allCategoryMenuItems = [
   { slug: "cars-trucks", name: "Cars & Trucks", group: "motors" },
-  { slug: "motorcycles", name: "Motorcycles", group: "motors" },
-  { slug: "rvs-campers", name: "Recreational Vehicles", group: "motors" },
-  { slug: "powersports", name: "Powersports", group: "motors" },
+  { slug: "recreational-vehicles", name: "Recreational Vehicles", group: "recreational" },
   { slug: "auto-parts", name: "Auto Parts and Accessories", group: "motors" },
-  { slug: "trailers", name: "Trailers", group: "motors" },
   { slug: "announcements", name: "Announcements", group: "classifieds" },
   { slug: "appliances", name: "Appliances", group: "classifieds" },
   { slug: "baby", name: "Baby", group: "classifieds" },
@@ -89,7 +86,11 @@ export function AllCategoriesPopover({
             <Link
               key={category.slug}
               to="/browse"
-              search={{ category: category.slug }}
+              search={
+                category.group === "recreational"
+                  ? { group: category.group }
+                  : { category: category.slug }
+              }
               onClick={onSelect}
               className="group flex min-h-20 min-w-0 items-center gap-3 rounded-2xl px-3 py-2 text-left transition-colors hover:bg-secondary"
             >

@@ -3,8 +3,13 @@ export const mobilePrimaryCategories = [
   {
     slug: "cars-trucks",
     name: "Vehicles",
-    group: "motors",
-    description: "Cars, trucks, RVs & trailers",
+    description: "Cars, trucks & SUVs",
+  },
+  {
+    slug: "recreational-vehicles",
+    name: "Recreational Vehicles",
+    group: "recreational",
+    description: "Motorcycles, powersports, RVs & trailers",
   },
   { slug: "other-real-estate", name: "Homes", description: "Homes, rentals & builds" },
   { slug: "jobs", name: "Jobs", description: "Local work & hiring" },

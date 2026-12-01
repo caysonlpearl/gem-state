@@ -31,6 +31,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { publicServerClient } from "./supabase-public.server";
 import {
   classifiedCategories,
+  isRecreationalVehicleCategory,
+  recreationalVehicleSlugs,
   hasClassifiedRadiusCenter,
   isWithinClassifiedRadius,
 } from "@/config/classifieds";
@@ -1396,6 +1398,8 @@ function mockMatches(
   listing: (typeof mockClassifiedListings)[number],
   data: ClassifiedBrowseInput,
 ) {
+  if (data.group === "recreational" && !isRecreationalVehicleCategory(listing.categorySlug))
+    return false;
   if (data.group === "motors" && !listing.vehicle) return false;
   if (data.group === "classifieds" && listing.vehicle) return false;
   if (data.category && data.category !== listing.categorySlug) return false;
@@ -1700,11 +1704,14 @@ async function runBrowseClassifieds(
     }
     const nowIso = new Date().toISOString();
 
-    const groupSlugs = data.group
-      ? classifiedCategories
-          .filter((category) => category.group === data.group)
-          .map((category) => category.slug)
-      : [];
+    const groupSlugs =
+      data.group === "recreational"
+        ? recreationalVehicleSlugs
+        : data.group
+          ? classifiedCategories
+              .filter((category) => category.group === data.group)
+              .map((category) => category.slug)
+          : [];
     if (!data.category && data.group && groupSlugs.length === 0) return empty;
     // Public reads never perform maintenance writes. Featured ordering uses
     // a caller-invoked computed boolean, so expired purchases cannot rank first.
@@ -1717,7 +1724,8 @@ async function runBrowseClassifieds(
     // separate slug-to-ID request doubled the cold category-page round trips.
     if (
       data.category &&
-      !classifiedCategories.some((category) => category.slug === data.category)
+      (!classifiedCategories.some((category) => category.slug === data.category) ||
+        (data.group === "recreational" && !isRecreationalVehicleCategory(data.category)))
     ) {
       return empty;
     }
@@ -2185,7 +2193,9 @@ async function runBrowseClassifieds(
       ? classifiedCategories.find((category) => category.slug === data.category)?.group === "motors"
       : false;
     const mockSource =
-      data.group === "motors" || motorCategory ? mockVehicleListings : mockClassifiedListings;
+      data.group === "motors" || data.group === "recreational" || motorCategory
+        ? mockVehicleListings
+        : mockClassifiedListings;
     // Preview fixtures are useful on public browse/homepage routes, but they
     // must never appear in scoped seller or dealership inventory. A storefront
     // represents one persisted owner/source and showing unrelated fixtures
@@ -2307,7 +2317,9 @@ async function runBrowseClassifieds(
         .catch(() => undefined);
     }
     return {
-      ...((data.powersportsOnly || isPowersportsCategory(data.category)) && {
+      ...((data.group === "recreational" ||
+        data.powersportsOnly ||
+        isPowersportsCategory(data.category)) && {
         powersportsCatalog: powersportsCatalogOptions(orderedListings),
       }),
       listings: options.selectHomePhotos

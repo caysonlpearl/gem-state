@@ -1,6 +1,6 @@
 import { matchesLandingCard, landingCards } from "./landing-card-pool.ts";
 import type { ClassifiedBrowseInput } from "./classified-browse-contract.ts";
-import { classifiedCategories } from "../config/classifieds.ts";
+import { classifiedCategories, isRecreationalVehicleCategory } from "../config/classifieds.ts";
 import type { ListingCardSummary } from "./listing-card-summary";
 import { mobileListingAllowed } from "./mobile-contract.ts";
 import { mobileSaleItem, mobileSaleScope, mixMobileSaleFeed } from "./mobile-sale-feed.ts";
@@ -71,9 +71,11 @@ export function mobileCachedBrowse(
       (!card.externalHome?.cacheExpiresAt || Date.parse(card.externalHome.cacheExpiresAt) > now) &&
       (!filters.category || card.categorySlug === filters.category) &&
       (!filters.group ||
-        classifiedCategories.some(
-          (c) => c.slug === card.categorySlug && c.group === filters.group,
-        )) &&
+        (filters.group === "recreational"
+          ? isRecreationalVehicleCategory(card.categorySlug)
+          : classifiedCategories.some(
+              (c) => c.slug === card.categorySlug && c.group === filters.group,
+            ))) &&
       (!filters.city || String(card.city).toLowerCase() === filters.city.toLowerCase()) &&
       (!filters.state || String(card.state).toLowerCase() === filters.state.toLowerCase()) &&
       (!filters.region || card.region === filters.region) &&
