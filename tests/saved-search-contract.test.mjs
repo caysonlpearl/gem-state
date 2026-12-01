@@ -264,6 +264,47 @@ test("vehicle sections preserve price and place while separating pickups from co
   );
 });
 
+test("industrial vehicles and their parts are included without widening Cars or Industrial tools", () => {
+  const industrialVehicles = {
+    category: "cars-trucks",
+    vehicleSection: "commercial",
+    state: "ID",
+  };
+  for (const [title, type, vehicle, included] of [
+    ["2016 PETERBILT 567", "Heavy Equipment/Tractors", undefined, true],
+    [
+      "2009 INTERNATIONAL WORKSTAR 7600",
+      undefined,
+      { make: "International", model: "Workstar" },
+      true,
+    ],
+    ["Truck mounted crane", "Cranes", undefined, true],
+    ["Hydraulic rope reel", "Parts - Heavy Equipment/Industrial/Semi Truck", undefined, true],
+    ["OMSI transfer case", "Machinery", undefined, true],
+    ["Sullair Air Compressor", "Air Compressors", undefined, false],
+    ["Freestanding workshop storage", "Tool Storage", undefined, false],
+    ["Gemstone ring", undefined, undefined, false],
+  ]) {
+    const listing = card({
+      categorySlug: "industrial",
+      title,
+      itemDetails: type ? { itemType: type } : undefined,
+      vehicle,
+    });
+    assert.equal(matchesShoppingSearch(listing, industrialVehicles), included, title);
+    assert.equal(
+      matchesShoppingSearch(listing, { ...industrialVehicles, vehicleSection: "cars" }),
+      false,
+      title,
+    );
+    assert.equal(
+      matchesShoppingSearch(listing, { ...industrialVehicles, group: "motors" }),
+      included,
+      title,
+    );
+  }
+});
+
 test("mileage bands use their numeric ceiling across website search and alerts", () => {
   const raw = {
     category: "cars-trucks",

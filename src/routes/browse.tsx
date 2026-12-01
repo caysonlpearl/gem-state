@@ -439,7 +439,7 @@ const classifiedQuery = (input: ClassifiedBrowseInput) =>
   });
 
 function browseHeadHeading(search: Search) {
-  if (search.vehicleSection === "commercial") return "Commercial Trucks for sale";
+  if (search.vehicleSection === "commercial") return "Industrial Vehicles for sale";
   const category = classifiedCategories.find((option) => option.slug === search.category);
   if (category?.slug === "jobs") return "Local jobs";
   if (category?.slug === "services") return "Local services";
@@ -3468,14 +3468,14 @@ function VehicleBrowseHero({
               {recreational
                 ? "Recreational Vehicles"
                 : commercial
-                  ? "Commercial Trucks"
+                  ? "Industrial Vehicles"
                   : "Find your next gem on wheels."}
             </h1>
             <p className="mt-2 max-w-[52ch] text-[13.5px] leading-relaxed text-muted-foreground">
               {recreational
                 ? "Shop motorcycles, ATVs, side-by-sides, campers, and trailers from local sellers."
                 : commercial
-                  ? "Shop semis, truck tractors, box trucks, and other work trucks."
+                  ? "Shop semis, heavy equipment, industrial trailers, and parts."
                   : search.category === "cars-trucks"
                     ? "Shop cars, SUVs, and pickups from local sellers."
                     : "Shop cars, trucks, powersports, trailers, and more from local sellers."}

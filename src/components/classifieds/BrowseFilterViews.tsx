@@ -1750,7 +1750,7 @@ export function VehicleResultsPage({
   const parts = search.category === "auto-parts";
   const hasMileage = automotive || commercial || powersports || search.category === "rvs-campers";
   const scopeName = commercial
-    ? "Commercial Trucks"
+    ? "Industrial Vehicles"
     : (classifiedCategories.find((category) => category.slug === search.category)?.name ??
       (recreational ? "Recreational Vehicles" : powersports ? "Powersports" : "Vehicles"));
   const [powersportsType, setPowersportsType] = useState(search.powersportsType ?? "");
