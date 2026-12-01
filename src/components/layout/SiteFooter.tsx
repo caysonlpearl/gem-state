@@ -78,10 +78,7 @@ export function SiteFooter() {
                     </li>
                   ))}
                 </ul>
-              </div>
-
-              <div>
-                <h3 className={headingClass}>
+                <h3 className={`mt-4 ${headingClass}`}>
                   <Link
                     to="/browse"
                     search={{ group: "recreational" }}

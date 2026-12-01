@@ -1,3 +1,4 @@
+import { isCommercialTruck } from "@/config/commercial-trucks";
 import { isRecreationalVehicleCategory } from "@/config/classifieds";
 import { isPowersportsCategory, matchesPowersportsDetails } from "@/config/powersports";
 import { dealerInventoryPage } from "./vehicle-shopping";
@@ -63,6 +64,12 @@ function cards(feed: Feed, data: ClassifiedBrowseInput): ClassifiedCard[] {
       return [];
     if (!vehicle || !matchesProviderFilters(vehicle, data)) return [];
     const card = marketCheckCard(vehicle);
+    if (
+      data.vehicleSection &&
+      isCommercialTruck({ ...card, itemDetails: classification.itemDetails }) !==
+        (data.vehicleSection === "commercial")
+    )
+      return [];
     return [
       {
         ...card,

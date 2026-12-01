@@ -42,7 +42,6 @@ const pinned = { activeProps: { className: "" }, inactiveProps: { className: "" 
 
 const featuredHeaderCategories = [
   { slug: "cars-trucks", name: "Vehicles" },
-  { slug: "recreational-vehicles", name: "Recreational Vehicles", group: "recreational" },
   { slug: "other-real-estate", name: "Homes" },
   { slug: "jobs", name: "Jobs" },
   { slug: "services", name: "Services" },
@@ -220,7 +219,7 @@ export function SiteHeader() {
         className="relative z-10 hidden border-t border-border bg-background lg:block"
       >
         <div className="mx-auto max-w-[1440px]">
-          <ul className="mx-auto grid max-w-[1280px] grid-cols-6 items-center gap-2 px-4 py-2 xl:px-8">
+          <ul className="mx-auto grid max-w-[1280px] grid-cols-5 items-center gap-2 px-4 py-2 xl:px-8">
             <li>
               <Link
                 to="/browse"
@@ -243,15 +242,17 @@ export function SiteHeader() {
               <li key={c.slug}>
                 <Link
                   to="/browse"
-                  search={"group" in c ? { group: c.group } : { category: c.slug }}
+                  search={
+                    c.slug === "cars-trucks"
+                      ? { category: c.slug, vehicleSection: "cars" }
+                      : { category: c.slug }
+                  }
                   className={navLinkClass}
                   {...pinned}
                 >
                   <span
                     className={`category-header-art-frame ${
-                      c.slug === "cars-trucks" || c.slug === "recreational-vehicles"
-                        ? "category-header-art-frame--grounded"
-                        : ""
+                      c.slug === "cars-trucks" ? "category-header-art-frame--grounded" : ""
                     }`}
                   >
                     <CategoryArtwork

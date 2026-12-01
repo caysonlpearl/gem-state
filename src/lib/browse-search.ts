@@ -37,6 +37,7 @@ export type Search = {
   q?: string | undefined;
   savedSearchId?: string | undefined;
   category?: string | undefined;
+  vehicleSection?: "cars" | "commercial" | undefined;
   group?: "motors" | "recreational" | "classifieds" | undefined;
   state?: string | undefined;
   region?: string | undefined;
@@ -156,6 +157,7 @@ export const savedSearchFilterKeys: readonly (keyof Search)[] = [
   "q",
   "category",
   "group",
+  "vehicleSection",
   "state",
   "region",
   "city",
@@ -383,6 +385,7 @@ export function inputFromSearch(search: Search): ClassifiedBrowseInput {
     category: search.category,
     homeTab: search.homeTab,
     group: search.group,
+    vehicleSection: search.vehicleSection,
     state: defaultVehicleLandingState,
     region: search.region,
     city: search.city,
@@ -522,6 +525,36 @@ export function vehicleCategoryPatch(category: string): Partial<Search> {
   };
 }
 
+export const vehicleSections = [
+  { label: "Cars", value: "cars" },
+  { label: "Rec Vehicles", value: "recreational" },
+  { label: "Commercial Trucks", value: "commercial" },
+] as const;
+
+export type VehicleSection = (typeof vehicleSections)[number]["value"];
+
+export function activeVehicleSection(search: Search): VehicleSection {
+  if (
+    search.group === "recreational" ||
+    search.powersportsOnly ||
+    isRecreationalVehicleCategory(search.category)
+  )
+    return "recreational";
+  return search.vehicleSection ?? "cars";
+}
+
+export function vehicleSectionPatch(section: VehicleSection): Partial<Search> {
+  const recreational = section === "recreational";
+  return {
+    ...vehicleCategoryPatch(recreational ? "" : "cars-trucks"),
+    category: recreational ? undefined : "cars-trucks",
+    group: recreational ? "recreational" : undefined,
+    vehicleSection: recreational ? undefined : section,
+    allCategories: undefined,
+    sort: undefined,
+  };
+}
+
 export const petSearchKeys: readonly (keyof Search)[] = [
   "petMode",
   "petSubcategory",
@@ -621,6 +654,8 @@ export function normalizeBrowseSearch(search: Search): Search {
     !isRecreationalVehicleCategory(next.category)
   )
     next.category = undefined;
+  if (next.category !== "cars-trucks" || next.group === "recreational" || next.powersportsOnly)
+    next.vehicleSection = undefined;
   const motors =
     next.group === "motors" || next.group === "recreational" || isMotorsCategory(next.category);
   const pets = next.category === "pets";
@@ -741,6 +776,7 @@ export function parseBrowseSearch(
   const jobMode = stringParam(search, "jobMode", 10);
   const serviceMode = stringParam(search, "serviceMode", 10);
   const vehicleMode = stringParam(search, "vehicleMode", 10);
+  const vehicleSection = stringParam(search, "vehicleSection", 12);
   const petMode = stringParam(search, "petMode", 10);
   const firearmMode = stringParam(search, "firearmMode", 10);
   const firearmListingType = stringParam(search, "firearmListingType", 30);
@@ -805,6 +841,8 @@ export function parseBrowseSearch(
     jobMode: jobMode === "results" ? "results" : jobMode === "landing" ? "landing" : undefined,
     serviceMode:
       serviceMode === "results" ? "results" : serviceMode === "landing" ? "landing" : undefined,
+    vehicleSection:
+      vehicleSection === "cars" || vehicleSection === "commercial" ? vehicleSection : undefined,
     vehicleMode:
       vehicleMode === "results" ? "results" : vehicleMode === "landing" ? "landing" : undefined,
     petMode: petMode === "results" ? "results" : petMode === "landing" ? "landing" : undefined,

@@ -1,3 +1,5 @@
+import { VehicleSectionTabs } from "../../../src/components/classifieds/VehicleSectionTabs";
+import { vehicleSectionPatch } from "../../../src/lib/browse-search";
 import { sortOptions, type Sort } from "../../../src/lib/browse-search";
 import { mobileSaleScope } from "../../../src/lib/mobile-sale-feed";
 import { trackShopping } from "./shopping";
@@ -404,9 +406,17 @@ export function NativeBrowse({
       )}
       {motors ? (
         <VehicleResultsPage
+          afterHeader={
+            <VehicleSectionTabs
+              search={search}
+              onSelect={(section) => apply(vehicleSectionPatch(section))}
+            />
+          }
           header={
             search.group === "recreational" ? (
               <NativeCategorySearchHeader title="Recreational Vehicles" onSave={() => save()} />
+            ) : search.vehicleSection === "commercial" ? (
+              <NativeCategorySearchHeader title="Commercial Trucks" onSave={() => save()} />
             ) : (
               <NativeVehicleSearchHeader search={search} onApply={apply} onSave={() => save()} />
             )

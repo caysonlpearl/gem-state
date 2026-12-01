@@ -157,16 +157,16 @@ export function NativeHeader({
               id="native-header-search"
               owner={owner}
               allowRecent={() => personalization}
-              categories={mobilePrimaryCategories.filter(
-                (row) => row.slug === "recreational-vehicles" || mobileCategoryAllowed(row.slug),
-              )}
+              categories={mobilePrimaryCategories.filter((row) => mobileCategoryAllowed(row.slug))}
               listings={suggestions.filter(mobileListingAllowed).map(listingPresentation)}
               onListing={(listing) => onNavigate(`/listings/${listing.id}`)}
               onCategory={(category) =>
                 onNavigate(
                   browseFromSearchArea(
                     area,
-                    category === "recreational-vehicles" ? { group: "recreational" } : { category },
+                    category === "cars-trucks"
+                      ? { category, vehicleSection: "cars" }
+                      : { category },
                   ),
                 )
               }

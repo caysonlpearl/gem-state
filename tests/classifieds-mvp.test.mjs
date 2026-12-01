@@ -1048,17 +1048,15 @@ test("shared category icons and no-photo cards have deterministic presentation",
   assert.match(stylesSource, /prefers-reduced-motion: no-preference/);
 });
 
-test("header categories show road and recreational vehicle destinations alongside the other primary categories", () => {
+test("the Vehicles header leads to Cars and keeps the three vehicle sections below the hero", () => {
   assert.match(headerSource, /featuredHeaderCategories = \[/);
-  for (const label of ["Vehicles", "Recreational Vehicles", "Homes", "Jobs", "Services"]) {
+  for (const label of ["Vehicles", "Homes", "Jobs", "Services"]) {
     assert.match(headerSource, new RegExp(`name: "${label.replace(/&/g, "\\&")}"`));
   }
   assert.match(headerSource, /slug: "cars-trucks", name: "Vehicles" \}/);
-  assert.match(
-    headerSource,
-    /slug: "recreational-vehicles", name: "Recreational Vehicles", group: "recreational"/,
-  );
-  assert.match(headerSource, /\{ group: c\.group \}/);
+  assert.doesNotMatch(headerSource, /name: "Recreational Vehicles"/);
+  assert.match(headerSource, /vehicleSection: "cars"/);
+  assert.match(browseSource, /<VehicleSectionTabs/);
   assert.match(
     browseSource,
     /search\.group === "recreational"\) return "Recreational Vehicles for sale"/,
@@ -1157,7 +1155,7 @@ test("all categories opens a labeled icon menu with KSL-style sections", () => {
   );
   assert.match(allCategoriesSource, /break-words whitespace-normal/);
   assert.match(allCategoriesSource, /xl:grid-cols-6/);
-  assert.match(headerSource, /grid-cols-6 items-center/);
+  assert.match(headerSource, /grid-cols-5 items-center/);
   assert.match(allCategoriesSource, /sm:gap-2/);
   assert.match(allCategoriesSource, /hover:bg-secondary/);
   for (const label of [

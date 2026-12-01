@@ -7,14 +7,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 type CategoryMenuItem = {
   slug: string;
   name: string;
-  group: "motors" | "classifieds" | "recreational";
+  group: "motors" | "classifieds";
 };
 
 // The complete category menu stays in one place so the header and the
 // classifieds landing page open the same taxonomy and behave identically.
 const allCategoryMenuItems = [
   { slug: "cars-trucks", name: "Cars & Trucks", group: "motors" },
-  { slug: "recreational-vehicles", name: "Recreational Vehicles", group: "recreational" },
   { slug: "auto-parts", name: "Auto Parts and Accessories", group: "motors" },
   { slug: "announcements", name: "Announcements", group: "classifieds" },
   { slug: "appliances", name: "Appliances", group: "classifieds" },
@@ -87,8 +86,8 @@ export function AllCategoriesPopover({
               key={category.slug}
               to="/browse"
               search={
-                category.group === "recreational"
-                  ? { group: category.group }
+                category.slug === "cars-trucks"
+                  ? { category: category.slug, vehicleSection: "cars" }
                   : { category: category.slug }
               }
               onClick={onSelect}

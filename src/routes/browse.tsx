@@ -27,6 +27,7 @@ import {
   type BrowseLinkProps,
 } from "@/components/classifieds/BrowseResultsView";
 import { GenericBrowseFilters } from "@/components/classifieds/GenericBrowseFilters";
+import { VehicleSectionTabs } from "@/components/classifieds/VehicleSectionTabs";
 import { LocationOptions } from "@/components/classifieds/LocationOptions";
 import {
   classifiedShowcaseRows,
@@ -43,6 +44,8 @@ import {
   parseBrowseSearch,
   savedSearchFilterKeys,
   vehicleCategoryPatch,
+  vehicleSectionPatch,
+  type VehicleSection,
   type HomeTab,
   type Search,
 } from "@/lib/browse-search";
@@ -145,6 +148,13 @@ const recreationalVehicleTypeOptions = [
   { value: "", label: "All recreational vehicles" },
   ...recreationalVehicleCategories.map(({ slug, name }) => ({ value: slug, label: name })),
 ];
+
+const roadVehicleShowcaseRows = vehicleShowcaseRows
+  .filter(
+    (row) =>
+      !row.href.includes("powersportsOnly=true") && !row.href.includes("bodyStyle=RV||Trailer"),
+  )
+  .map((row) => ({ ...row, href: `${row.href}&category=cars-trucks&vehicleSection=cars` }));
 
 const homeAmenitiesOptions = [
   "Any",
@@ -429,6 +439,7 @@ const classifiedQuery = (input: ClassifiedBrowseInput) =>
   });
 
 function browseHeadHeading(search: Search) {
+  if (search.vehicleSection === "commercial") return "Commercial Trucks for sale";
   const category = classifiedCategories.find((option) => option.slug === search.category);
   if (category?.slug === "jobs") return "Local jobs";
   if (category?.slug === "services") return "Local services";
@@ -575,6 +586,7 @@ function Browse() {
       "jobMode",
       "serviceMode",
       "vehicleMode",
+      "vehicleSection",
       "powersportsOnly",
       "petMode",
       "firearmMode",
@@ -634,6 +646,7 @@ function Browse() {
   );
   const allCategoriesLanding = search.allCategories === true && (search.page ?? 1) === 1;
   const recreational = search.group === "recreational";
+  const commercial = search.vehicleSection === "commercial";
   const motors = recreational || search.group === "motors" || isMotorsCategory(search.category);
   const homes = search.category === "other-real-estate";
   const jobs = search.category === "jobs";
@@ -641,6 +654,22 @@ function Browse() {
   const pets = search.category === "pets";
   const firearms = search.category === "firearms";
   const vehicleLanding = motors && search.vehicleMode !== "results";
+  const vehicleTabs = (
+    <VehicleSectionTabs
+      search={search}
+      onSelect={(section: VehicleSection) =>
+        void navigate({
+          to: "/browse",
+          search: scoped({
+            ...vehicleSectionPatch(section),
+            vehicleMode: "landing",
+            q: term.trim() || undefined,
+          }),
+          resetScroll: false,
+        })
+      }
+    />
+  );
   const petLanding = pets && search.petMode !== "results";
   const firearmLanding = firearms && search.firearmMode !== "results";
   const showGenericBrowse =
@@ -897,40 +926,43 @@ function Browse() {
       )}
 
       {motors && vehicleLanding && (
-        <VehicleBrowseHero
-          search={search}
-          resultCount={result.total}
-          powersportsCatalog={result.powersportsCatalog}
-          activeFilterCount={activeFilterCount}
-          term={term}
-          onTermChange={setTerm}
-          onSearch={() =>
-            void navigate({
-              to: "/browse",
-              search: scoped({ q: term.trim() || undefined, vehicleMode: "results" }),
-            })
-          }
-          onFilterChange={(patch) =>
-            void navigate({
-              to: "/browse",
-              search: scoped({ q: term.trim() || undefined, ...patch }),
-              resetScroll: false,
-            })
-          }
-          onVehicleTypeChange={(category) =>
-            void navigate({
-              to: "/browse",
-              search: scoped({
-                ...vehicleCategoryPatch(category),
-                group: recreational ? "recreational" : "motors",
-                vehicleMode: "landing",
-                q: term.trim() || undefined,
-              }),
-              resetScroll: false,
-            })
-          }
-          onSell={() => void navigate({ to: "/create-listing" })}
-        />
+        <>
+          <VehicleBrowseHero
+            search={search}
+            resultCount={result.total}
+            powersportsCatalog={result.powersportsCatalog}
+            activeFilterCount={activeFilterCount}
+            term={term}
+            onTermChange={setTerm}
+            onSearch={() =>
+              void navigate({
+                to: "/browse",
+                search: scoped({ q: term.trim() || undefined, vehicleMode: "results" }),
+              })
+            }
+            onFilterChange={(patch) =>
+              void navigate({
+                to: "/browse",
+                search: scoped({ q: term.trim() || undefined, ...patch }),
+                resetScroll: false,
+              })
+            }
+            onVehicleTypeChange={(category) =>
+              void navigate({
+                to: "/browse",
+                search: scoped({
+                  ...vehicleCategoryPatch(category),
+                  group: recreational ? "recreational" : "motors",
+                  vehicleMode: "landing",
+                  q: term.trim() || undefined,
+                }),
+                resetScroll: false,
+              })
+            }
+            onSell={() => void navigate({ to: "/create-listing" })}
+          />
+          {vehicleTabs}
+        </>
       )}
 
       {pets && petLanding && (
@@ -1049,9 +1081,9 @@ function Browse() {
         <>
           <LandingListingsShowcase
             eyebrow={recreational ? "Bluebird Marketplace" : "Bluebird Marketplace Motors"}
-            title={recreational ? "Latest listings" : "Latest vehicles"}
+            title={recreational || commercial ? "Latest listings" : "Latest vehicles"}
             action={
-              recreational
+              recreational || commercial
                 ? "Browse all"
                 : search.category === "cars-trucks"
                   ? "Browse cars & trucks"
@@ -1060,22 +1092,17 @@ function Browse() {
             browseSearch={{
               group: recreational ? "recreational" : "motors",
               category: recreational ? undefined : search.category,
+              vehicleSection: search.vehicleSection,
               vehicleMode: "results",
             }}
             listings={result.listings}
           />
-          {!recreational && (
+          {!recreational && !commercial && (
             <HomepageShowcaseRows
               topListings={result.listings}
               eyebrow="Bluebird Marketplace Motors"
               rows={
-                search.category === "cars-trucks"
-                  ? vehicleShowcaseRows.filter(
-                      (row) =>
-                        !row.href.includes("powersportsOnly=true") &&
-                        !row.href.includes("bodyStyle=RV||Trailer"),
-                    )
-                  : vehicleShowcaseRows
+                search.category === "cars-trucks" ? roadVehicleShowcaseRows : vehicleShowcaseRows
               }
               baseSearch={search}
             />
@@ -1085,6 +1112,7 @@ function Browse() {
 
       {motors && !vehicleLanding && (
         <VehicleResultsPage
+          afterHeader={vehicleTabs}
           renderListing={renderBrowseListing}
           loadPreview={loadVehiclePreview}
           search={search}
@@ -3123,11 +3151,14 @@ function VehicleBrowseHero({
     : resultCount;
 
   const recreational = search.group === "recreational";
+  const commercial = search.vehicleSection === "commercial";
+  const showVehicleType = recreational || !search.vehicleSection;
   const vehicleTypeOptions = recreational ? recreationalVehicleTypeOptions : allVehicleTypeOptions;
   const powersports = isPowersportsCategory(search.category);
-  const automotive = (!recreational && !search.category) || search.category === "cars-trucks";
+  const automotive =
+    !commercial && ((!recreational && !search.category) || search.category === "cars-trucks");
   const parts = search.category === "auto-parts";
-  const hasMileage = automotive || powersports || search.category === "rvs-campers";
+  const hasMileage = automotive || commercial || powersports || search.category === "rvs-campers";
   const selectedPowersportsType = normalizePowersportsType(search.powersportsType ?? "");
   const vehicleTypeLabel = vehicleTypeOptions.find(
     (option) => option.value === search.category,
@@ -3434,14 +3465,20 @@ function VehicleBrowseHero({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
             <h1 className="max-w-[22ch] text-[30px] font-bold leading-tight tracking-tight sm:text-[38px]">
-              {recreational ? "Recreational Vehicles" : "Find your next gem on wheels."}
+              {recreational
+                ? "Recreational Vehicles"
+                : commercial
+                  ? "Commercial Trucks"
+                  : "Find your next gem on wheels."}
             </h1>
             <p className="mt-2 max-w-[52ch] text-[13.5px] leading-relaxed text-muted-foreground">
               {recreational
                 ? "Shop motorcycles, ATVs, side-by-sides, campers, and trailers from local sellers."
-                : search.category === "cars-trucks"
-                  ? "Shop cars, trucks, and SUVs from local sellers."
-                  : "Shop cars, trucks, powersports, trailers, and more from local sellers."}
+                : commercial
+                  ? "Shop semis, truck tractors, box trucks, and other work trucks."
+                  : search.category === "cars-trucks"
+                    ? "Shop cars, SUVs, and pickups from local sellers."
+                    : "Shop cars, trucks, powersports, trailers, and more from local sellers."}
             </p>
           </div>
 
@@ -3495,37 +3532,39 @@ function VehicleBrowseHero({
               </button>
             )}
           </label>
-          <VehicleQuickFilter
-            label={vehicleTypeLabel ?? "Vehicle type"}
-            ariaLabel={vehicleTypeLabel ? "Vehicle type" : undefined}
-            active={Boolean(vehicleTypeLabel)}
-            expanded={expandedFilter === "vehicleType"}
-            alignEnd
-            triggerRef={vehicleTypeTrigger}
-            onClick={() => toggleFilter("vehicleType")}
-          >
-            <div role="group" aria-label="Vehicle type options" className="space-y-1">
-              {vehicleTypeOptions.map(({ value, label }) => {
-                const selected = value === (search.category ?? "");
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => {
-                      setExpandedFilter(null);
-                      vehicleTypeTrigger.current?.focus({ preventScroll: true });
-                      if (!selected) onVehicleTypeChange(value);
-                    }}
-                    className="flex min-h-8 w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-primary hover:bg-secondary aria-pressed:bg-brand-blue/10 aria-pressed:font-semibold focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-blue"
-                  >
-                    {label}
-                    {selected && <Check size={16} className="shrink-0" aria-hidden="true" />}
-                  </button>
-                );
-              })}
-            </div>
-          </VehicleQuickFilter>
+          {showVehicleType && (
+            <VehicleQuickFilter
+              label={vehicleTypeLabel ?? "Vehicle type"}
+              ariaLabel={vehicleTypeLabel ? "Vehicle type" : undefined}
+              active={Boolean(vehicleTypeLabel)}
+              expanded={expandedFilter === "vehicleType"}
+              alignEnd
+              triggerRef={vehicleTypeTrigger}
+              onClick={() => toggleFilter("vehicleType")}
+            >
+              <div role="group" aria-label="Vehicle type options" className="space-y-1">
+                {vehicleTypeOptions.map(({ value, label }) => {
+                  const selected = value === (search.category ?? "");
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => {
+                        setExpandedFilter(null);
+                        vehicleTypeTrigger.current?.focus({ preventScroll: true });
+                        if (!selected) onVehicleTypeChange(value);
+                      }}
+                      className="flex min-h-8 w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-primary hover:bg-secondary aria-pressed:bg-brand-blue/10 aria-pressed:font-semibold focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-blue"
+                    >
+                      {label}
+                      {selected && <Check size={16} className="shrink-0" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </VehicleQuickFilter>
+          )}
           {quickFilters.map(({ key, label }) => (
             <VehicleQuickFilter
               key={key}

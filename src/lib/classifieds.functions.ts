@@ -56,6 +56,7 @@ import {
   type ClassifiedListingInput,
 } from "@/lib/classified-listing-contracts";
 import { comparableJobPay, isInvertedRange, matchesLeaseLength } from "@/lib/classifieds-query";
+import { commercialTruckFields, isCommercialTruck } from "@/config/commercial-trucks";
 import type { MarketCheckListing } from "./marketcheck-contract";
 import { CLASSIFIEDS_MERGE_READ_LIMIT, CLASSIFIEDS_PAGE_SIZE } from "./classifieds-pagination";
 
@@ -1477,6 +1478,8 @@ function mockMatches(
   ] as const) {
     if (filter && firearmDetails?.[key]?.toLowerCase() !== filter.toLowerCase()) return false;
   }
+  if (data.vehicleSection && isCommercialTruck(listing) !== (data.vehicleSection === "commercial"))
+    return false;
   if (data.powersportsOnly && !isPowersportsCategory(listing.categorySlug)) return false;
   if (!matchesPowersportsDetails(firearmDetails ?? {}, data)) return false;
   if (
@@ -1828,6 +1831,21 @@ async function runBrowseClassifieds(
       query = query.gt("price_cents", 0);
     if (data.priceMin != null) query = query.gte("price_cents", Math.round(data.priceMin * 100));
     if (data.priceMax != null) query = query.lte("price_cents", Math.round(data.priceMax * 100));
+    if (data.vehicleSection) {
+      const fields = Object.entries(commercialTruckFields);
+      const filters =
+        data.vehicleSection === "commercial"
+          ? fields.flatMap(([field, values]) => values.map((value) => `${field}.ilike.${value}`))
+          : [
+              `and(${fields
+                .map(([field, values]) => {
+                  const excludes = values.map((value) => `${field}.not.ilike.${value}`);
+                  return `or(${field}.is.null,and(${excludes.join(",")}))`;
+                })
+                .join(",")})`,
+            ];
+      query = query.or(filters.join(","), { referencedTable: "classified_listing_details" });
+    }
     if (data.itemDetailKey && data.itemDetailValue) {
       const allowedKey = /^[A-Za-z][A-Za-z0-9]{0,59}$/.test(data.itemDetailKey)
         ? data.itemDetailKey
@@ -1915,10 +1933,13 @@ async function runBrowseClassifieds(
     if (data.hasPhotos) query = query.gt("public_media_count", 0);
     const createdAfter = postedSince(data.postedWithin);
     if (createdAfter) query = query.gte("created_at", createdAfter);
-    const powersportsScope = data.powersportsOnly || isPowersportsCategory(data.category);
+    const flexibleVehicleSearch =
+      data.vehicleSection === "commercial" ||
+      data.powersportsOnly ||
+      isPowersportsCategory(data.category);
     for (const [value, column, looseCase] of [
-      [data.make, "vehicle_make", powersportsScope],
-      [data.model, "vehicle_model", powersportsScope],
+      [data.make, "vehicle_make", flexibleVehicleSearch],
+      [data.model, "vehicle_model", flexibleVehicleSearch],
       [data.trim, "vehicle_trim", true],
     ] as const) {
       const values = filterValues(value);

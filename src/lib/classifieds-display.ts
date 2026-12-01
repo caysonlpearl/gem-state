@@ -101,6 +101,7 @@ export function formatSavedSearchFilter(key: string, value: unknown) {
 
 export function formatSavedSearchScope(search: Record<string, unknown>) {
   const category = typeof search.category === "string" ? search.category : "";
+  if (search.vehicleSection === "commercial") return "Commercial Trucks";
   const categoryLabel = classifiedCategories.find((item) => item.slug === category)?.name;
   if (categoryLabel) return categoryLabel;
   if (search.group === "recreational") return "Recreational Vehicles";
