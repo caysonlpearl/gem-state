@@ -1283,7 +1283,7 @@ test("vehicle browse uses a branded buy and category-accurate discovery filters"
   assert.match(browseSource, /function InlineLocationFilter/);
   assert.match(browseSource, /Show all search filters/);
   assert.match(browseSource, /Select location/);
-  assert.match(browseSource, /Show \{resultCount\.toLocaleString\(\)\}/);
+  assert.match(browseSource, /Show \$\{visibleCount\.toLocaleString\(\)\}/);
   assert.match(browseSource, /vehicleMode: "results"/);
   assert.match(browseSource, /selected\.includes\(optionValue\)/);
   assert.match(browseSource, /label: "Broken\/needs repairs"/);

@@ -11,6 +11,7 @@ import {
   VehicleFilterOption,
   VehicleResultsPage,
   VehicleSingleSelectList,
+  VehicleTextField,
   allServiceCategories,
   homeTabs,
   jobCategoryOptions,
@@ -51,6 +52,7 @@ import { shoppingTrack } from "@/lib/shopping-client";
 import {
   ArrowRight,
   CaretDown,
+  Check,
   FunnelSimple,
   MagnifyingGlass,
   MapPin,
@@ -78,6 +80,18 @@ import {
 } from "@/config/classified-item-fields";
 import { classifiedCategories, vehicleOptions } from "@/config/classifieds";
 import { servicesShowcaseRows } from "@/config/landing-service-rows";
+import {
+  isPowersportsCategory,
+  normalizePowersportsType,
+  powersportsDriveTypes,
+  powersportsMake,
+  powersportsMakes,
+  powersportsModels,
+  powersportsTransmissions,
+  powersportsTypes,
+  powersportsTypesForCategory,
+  type PowersportsCatalogOption,
+} from "@/config/powersports";
 import { createSavedSearch, updateSavedSearch } from "@/lib/account-center.functions";
 import { traceMutation, trackEvent } from "@/lib/analytics";
 import { isMotorsCategory } from "@/lib/classifieds-display";
@@ -100,6 +114,8 @@ import { toast } from "sonner";
 
 type VehicleHeroFilter =
   | "makeModel"
+  | "powersportsType"
+  | "powersportsSubtype"
   | "year"
   | "price"
   | "mileage"
@@ -112,6 +128,14 @@ type VehicleHeroFilter =
   | "transmission"
   | "fuelType"
   | "exteriorColor";
+
+const vehicleTypeOptions = [
+  { value: "", label: "All vehicles" },
+  ...classifiedCategories
+    .filter((category) => category.group === "motors")
+    .map(({ slug, name }) => ({ value: slug, label: name })),
+];
+
 const homeAmenitiesOptions = [
   "Any",
   "Air Conditioning",
@@ -859,6 +883,7 @@ function Browse() {
         <VehicleBrowseHero
           search={search}
           resultCount={result.total}
+          powersportsCatalog={result.powersportsCatalog}
           activeFilterCount={activeFilterCount}
           term={term}
           onTermChange={setTerm}
@@ -868,7 +893,27 @@ function Browse() {
               search: scoped({ q: term.trim() || undefined, vehicleMode: "results" }),
             })
           }
-          onFilterChange={(patch) => void navigate({ to: "/browse", search: scoped(patch) })}
+          onFilterChange={(patch) =>
+            void navigate({
+              to: "/browse",
+              search: scoped({ q: term.trim() || undefined, ...patch }),
+              resetScroll: false,
+            })
+          }
+          onVehicleTypeChange={(category) =>
+            void navigate({
+              to: "/browse",
+              search: scopedWithoutVehicleFilters({
+                category: category || undefined,
+                group: "motors",
+                vehicleMode: "landing",
+                q: term.trim() || undefined,
+                yearMin: category === "auto-parts" ? undefined : search.yearMin,
+                yearMax: category === "auto-parts" ? undefined : search.yearMax,
+              }),
+              resetScroll: false,
+            })
+          }
           onSell={() => void navigate({ to: "/create-listing" })}
         />
       )}
@@ -3000,24 +3045,56 @@ function VehicleMultiSelectPanel({
 function VehicleBrowseHero({
   search,
   resultCount,
+  powersportsCatalog,
   activeFilterCount,
   term,
   onTermChange,
   onSearch,
   onFilterChange,
+  onVehicleTypeChange,
   onSell,
 }: {
   search: Search;
   resultCount: number;
+  powersportsCatalog?: PowersportsCatalogOption[];
   activeFilterCount: number;
   term: string;
   onTermChange: (value: string) => void;
   onSearch: () => void;
   onFilterChange: (patch: Partial<Search>) => void;
+  onVehicleTypeChange: (category: string) => void;
   onSell: () => void;
 }) {
-  const [expandedFilter, setExpandedFilter] = useState<VehicleHeroFilter | null>(null);
+  const [expandedFilter, setExpandedFilter] = useState<VehicleHeroFilter | "vehicleType" | null>(
+    null,
+  );
   const [showAllFilters, setShowAllFilters] = useState(false);
+  const vehicleTypeTrigger = useRef<HTMLButtonElement>(null);
+  const [previewTerm, setPreviewTerm] = useState(term.trim());
+  const keyword = term.trim();
+  const keywordChanged = keyword !== (search.q ?? "");
+  useEffect(() => {
+    const timer = setTimeout(() => setPreviewTerm(keyword), 250);
+    return () => clearTimeout(timer);
+  }, [keyword]);
+  const { data: keywordPreview } = useQuery({
+    ...classifiedQuery(latestListingsInput({ ...search, q: previewTerm || undefined })),
+    enabled: keywordChanged && previewTerm === keyword,
+  });
+  const visibleCount = keywordChanged
+    ? previewTerm === keyword
+      ? keywordPreview?.total
+      : undefined
+    : resultCount;
+
+  const powersports = isPowersportsCategory(search.category);
+  const automotive = !search.category || search.category === "cars-trucks";
+  const parts = search.category === "auto-parts";
+  const hasMileage = automotive || powersports || search.category === "rvs-campers";
+  const selectedPowersportsType = normalizePowersportsType(search.powersportsType ?? "");
+  const vehicleTypeLabel = vehicleTypeOptions.find(
+    (option) => option.value === search.category,
+  )?.label;
   const locationLabel = search.city
     ? `${search.city}${search.state ? `, ${search.state}` : ""}`
     : (search.region ?? search.state ?? "Any location");
@@ -3050,40 +3127,119 @@ function VehicleBrowseHero({
       : makeModelValues.length === 1
         ? (makeModelValues[0] ?? "Make / model")
         : `${makeModelValues.length} selected`;
-  const toggleFilter = (filter: VehicleHeroFilter) =>
+  const toggleFilter = (filter: NonNullable<typeof expandedFilter>) =>
     setExpandedFilter((current) => (current === filter ? null : filter));
   const applyInlineFilter = (patch: Partial<Search>) => {
     onFilterChange(patch);
     setExpandedFilter(null);
   };
 
-  const quickFilters: { key: VehicleHeroFilter; label: string; value?: string }[] = [
-    { key: "makeModel", label: makeModelLabel },
-    { key: "year", label: yearLabel },
+  const quickFilters: { key: VehicleHeroFilter; label: string }[] = [
+    ...(!parts
+      ? ([
+          { key: "makeModel", label: makeModelLabel },
+          { key: "year", label: yearLabel },
+        ] as const)
+      : []),
     { key: "price", label: priceLabel },
-    {
-      key: "mileage",
-      label: selectedSummary(
-        search.mileageBands,
-        search.mileageMax != null ? `≤ ${search.mileageMax.toLocaleString()} mi` : "Mileage",
-      ),
-    },
-    { key: "bodyStyle", label: selectedSummary(search.bodyStyle, "Body type") },
-    { key: "titleStatus", label: selectedSummary(search.titleStatus, "Title type") },
+    ...(hasMileage
+      ? [
+          {
+            key: "mileage" as const,
+            label: selectedSummary(
+              search.mileageBands,
+              search.mileageMax != null ? `≤ ${search.mileageMax.toLocaleString()} mi` : "Mileage",
+            ),
+          },
+        ]
+      : []),
+    ...(automotive
+      ? [{ key: "bodyStyle" as const, label: selectedSummary(search.bodyStyle, "Body type") }]
+      : []),
+    ...(powersports
+      ? [
+          {
+            key: "powersportsType" as const,
+            label:
+              search.powersportsType ??
+              (search.category === "motorcycles" ? "Motorcycle type" : "Powersports type"),
+          },
+        ]
+      : []),
   ];
   const additionalFilters: { key: VehicleHeroFilter; label: string }[] = [
+    ...(selectedPowersportsType
+      ? [{ key: "powersportsSubtype" as const, label: search.powersportsSubtype ?? "Subtype" }]
+      : []),
     { key: "condition", label: selectedSummary(search.condition, "Condition") },
     { key: "fulfillment", label: selectedSummary(search.fulfillment, "Delivery") },
-    { key: "drivetrain", label: selectedSummary(search.drivetrain, "Drive type") },
-    { key: "transmission", label: selectedSummary(search.transmission, "Transmission") },
-    { key: "fuelType", label: selectedSummary(search.fuelType, "Fuel type") },
-    { key: "exteriorColor", label: selectedSummary(search.exteriorColor, "Exterior color") },
+    ...(automotive || powersports
+      ? ([
+          { key: "drivetrain", label: selectedSummary(search.drivetrain, "Drive type") },
+          { key: "transmission", label: selectedSummary(search.transmission, "Transmission") },
+        ] as const)
+      : []),
+    ...(automotive
+      ? ([
+          { key: "fuelType", label: selectedSummary(search.fuelType, "Fuel type") },
+          { key: "exteriorColor", label: selectedSummary(search.exteriorColor, "Exterior color") },
+        ] as const)
+      : []),
+    ...(!parts
+      ? [{ key: "titleStatus" as const, label: selectedSummary(search.titleStatus, "Title type") }]
+      : []),
   ];
 
   function filterPanel(filter: VehicleHeroFilter) {
     switch (filter) {
       case "makeModel":
-        return <InlineVehicleMakeModelFilter search={search} onApply={applyInlineFilter} />;
+        return automotive ? (
+          <InlineVehicleMakeModelFilter search={search} onApply={applyInlineFilter} />
+        ) : (
+          <InlineVehicleMakeModelFields
+            search={search}
+            catalog={powersportsCatalog}
+            onApply={applyInlineFilter}
+          />
+        );
+      case "powersportsType":
+        return (
+          <InlineSingleFilter
+            label={search.category === "motorcycles" ? "Motorcycle type" : "Powersports type"}
+            value={search.powersportsType}
+            options={[
+              { value: "", label: "All types" },
+              ...powersportsTypesForCategory(search.category),
+            ]}
+            onApply={(value) => {
+              if (value === (search.powersportsType ?? "")) {
+                setExpandedFilter(null);
+                return;
+              }
+              applyInlineFilter({
+                powersportsType: value,
+                powersportsSubtype: undefined,
+                make: undefined,
+                model: undefined,
+                trim: undefined,
+              });
+            }}
+          />
+        );
+      case "powersportsSubtype":
+        return (
+          selectedPowersportsType && (
+            <InlineSingleFilter
+              label="Subtype"
+              value={search.powersportsSubtype}
+              options={[
+                { value: "", label: "All subtypes" },
+                ...powersportsTypes[selectedPowersportsType],
+              ]}
+              onApply={(value) => applyInlineFilter({ powersportsSubtype: value })}
+            />
+          )
+        );
       case "year":
         return (
           <InlineRangeFilter
@@ -3137,7 +3293,7 @@ function VehicleBrowseHero({
           <InlineMultiFilter
             label="Drive type"
             value={search.drivetrain}
-            options={vehicleOptions.drivetrains}
+            options={powersports ? powersportsDriveTypes : vehicleOptions.drivetrains}
             onApply={(value) => applyInlineFilter({ drivetrain: value })}
           />
         );
@@ -3146,7 +3302,7 @@ function VehicleBrowseHero({
           <InlineMultiFilter
             label="Transmission"
             value={search.transmission}
-            options={vehicleOptions.transmissions}
+            options={powersports ? powersportsTransmissions : vehicleOptions.transmissions}
             onApply={(value) => applyInlineFilter({ transmission: value })}
           />
         );
@@ -3296,6 +3452,37 @@ function VehicleBrowseHero({
               </button>
             )}
           </label>
+          <VehicleQuickFilter
+            label={vehicleTypeLabel ?? "Vehicle type"}
+            ariaLabel={vehicleTypeLabel ? "Vehicle type" : undefined}
+            active={Boolean(vehicleTypeLabel)}
+            expanded={expandedFilter === "vehicleType"}
+            alignEnd
+            triggerRef={vehicleTypeTrigger}
+            onClick={() => toggleFilter("vehicleType")}
+          >
+            <div role="group" aria-label="Vehicle type options" className="space-y-1">
+              {vehicleTypeOptions.map(({ value, label }) => {
+                const selected = value === (search.category ?? "");
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setExpandedFilter(null);
+                      vehicleTypeTrigger.current?.focus({ preventScroll: true });
+                      if (!selected) onVehicleTypeChange(value);
+                    }}
+                    className="flex min-h-8 w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-primary hover:bg-secondary aria-pressed:bg-brand-blue/10 aria-pressed:font-semibold focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-blue"
+                  >
+                    {label}
+                    {selected && <Check size={16} className="shrink-0" aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </div>
+          </VehicleQuickFilter>
           {quickFilters.map(({ key, label }) => (
             <VehicleQuickFilter
               key={key}
@@ -3373,7 +3560,11 @@ function VehicleBrowseHero({
             className="ml-auto inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-sky-700 px-4 font-bold text-white shadow-sm transition-colors hover:bg-sky-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue sm:px-5"
           >
             <MagnifyingGlass size={17} aria-hidden="true" />
-            Show {resultCount.toLocaleString()} {resultCount === 1 ? "result" : "results"}
+            <span aria-live="polite">
+              {visibleCount === undefined
+                ? "Show results"
+                : `Show ${visibleCount.toLocaleString()} ${visibleCount === 1 ? "result" : "results"}`}
+            </span>
           </button>
         </div>
       </div>
@@ -3389,6 +3580,7 @@ function VehicleQuickFilter({
   icon,
   ariaLabel,
   alignEnd = false,
+  triggerRef,
   children,
 }: {
   label: string;
@@ -3398,11 +3590,21 @@ function VehicleQuickFilter({
   icon?: React.ReactNode;
   ariaLabel?: string;
   alignEnd?: boolean;
+  triggerRef?: React.RefObject<HTMLButtonElement | null>;
   children: React.ReactNode;
 }) {
   return (
-    <div className={`relative min-w-0 ${expanded ? "z-30" : ""}`}>
+    <div
+      className={`relative min-w-0 ${expanded ? "z-30" : ""}`}
+      onKeyDown={(event) => {
+        if (!triggerRef || !expanded || event.key !== "Escape") return;
+        event.stopPropagation();
+        onClick();
+        triggerRef.current?.focus({ preventScroll: true });
+      }}
+    >
       <button
+        ref={triggerRef}
         type="button"
         onClick={onClick}
         aria-label={ariaLabel ? `${ariaLabel}: ${label}` : undefined}
@@ -3482,6 +3684,71 @@ function InlineVehicleMakeModelFilter({
       )}
       <InlineApplyButton
         onClick={() => onApply({ make: make || undefined, model: model || undefined })}
+      />
+    </div>
+  );
+}
+
+function InlineVehicleMakeModelFields({
+  search,
+  catalog = [],
+  onApply,
+}: {
+  search: Search;
+  catalog?: PowersportsCatalogOption[];
+  onApply: (patch: Partial<Search>) => void;
+}) {
+  const [make, setMake] = useState(search.make ?? "");
+  const [model, setModel] = useState(search.model ?? "");
+  const powersports = isPowersportsCategory(search.category);
+  const selectedType = normalizePowersportsType(search.powersportsType ?? "");
+  const types = selectedType ? [selectedType] : powersportsTypesForCategory(search.category);
+  const vehicles = catalog.filter((vehicle) => !selectedType || vehicle.bodyStyle === selectedType);
+  const suggestions = (values: (string | null)[]) =>
+    [...new Set(values.filter((value): value is string => Boolean(value)))].sort((a, b) =>
+      a.localeCompare(b),
+    );
+  const canonicalMake = powersports ? powersportsMake(make) : make.trim();
+  return (
+    <div className="w-full space-y-2.5">
+      <VehicleTextField
+        label="Make"
+        placeholder="Any make"
+        value={make}
+        onChange={(value) => {
+          setMake(value);
+          setModel("");
+        }}
+        list={powersports ? "quick-vehicle-makes" : undefined}
+        suggestions={suggestions([
+          ...powersportsMakes(types),
+          ...vehicles.map((vehicle) => vehicle.make),
+        ])}
+      />
+      <VehicleTextField
+        label="Model"
+        placeholder="Any model"
+        value={model}
+        onChange={setModel}
+        list={powersports ? "quick-vehicle-models" : undefined}
+        suggestions={suggestions([
+          ...powersportsModels([canonicalMake], types),
+          ...vehicles
+            .filter(
+              (vehicle) =>
+                !canonicalMake || vehicle.make?.toLowerCase() === canonicalMake.toLowerCase(),
+            )
+            .map((vehicle) => vehicle.model),
+        ])}
+      />
+      <InlineApplyButton
+        onClick={() =>
+          onApply({
+            make: canonicalMake || undefined,
+            model: model.trim() || undefined,
+            trim: undefined,
+          })
+        }
       />
     </div>
   );
@@ -3568,7 +3835,10 @@ function InlineRangeFilter({
         <label className="relative">
           <span className="sr-only">{firstLabel}</span>
           {prefix && (
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            >
               {prefix}
             </span>
           )}
@@ -3584,7 +3854,10 @@ function InlineRangeFilter({
         <label className="relative">
           <span className="sr-only">{secondLabel}</span>
           {prefix && (
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            >
               {prefix}
             </span>
           )}
