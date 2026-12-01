@@ -405,7 +405,11 @@ export function NativeBrowse({
       {motors ? (
         <VehicleResultsPage
           header={
-            <NativeVehicleSearchHeader search={search} onApply={apply} onSave={() => save()} />
+            search.group === "recreational" ? (
+              <NativeCategorySearchHeader title="Recreational Vehicles" onSave={() => save()} />
+            ) : (
+              <NativeVehicleSearchHeader search={search} onApply={apply} onSave={() => save()} />
+            )
           }
           search={search}
           result={resultView}

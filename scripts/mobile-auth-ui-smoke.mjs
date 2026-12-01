@@ -272,7 +272,7 @@ try {
       0,
     );
     const featuredVehicleRequest = page.waitForRequest(
-      (request) => new URL(request.url()).searchParams.get("group") === "motors",
+      (request) => new URL(request.url()).searchParams.get("category") === "cars-trucks",
     );
     await page.getByRole("button", { name: "Vehicles", exact: true }).click();
     await featuredVehicleRequest;
@@ -293,20 +293,21 @@ try {
     await page.getByRole("button", { name: "Open categories", exact: true }).click();
     assert.equal(await page.getByRole("link", { name: /Firearms/ }).count(), 0);
     const groupRequest = page.waitForRequest(
-      (request) => new URL(request.url()).searchParams.get("group") === "motors",
+      (request) => new URL(request.url()).searchParams.get("group") === "recreational",
     );
     await page
-      .getByRole("link", { name: "Vehicles Cars, trucks, RVs & trailers", exact: true })
+      .getByRole("link", {
+        name: "Recreational Vehicles Motorcycles, powersports, RVs & trailers",
+        exact: true,
+      })
       .click();
     await groupRequest;
     await page.waitForFunction(
       () =>
         location.hash.startsWith("#/search?") &&
-        new URLSearchParams(location.hash.split("?")[1]).get("group") === "motors",
+        new URLSearchParams(location.hash.split("?")[1]).get("group") === "recreational",
     );
-    await page
-      .getByRole("heading", { name: "Find your next gem on wheels.", exact: true })
-      .waitFor();
+    await page.getByRole("heading", { name: "Recreational Vehicles", exact: true }).waitFor();
     await primary.getByRole("link", { name: "Sell", exact: true }).click();
     await page
       .getByRole("heading", { name: "Sign in to post your listing", exact: true })
