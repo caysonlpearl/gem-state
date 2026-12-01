@@ -32,6 +32,7 @@ try {
   for (const viewport of [
     { width: 1366, height: 768 },
     { width: 1440, height: 900 },
+    { width: 1024, height: 768 },
     { width: 768, height: 1024 },
     { width: 390, height: 844 },
     { width: 320, height: 740 },
@@ -276,17 +277,21 @@ try {
         );
       }
       if (viewport.width >= 1024) {
-        const header = page.locator("header");
-        await header.getByRole("link", { name: "Vehicles", exact: true }).first().waitFor();
-        const target = new URL(
-          await header
-            .getByRole("link", { name: "Vehicles", exact: true })
-            .first()
-            .getAttribute("href"),
-          origin,
-        );
-        assert.equal(target.searchParams.get("group"), "motors");
-        check.checks.push("five-category production header retains broader Vehicles destination");
+        const categories = page.getByRole("navigation", { name: "Categories", exact: true });
+        const vehicles = categories.getByRole("link", { name: "Vehicles", exact: true });
+        await vehicles.waitFor();
+        const boxes = await categories
+          .getByRole("link")
+          .evaluateAll((links) => links.map((link) => link.getBoundingClientRect().toJSON()));
+        assert.equal(boxes.length, 5);
+        assert.ok(boxes[4].right - boxes[0].left < 920, "category links stay grouped");
+        assert.ok(Math.abs((boxes[0].left + boxes[4].right) / 2 - viewport.width / 2) < 2);
+        const target = new URL(await vehicles.getAttribute("href"), origin);
+        assert.equal(target.searchParams.get("category"), "cars-trucks");
+        assert.equal(target.searchParams.get("vehicleSection"), "cars");
+        check.checks.push("five desktop categories stay centered and Vehicles opens the cars tab");
+      } else {
+        assert.equal(await page.locator('nav[aria-label="Categories"]').isVisible(), false);
       }
       const beforeLocation = await cards().evaluateAll((links) =>
         links.map((link) => link.getAttribute("href")),
