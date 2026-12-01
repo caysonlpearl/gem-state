@@ -1,4 +1,5 @@
 import { mobilePrimaryCategories } from "../../config/mobile-navigation";
+import { brand } from "../../config/brand";
 import type { ComponentType, ReactNode } from "react";
 import { CategoryArtwork } from "../classifieds/CategoryIcon";
 import { Plus } from "@phosphor-icons/react";
@@ -42,11 +43,11 @@ export function MarketplaceMobileMenu({
       <div className="mx-auto w-full min-w-0 max-w-[1360px] overflow-x-hidden px-4 py-4 sm:px-8">
         {!compact && (
           <div className="mb-3 flex min-w-0 items-center justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                 Browse marketplace
               </p>
-              <p className="mt-1 text-[13px] text-foreground">Find your next local gem.</p>
+              <p className="mt-1 text-[13px] text-foreground">{brand.tagline}</p>
             </div>
             <RenderLink
               to="/create-listing"
