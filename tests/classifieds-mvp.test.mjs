@@ -1410,7 +1410,7 @@ test("jobs browse has a landing hero and expanded local job filters", () => {
   assert.match(browseSource, /next\.join\("\|\|"\)/);
   assert.match(
     browseSource,
-    /Your next move\. <span className="text-accent">Starts here\.<\/span>/,
+    /Your next move\. <span className="text-accent sm:block">Starts here\.<\/span>/,
   );
   assert.match(browseSource, /Local jobs\. New possibilities\./);
   assert.match(browseSource, /Search Jobs/);

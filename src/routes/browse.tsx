@@ -2834,8 +2834,8 @@ function JobsLandingHero({
             <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-accent">
               Bluebird Marketplace Jobs
             </p>
-            <h1 className="mx-auto mt-2 text-center font-display text-[28px] font-bold leading-[1.05] tracking-tight sm:max-w-[20ch] sm:text-[44px]">
-              Your next move. <span className="text-accent">Starts here.</span>
+            <h1 className="mt-2 text-center font-display text-[28px] font-bold leading-[1.05] tracking-tight sm:text-[44px]">
+              Your next move. <span className="text-accent sm:block">Starts here.</span>
             </h1>
             <p className="mx-auto mt-3 max-w-[46ch] text-center text-[13.5px] leading-relaxed text-white/80 sm:mt-2 sm:text-[14.5px]">
               Local jobs. New possibilities.
