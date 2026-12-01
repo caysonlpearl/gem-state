@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseBrowseSearch, inputFromSearch, thresholdValue } from "../src/lib/browse-search.ts";
+import {
+  parseBrowseSearch,
+  inputFromSearch,
+  latestListingsInput,
+  thresholdValue,
+} from "../src/lib/browse-search.ts";
 import { savedSearchBrowseInput } from "../src/lib/saved-search-contract.ts";
 import { mobileSearchInput } from "../src/lib/mobile-search.ts";
 import { mobileSearchPage, mobileCachedSearch } from "../src/lib/mobile-catalog.ts";
@@ -133,6 +138,33 @@ test("job and service alerts apply current website aliases, photos, time windows
   assert.equal(
     matchesShoppingSearch(service, { ...criteria, serviceSubcategory: "Roofing" }),
     false,
+  );
+});
+
+test("vehicle quick search and submitted results use the same category, price and location", () => {
+  for (const category of [
+    undefined,
+    "cars-trucks",
+    "motorcycles",
+    "powersports",
+    "rvs-campers",
+    "trailers",
+    "auto-parts",
+  ]) {
+    for (const location of [{}, { city: "Salt Lake City", state: "UT", radiusMiles: 25 }]) {
+      const filters = { group: "motors", category, priceMax: 10000, ...location };
+      const landing = parseBrowseSearch({ ...filters, vehicleMode: "landing" });
+      const results = parseBrowseSearch({ ...filters, vehicleMode: "results" });
+      assert.equal(landing.vehicleMode, "landing");
+      assert.equal(latestListingsInput(landing).category, category);
+      assert.equal(latestListingsInput(landing).state, location.state);
+      assert.deepEqual(latestListingsInput(landing), inputFromSearch(results));
+    }
+  }
+  assert.equal(parseBrowseSearch({ category: "motorcycles" }).vehicleMode, "results");
+  assert.equal(
+    parseBrowseSearch({ group: "motors", powersportsOnly: true }).vehicleMode,
+    "results",
   );
 });
 

@@ -470,7 +470,8 @@ export function inputFromSearch(search: Search): ClassifiedBrowseInput {
 }
 
 export function latestListingsInput(search: Search): ClassifiedBrowseInput {
-  const input = inputFromSearch(search);
+  // Motors quick search previews the same area that Show results will open.
+  const input = inputFromSearch({ ...search, vehicleMode: "results" });
   return search.category === "firearms" && search.firearmMode !== "results"
     ? {
         ...input,
@@ -607,7 +608,7 @@ export function normalizeBrowseSearch(search: Search): Search {
   const firearms = next.category === "firearms";
 
   if (
-    isPowersportsCategory(next.category) ||
+    (isPowersportsCategory(next.category) && next.vehicleMode === undefined) ||
     next.powersportsOnly ||
     (motors && next.itemDetailKey && next.itemDetailValue)
   )

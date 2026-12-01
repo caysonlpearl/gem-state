@@ -1731,9 +1731,12 @@ export function VehicleResultsPage({
   const [term, setTerm] = useState(search.q ?? "");
   const subtypeField = classifiedSubcategoryField(search.category ?? "cars-trucks");
   const powersports = isPowersportsCategory(search.category) || search.powersportsOnly === true;
+  const automotive = !powersports && (!search.category || search.category === "cars-trucks");
+  const parts = search.category === "auto-parts";
+  const hasMileage = automotive || powersports || search.category === "rvs-campers";
   const scopeName =
-    search.category === "motorcycles" ? "Motorcycles" : powersports ? "Powersports" : "Vehicles";
-  const resultNoun = powersports ? scopeName.toLowerCase() : "cars and trucks";
+    classifiedCategories.find((category) => category.slug === search.category)?.name ??
+    (powersports ? "Powersports" : "Vehicles");
   const [powersportsType, setPowersportsType] = useState(search.powersportsType ?? "");
   const [powersportsSubtype, setPowersportsSubtype] = useState(search.powersportsSubtype ?? "");
   const [trim, setTrim] = useState(search.trim ?? "");
@@ -1849,14 +1852,14 @@ export function VehicleResultsPage({
   }, [search]);
 
   useEffect(() => {
-    if (powersports) return;
+    if (!automotive) return;
     const available = new Set(modelsForMakes(splitVehicleFilter(make)));
     setModel((current) =>
       splitVehicleFilter(current)
         .filter((value) => available.has(value))
         .join("||"),
     );
-  }, [make, powersports]);
+  }, [make, automotive]);
 
   function currentPatch(): Partial<Search> {
     const numberValue = (value: string) => optionalNonNegativeNumber(value);
@@ -1984,10 +1987,7 @@ export function VehicleResultsPage({
               <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-primary">
                 Bluebird motors
               </p>
-              <h1 className="mt-1 text-[28px] font-bold tracking-tight">
-                {classifiedCategories.find((category) => category.slug === search.category)?.name ??
-                  scopeName}
-              </h1>
+              <h1 className="mt-1 text-[28px] font-bold tracking-tight">{scopeName}</h1>
             </div>
             <div className="grid w-full max-w-[330px] grid-cols-2 rounded-2xl bg-secondary p-1.5 ring-1 ring-border/70">
               <button
@@ -2022,13 +2022,13 @@ export function VehicleResultsPage({
           >
             <label className="flex h-12 min-w-0 items-center gap-2 rounded-xl border border-input bg-card px-3 focus-within:border-primary">
               <MagnifyingGlass size={16} className="shrink-0 text-primary" aria-hidden="true" />
-              <span className="sr-only">
-                {powersports ? `Search ${resultNoun}` : "Search cars"}
-              </span>
+              <span className="sr-only">Search {scopeName.toLowerCase()}</span>
               <input
                 value={term}
                 onChange={(event) => setTerm(event.target.value)}
-                placeholder={powersports ? `Search ${resultNoun}` : "Search cars, trucks, and more"}
+                placeholder={
+                  automotive ? "Search cars, trucks, and more" : `Search ${scopeName.toLowerCase()}`
+                }
                 className="min-w-0 flex-1 bg-transparent text-[12px] outline-none placeholder:text-muted-foreground"
               />
             </label>
@@ -2056,7 +2056,7 @@ export function VehicleResultsPage({
 
       <div className="mt-7 grid gap-6 lg:grid-cols-[300px_minmax(0,1fr)]">
         <ResponsiveBrowseFilters
-          title={powersports ? `${scopeName} filters` : "Vehicle filters"}
+          title={automotive ? "Vehicle filters" : `${scopeName} filters`}
           resetKey={JSON.stringify(search)}
         >
           <div className="space-y-3">
@@ -2103,84 +2103,89 @@ export function VehicleResultsPage({
                 />
               </VehicleFilterGroup>
             )}
-            {powersports ? (
-              <VehicleFilterGroup title="Make and model">
-                <div className="grid gap-2">
-                  <VehicleTextField
-                    label="Make"
-                    placeholder="Any make"
+            {!parts &&
+              (!automotive ? (
+                <VehicleFilterGroup title="Make and model">
+                  <div className="grid gap-2">
+                    <VehicleTextField
+                      label="Make"
+                      placeholder="Any make"
+                      value={make}
+                      onChange={(value) => {
+                        setMake(value);
+                        setModel("");
+                        setTrim("");
+                      }}
+                      list={powersports ? "powersports-makes" : undefined}
+                      suggestions={powersports ? makeSuggestions : undefined}
+                    />
+                    <VehicleTextField
+                      label="Model"
+                      placeholder="Any model"
+                      value={model}
+                      onChange={(value) => {
+                        setModel(value);
+                        setTrim("");
+                      }}
+                      list={powersports ? "powersports-models" : undefined}
+                      suggestions={powersports ? modelSuggestions : undefined}
+                    />
+                  </div>
+                </VehicleFilterGroup>
+              ) : (
+                <VehicleFilterGroup title="Make / model">
+                  <VehicleCheckboxList
+                    label="Makes"
                     value={make}
-                    onChange={(value) => {
-                      setMake(value);
-                      setModel("");
-                      setTrim("");
-                    }}
-                    list="powersports-makes"
-                    suggestions={makeSuggestions}
+                    options={vehicleOptions.makes}
+                    onChange={setMake}
+                  />
+                  {selectedMakes.length > 0 && (
+                    <VehicleCheckboxList
+                      label="Models"
+                      value={model}
+                      options={availableModels}
+                      onChange={setModel}
+                    />
+                  )}
+                </VehicleFilterGroup>
+              ))}
+            {!parts && (
+              <VehicleFilterGroup title="Year">
+                <div className="grid grid-cols-2 gap-2">
+                  <VehicleTextField
+                    label="Year from"
+                    value={yearMin}
+                    onChange={setYearMin}
+                    placeholder="From"
+                    numeric
+                    list={powersports ? "powersports-years-from" : undefined}
+                    suggestions={powersports ? yearSuggestions : undefined}
                   />
                   <VehicleTextField
-                    label="Model"
-                    placeholder="Any model"
-                    value={model}
-                    onChange={(value) => {
-                      setModel(value);
-                      setTrim("");
-                    }}
-                    list="powersports-models"
-                    suggestions={modelSuggestions}
+                    label="Year to"
+                    value={yearMax}
+                    onChange={setYearMax}
+                    placeholder="To"
+                    numeric
+                    list={powersports ? "powersports-years-to" : undefined}
+                    suggestions={powersports ? yearSuggestions : undefined}
                   />
                 </div>
               </VehicleFilterGroup>
-            ) : (
-              <VehicleFilterGroup title="Make / model">
-                <VehicleCheckboxList
-                  label="Makes"
-                  value={make}
-                  options={vehicleOptions.makes}
-                  onChange={setMake}
+            )}
+            {!parts && (
+              <VehicleFilterGroup title="Trim">
+                <VehicleTextField
+                  label="Trim"
+                  placeholder="Any trim"
+                  value={trim}
+                  onChange={setTrim}
+                  list="vehicle-trims"
+                  suggestions={trimSuggestions}
                 />
-                {selectedMakes.length > 0 && (
-                  <VehicleCheckboxList
-                    label="Models"
-                    value={model}
-                    options={availableModels}
-                    onChange={setModel}
-                  />
-                )}
               </VehicleFilterGroup>
             )}
-            <VehicleFilterGroup title="Year">
-              <div className="grid grid-cols-2 gap-2">
-                <VehicleTextField
-                  label="Year from"
-                  value={yearMin}
-                  onChange={setYearMin}
-                  placeholder="From"
-                  numeric
-                  list={powersports ? "powersports-years-from" : undefined}
-                  suggestions={powersports ? yearSuggestions : undefined}
-                />
-                <VehicleTextField
-                  label="Year to"
-                  value={yearMax}
-                  onChange={setYearMax}
-                  placeholder="To"
-                  numeric
-                  list={powersports ? "powersports-years-to" : undefined}
-                  suggestions={powersports ? yearSuggestions : undefined}
-                />
-              </div>
-            </VehicleFilterGroup>
-            <VehicleFilterGroup title="Trim">
-              <VehicleTextField
-                label="Trim"
-                placeholder="Any trim"
-                value={trim}
-                onChange={setTrim}
-                list="vehicle-trims"
-                suggestions={trimSuggestions}
-              />
-            </VehicleFilterGroup>
             <VehicleFilterGroup title="Price">
               <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                 <VehicleTextField
@@ -2200,14 +2205,16 @@ export function VehicleResultsPage({
                 />
               </div>
             </VehicleFilterGroup>
-            <VehicleFilterGroup title="Mileage">
-              <VehicleSingleSelectList
-                label="Mileage"
-                value={mileageBands}
-                options={mileageBandOptions}
-                onChange={setMileageBands}
-              />
-            </VehicleFilterGroup>
+            {hasMileage && (
+              <VehicleFilterGroup title="Mileage">
+                <VehicleSingleSelectList
+                  label="Mileage"
+                  value={mileageBands}
+                  options={mileageBandOptions}
+                  onChange={setMileageBands}
+                />
+              </VehicleFilterGroup>
+            )}
             {powersports ? (
               <VehicleFilterGroup title="Powersports specifications">
                 <div className="grid grid-cols-2 gap-2">
@@ -2242,14 +2249,16 @@ export function VehicleResultsPage({
                 </div>
               </VehicleFilterGroup>
             ) : (
-              <VehicleFilterGroup title="Body type">
-                <VehicleCheckboxList
-                  label="Body type"
-                  value={bodyStyle}
-                  options={vehicleOptions.bodyStyles}
-                  onChange={setBodyStyle}
-                />
-              </VehicleFilterGroup>
+              automotive && (
+                <VehicleFilterGroup title="Body type">
+                  <VehicleCheckboxList
+                    label="Body type"
+                    value={bodyStyle}
+                    options={vehicleOptions.bodyStyles}
+                    onChange={setBodyStyle}
+                  />
+                </VehicleFilterGroup>
+              )
             )}
             <VehicleFilterGroup title="Condition">
               <VehicleCheckboxList
@@ -2271,46 +2280,56 @@ export function VehicleResultsPage({
                 onChange={setFulfillment}
               />
             </VehicleFilterGroup>
-            <VehicleFilterGroup title="Drive type">
-              <VehicleCheckboxList
-                label="Drive type"
-                value={drivetrain}
-                options={powersports ? powersportsDriveTypes : vehicleOptions.drivetrains}
-                onChange={setDrivetrain}
-              />
-            </VehicleFilterGroup>
-            <VehicleFilterGroup title="Transmission">
-              <VehicleCheckboxList
-                label="Transmission"
-                value={transmission}
-                options={powersports ? powersportsTransmissions : vehicleOptions.transmissions}
-                onChange={setTransmission}
-              />
-            </VehicleFilterGroup>
-            <VehicleFilterGroup title="Fuel type">
-              <VehicleCheckboxList
-                label="Fuel type"
-                value={fuelType}
-                options={vehicleOptions.fuelTypes}
-                onChange={setFuelType}
-              />
-            </VehicleFilterGroup>
-            <VehicleFilterGroup title="Exterior color">
-              <VehicleCheckboxList
-                label="Exterior color"
-                value={exteriorColor}
-                options={vehicleOptions.exteriorColors}
-                onChange={setExteriorColor}
-              />
-            </VehicleFilterGroup>
-            <VehicleFilterGroup title="Title type">
-              <VehicleCheckboxList
-                label="Title type"
-                value={titleStatus}
-                options={vehicleOptions.titleStatuses}
-                onChange={setTitleStatus}
-              />
-            </VehicleFilterGroup>
+            {(automotive || powersports) && (
+              <VehicleFilterGroup title="Drive type">
+                <VehicleCheckboxList
+                  label="Drive type"
+                  value={drivetrain}
+                  options={powersports ? powersportsDriveTypes : vehicleOptions.drivetrains}
+                  onChange={setDrivetrain}
+                />
+              </VehicleFilterGroup>
+            )}
+            {(automotive || powersports) && (
+              <VehicleFilterGroup title="Transmission">
+                <VehicleCheckboxList
+                  label="Transmission"
+                  value={transmission}
+                  options={powersports ? powersportsTransmissions : vehicleOptions.transmissions}
+                  onChange={setTransmission}
+                />
+              </VehicleFilterGroup>
+            )}
+            {automotive && (
+              <VehicleFilterGroup title="Fuel type">
+                <VehicleCheckboxList
+                  label="Fuel type"
+                  value={fuelType}
+                  options={vehicleOptions.fuelTypes}
+                  onChange={setFuelType}
+                />
+              </VehicleFilterGroup>
+            )}
+            {automotive && (
+              <VehicleFilterGroup title="Exterior color">
+                <VehicleCheckboxList
+                  label="Exterior color"
+                  value={exteriorColor}
+                  options={vehicleOptions.exteriorColors}
+                  onChange={setExteriorColor}
+                />
+              </VehicleFilterGroup>
+            )}
+            {!parts && (
+              <VehicleFilterGroup title="Title type">
+                <VehicleCheckboxList
+                  label="Title type"
+                  value={titleStatus}
+                  options={vehicleOptions.titleStatuses}
+                  onChange={setTitleStatus}
+                />
+              </VehicleFilterGroup>
+            )}
             <VehicleFilterGroup title="Location">
               <p className="text-[11px] leading-relaxed text-muted-foreground">
                 Start with a city or ZIP code. Region and state are optional broader browsing
@@ -2404,13 +2423,13 @@ export function VehicleResultsPage({
 
         <section
           id="results"
-          aria-label={powersports ? `${scopeName} listings` : "Car listings"}
+          aria-label={automotive ? "Car listings" : `${scopeName} listings`}
           className="min-w-0 lg:col-start-2"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
             <p className="text-[13px] text-muted-foreground">
               <strong className="numeric text-foreground">{result.total}</strong>{" "}
-              {powersports ? (result.total === 1 ? "listing" : "listings") : resultNoun}
+              {result.total === 1 ? "listing" : "listings"}
             </p>
             <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
               Sort by
@@ -2428,10 +2447,12 @@ export function VehicleResultsPage({
           {result.listings.length === 0 ? (
             <BluebirdEmptyState
               className="mt-5"
-              title={
-                powersports ? "No listings match these filters." : "No cars match these filters."
+              title="No listings match these filters."
+              description={
+                parts
+                  ? "Try widening your price, location, or search terms."
+                  : "Try widening your year, price, make, model, or location choices."
               }
-              description="Try widening your year, price, make, model, or location choices."
             />
           ) : (
             <ul className="mt-5 grid grid-cols-2 gap-x-4 gap-y-9 md:grid-cols-3 xl:grid-cols-3">
