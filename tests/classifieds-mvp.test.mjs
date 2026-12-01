@@ -1155,7 +1155,14 @@ test("all categories opens a labeled icon menu with KSL-style sections", () => {
   );
   assert.match(allCategoriesSource, /break-words whitespace-normal/);
   assert.match(allCategoriesSource, /xl:grid-cols-6/);
-  assert.match(headerSource, /grid-cols-5 items-center/);
+  const featuredCategories = headerSource.match(
+    /const featuredHeaderCategories = \[([\s\S]*?)\] as const/,
+  );
+  assert.ok(featuredCategories);
+  assert.deepEqual(
+    [...featuredCategories[1].matchAll(/name: "([^"]+)"/g)].map((match) => match[1]),
+    ["Vehicles", "Homes", "Jobs", "Services"],
+  );
   assert.match(allCategoriesSource, /sm:gap-2/);
   assert.match(allCategoriesSource, /hover:bg-secondary/);
   for (const label of [

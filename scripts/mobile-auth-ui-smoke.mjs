@@ -303,13 +303,13 @@ try {
     await sections.getByRole("button", { name: "Cars", exact: true }).waitFor();
     assert.deepEqual(await sections.getByRole("button").allTextContents(), [
       "Cars",
-      "Rec Vehicles",
-      "Commercial Trucks",
+      "Recreational Vehicles",
+      "Industrial Vehicles",
     ]);
     const groupRequest = page.waitForRequest(
       (request) => new URL(request.url()).searchParams.get("group") === "recreational",
     );
-    await sections.getByRole("button", { name: "Rec Vehicles", exact: true }).click();
+    await sections.getByRole("button", { name: "Recreational Vehicles", exact: true }).click();
     await groupRequest;
     await page.waitForFunction(
       () =>

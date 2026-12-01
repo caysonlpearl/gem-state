@@ -391,7 +391,7 @@ try {
       .click();
     await page
       .getByRole("navigation", { name: "Vehicle sections", exact: true })
-      .getByRole("button", { name: "Rec Vehicles", exact: true })
+      .getByRole("button", { name: "Recreational Vehicles", exact: true })
       .click();
     await page.waitForURL(/group=recreational/);
     assert.equal(searchState().get("state"), "UT");

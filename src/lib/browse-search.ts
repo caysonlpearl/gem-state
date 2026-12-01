@@ -527,8 +527,8 @@ export function vehicleCategoryPatch(category: string): Partial<Search> {
 
 export const vehicleSections = [
   { label: "Cars", value: "cars" },
-  { label: "Rec Vehicles", value: "recreational" },
-  { label: "Commercial Trucks", value: "commercial" },
+  { label: "Recreational Vehicles", value: "recreational" },
+  { label: "Industrial Vehicles", value: "commercial" },
 ] as const;
 
 export type VehicleSection = (typeof vehicleSections)[number]["value"];

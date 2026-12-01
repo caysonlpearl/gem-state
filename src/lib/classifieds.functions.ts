@@ -56,7 +56,13 @@ import {
   type ClassifiedListingInput,
 } from "@/lib/classified-listing-contracts";
 import { comparableJobPay, isInvertedRange, matchesLeaseLength } from "@/lib/classifieds-query";
-import { commercialTruckFields, isCommercialTruck } from "@/config/commercial-trucks";
+import {
+  commercialTruckFields,
+  industrialVehicleFields,
+  industrialVehicleTitlePatterns,
+  isCommercialTruck,
+  isIndustrialVehicleListing,
+} from "@/config/commercial-trucks";
 import type { MarketCheckListing } from "./marketcheck-contract";
 import { CLASSIFIEDS_MERGE_READ_LIMIT, CLASSIFIEDS_PAGE_SIZE } from "./classifieds-pagination";
 
@@ -1401,9 +1407,12 @@ function mockMatches(
 ) {
   if (data.group === "recreational" && !isRecreationalVehicleCategory(listing.categorySlug))
     return false;
-  if (data.group === "motors" && !listing.vehicle) return false;
+  if (data.group === "motors" && data.vehicleSection !== "commercial" && !listing.vehicle)
+    return false;
   if (data.group === "classifieds" && listing.vehicle) return false;
-  if (data.category && data.category !== listing.categorySlug) return false;
+  if (data.vehicleSection === "commercial") {
+    if (!isIndustrialVehicleListing(listing)) return false;
+  } else if (data.category && data.category !== listing.categorySlug) return false;
   if (data.category === "other-real-estate" && data.homeTab && listing.home?.mode !== data.homeTab)
     return false;
   if (
@@ -1478,8 +1487,7 @@ function mockMatches(
   ] as const) {
     if (filter && firearmDetails?.[key]?.toLowerCase() !== filter.toLowerCase()) return false;
   }
-  if (data.vehicleSection && isCommercialTruck(listing) !== (data.vehicleSection === "commercial"))
-    return false;
+  if (data.vehicleSection === "cars" && isCommercialTruck(listing)) return false;
   if (data.powersportsOnly && !isPowersportsCategory(listing.categorySlug)) return false;
   if (!matchesPowersportsDetails(firearmDetails ?? {}, data)) return false;
   if (
@@ -1733,11 +1741,14 @@ async function runBrowseClassifieds(
       return empty;
     }
     const saleFeed = data.mobileCatalog && mobileSaleScope(data);
-    const requestedCategorySlugs = data.category
-      ? [data.category]
-      : data.powersportsOnly
-        ? ["motorcycles", "powersports"]
-        : groupSlugs;
+    const industrialVehicles = data.vehicleSection === "commercial";
+    const requestedCategorySlugs = industrialVehicles
+      ? ["cars-trucks", "industrial"]
+      : data.category
+        ? [data.category]
+        : data.powersportsOnly
+          ? ["motorcycles", "powersports"]
+          : groupSlugs;
     const categorySlugs = data.mobileCatalog
       ? (requestedCategorySlugs.length
           ? requestedCategorySlugs
@@ -1747,9 +1758,14 @@ async function runBrowseClassifieds(
         )
       : requestedCategorySlugs;
     if (data.mobileCatalog && !categorySlugs.length) return empty;
-    const selection = categorySlugs.length
+    const scopedSelection = categorySlugs.length
       ? LISTING_SELECT.replace("categories(slug, name)", "categories!inner(slug, name)")
       : LISTING_SELECT;
+    // The empty embeds allow a single, paginatable OR while returning the ordinary listing data.
+    const selection = industrialVehicles
+      ? scopedSelection +
+        ", industrial_category:products(categories!inner()), industrial_details:classified_listing_details(), industrial_title:products(), commercial_details:classified_listing_details()"
+      : scopedSelection;
 
     let query = client
       .from("asks")
@@ -1831,20 +1847,39 @@ async function runBrowseClassifieds(
       query = query.gt("price_cents", 0);
     if (data.priceMin != null) query = query.gte("price_cents", Math.round(data.priceMin * 100));
     if (data.priceMax != null) query = query.lte("price_cents", Math.round(data.priceMax * 100));
-    if (data.vehicleSection) {
-      const fields = Object.entries(commercialTruckFields);
-      const filters =
-        data.vehicleSection === "commercial"
-          ? fields.flatMap(([field, values]) => values.map((value) => `${field}.ilike.${value}`))
-          : [
-              `and(${fields
-                .map(([field, values]) => {
-                  const excludes = values.map((value) => `${field}.not.ilike.${value}`);
-                  return `or(${field}.is.null,and(${excludes.join(",")}))`;
-                })
-                .join(",")})`,
-            ];
-      query = query.or(filters.join(","), { referencedTable: "classified_listing_details" });
+    if (industrialVehicles) {
+      const detailPredicates = (fields: typeof commercialTruckFields) =>
+        Object.entries(fields).flatMap(([field, values]) =>
+          values.map((value) => `${field}.ilike.${value}`),
+        );
+      query = query
+        .eq("industrial_category.categories.slug", "industrial")
+        .or(detailPredicates(commercialTruckFields).join(","), {
+          referencedTable: "commercial_details",
+        })
+        .or(
+          [
+            ...detailPredicates(industrialVehicleFields),
+            "vehicle_make.like._*",
+            "vehicle_model.like._*",
+            "vehicle_year.not.is.null",
+          ].join(","),
+          { referencedTable: "industrial_details" },
+        )
+        .or(industrialVehicleTitlePatterns.map((pattern) => `name.ilike.${pattern}`).join(","), {
+          referencedTable: "industrial_title",
+        })
+        .or(
+          "and(industrial_category.is.null,commercial_details.not.is.null),and(industrial_category.not.is.null,or(industrial_details.not.is.null,industrial_title.not.is.null))",
+        );
+    } else if (data.vehicleSection === "cars") {
+      const excludes = Object.entries(commercialTruckFields).map(([field, values]) => {
+        const predicates = values.map((value) => `${field}.not.ilike.${value}`);
+        return `or(${field}.is.null,and(${predicates.join(",")}))`;
+      });
+      query = query.or(`and(${excludes.join(",")})`, {
+        referencedTable: "classified_listing_details",
+      });
     }
     if (data.itemDetailKey && data.itemDetailValue) {
       const allowedKey = /^[A-Za-z][A-Za-z0-9]{0,59}$/.test(data.itemDetailKey)
@@ -2213,8 +2248,9 @@ async function runBrowseClassifieds(
     const motorCategory = data.category
       ? classifiedCategories.find((category) => category.slug === data.category)?.group === "motors"
       : false;
-    const mockSource =
-      data.group === "motors" || data.group === "recreational" || motorCategory
+    const mockSource = industrialVehicles
+      ? [...mockVehicleListings, ...mockClassifiedListings]
+      : data.group === "motors" || data.group === "recreational" || motorCategory
         ? mockVehicleListings
         : mockClassifiedListings;
     // Preview fixtures are useful on public browse/homepage routes, but they

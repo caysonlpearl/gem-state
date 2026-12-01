@@ -1,4 +1,4 @@
-import { isCommercialTruck } from "../config/commercial-trucks.ts";
+import { isCommercialTruck, isIndustrialVehicleListing } from "../config/commercial-trucks.ts";
 import { isPowersportsCategory, matchesPowersportsDetails } from "../config/powersports.ts";
 import { isHomepageVehicleListing } from "./homepage-listing-rows.ts";
 import type { ClassifiedBrowseInput } from "./classifieds.functions";
@@ -39,16 +39,17 @@ function matchesVehicleStyle(selected: string, actual: string | null | undefined
 export function matchesLandingCard(listing: ListingCardSummary, data: ClassifiedBrowseInput) {
   if (
     data.group === "motors" &&
+    data.vehicleSection !== "commercial" &&
     !classifiedCategories.some((c) => c.slug === listing.categorySlug && c.group === "motors")
   )
     return false;
   if (data.group === "recreational" && !isRecreationalVehicleCategory(listing.categorySlug))
     return false;
-  if (data.vehicleSection && isCommercialTruck(listing) !== (data.vehicleSection === "commercial"))
-    return false;
+  if (data.vehicleSection === "cars" && isCommercialTruck(listing)) return false;
   if (data.powersportsOnly && !isPowersportsCategory(listing.categorySlug)) return false;
   if (
     data.group === "motors" &&
+    data.vehicleSection !== "commercial" &&
     !data.category &&
     !data.powersportsOnly &&
     !isHomepageVehicleListing(listing)
@@ -63,7 +64,9 @@ export function matchesLandingCard(listing: ListingCardSummary, data: Classified
   )
     return false;
   if (data.group === "classifieds" && listing.vehicle) return false;
-  if (data.category && data.category !== listing.categorySlug) return false;
+  if (data.vehicleSection === "commercial") {
+    if (!isIndustrialVehicleListing(listing)) return false;
+  } else if (data.category && data.category !== listing.categorySlug) return false;
   if (data.homeTab && listing.home?.mode !== data.homeTab) return false;
   if (
     data.group === "classifieds" &&
