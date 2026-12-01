@@ -1,4 +1,5 @@
 import { listingPreviewTitle, LISTING_PREVIEW_LIMIT } from "../src/lib/listing-preview.ts";
+import { seasonalListingRow } from "../src/lib/seasonal-listings.ts";
 import { selectDiscoveryCards } from "../src/lib/discovery-ranking.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -54,6 +55,7 @@ function render(source, fileName, entry, globals = {}) {
     useSuspenseQuery: () => ({ data: { recent: [], motors: [] } }),
     landingHomeQuery: {},
     landingPreviewCards: (cards) => cards,
+    seasonalListingRow,
     LISTING_PREVIEW_LIMIT,
     categoryPreviewAction: "",
     inputFromSearch: (s) => s,

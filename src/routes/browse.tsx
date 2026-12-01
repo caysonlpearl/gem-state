@@ -118,6 +118,7 @@ import {
 import { landingPreviewCards } from "@/lib/landing-card-pool";
 import type { ListingCardSummary } from "@/lib/listing-card-summary";
 import { LISTING_PREVIEW_LIMIT } from "@/lib/listing-preview";
+import { seasonalListingRow } from "@/lib/seasonal-listings";
 import { varietyOfPets } from "@/lib/pet-showcase";
 import { isIndexableCollection, isOutOfRangePage } from "@/lib/seo-policy";
 import { getServiceTradeCounts } from "@/lib/service-directory.functions";
@@ -1975,22 +1976,33 @@ function GeneralClassifiedShowcase({
     [...(saved?.recent ?? []), ...listings],
     inputFromSearch(search),
   ).filter((listing) => !listing.vehicle);
+  const seasonal = seasonalListingRow(generalListings, saved?.seasonalThemes);
   const sellerCounts = new Map<string, number>();
-  const first = selectDiscoveryCards(generalListings, LISTING_PREVIEW_LIMIT, sellerCounts);
-  const second = selectDiscoveryCards(
-    generalListings,
+  const seasonalCards = selectDiscoveryCards(seasonal?.listings ?? [], LISTING_PREVIEW_LIMIT);
+  const seasonalIds = new Set(seasonalCards.map((card) => card.id));
+  const otherListings = generalListings.filter((card) => !seasonalIds.has(card.id));
+  const first = selectDiscoveryCards(
+    otherListings.length ? otherListings : generalListings,
     LISTING_PREVIEW_LIMIT,
     sellerCounts,
-    new Set(first.map((card) => card.id)),
   );
+  const second = seasonal
+    ? seasonalCards
+    : selectDiscoveryCards(
+        generalListings,
+        LISTING_PREVIEW_LIMIT,
+        sellerCounts,
+        new Set(first.map((card) => card.id)),
+      );
   const listingRows = [
     {
       title: "Top listings",
       listings: first,
     },
     {
-      title: "Newest listings",
+      title: seasonal?.title ?? "Newest listings",
       listings: second,
+      query: seasonal?.search,
     },
   ];
 
@@ -2036,10 +2048,16 @@ function GeneralClassifiedShowcase({
           action={
             <Link
               to="/browse"
-              search={(prev) => ({ ...prev, allCategories: undefined, page: 1 })}
+              search={(prev) => ({
+                ...prev,
+                ...(row.query ? { q: row.query } : {}),
+                allCategories: undefined,
+                page: 1,
+              })}
               className={categoryPreviewAction}
             >
-              See all <ArrowRight size={12} aria-hidden="true" />
+              {row.query ? `Search ${row.query}` : "See all"}{" "}
+              <ArrowRight size={12} aria-hidden="true" />
             </Link>
           }
         />

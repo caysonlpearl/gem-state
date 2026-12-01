@@ -19,6 +19,7 @@ export function mobileHomepage(snapshot: HomepageSnapshot, now = Date.now()) {
       motors: payload.home.motors.filter(allowed),
       recent: payload.home.recent.filter(allowed),
       onlineMerchandise: [],
+      seasonalThemes: undefined,
     },
     { ...payload.lead, motors: payload.lead.motors.filter(allowed) },
   );

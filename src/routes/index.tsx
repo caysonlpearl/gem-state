@@ -10,6 +10,7 @@ import { listingCardImageUrl } from "@/lib/listing-card-image";
 import { afterLeadPaint } from "@/lib/lead-paint-ready";
 import { allocateHomepageRows } from "@/lib/homepage-initial-payload";
 import { LISTING_PREVIEW_LIMIT } from "@/lib/listing-preview";
+import { seasonalThemes } from "@/lib/seasonal-listings";
 import { requestHomepageLocation } from "@/lib/homepage-geolocation";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -137,6 +138,7 @@ const homepageCategoryHighlights = [
 
 type HomepageBrowseSearch = {
   allCategories?: boolean;
+  q?: string;
   category?: string;
   group?: "motors";
   bodyStyle?: string;
@@ -736,6 +738,7 @@ function HomeSections({ where }: { where: ReturnType<typeof homeLocation> }) {
     petListings,
     firearmListings,
     freshListings,
+    seasonalTheme,
     distanceRow,
     fartherAwayListings,
     vehicleListings,
@@ -759,6 +762,7 @@ function HomeSections({ where }: { where: ReturnType<typeof homeLocation> }) {
     hasLocalArea,
     rowSize: LISTING_PREVIEW_LIMIT,
   });
+  const seasonal = seasonalTheme ? seasonalThemes[seasonalTheme] : undefined;
 
   return (
     <>
@@ -791,11 +795,11 @@ function HomeSections({ where }: { where: ReturnType<typeof homeLocation> }) {
 
       <HomepageListingRow
         eyebrow=""
-        title="Fresh local finds"
+        title={seasonal?.title ?? "Fresh local finds"}
         className="mt-5 sm:mt-6"
         listings={freshListings}
-        search={withLocation({ allCategories: true })}
-        action="See all fresh listings"
+        search={withLocation(seasonal ? { q: seasonal.search } : { allCategories: true })}
+        action={seasonal ? `Search ${seasonal.search}` : "See all fresh listings"}
       />
 
       <HomepageListingRow

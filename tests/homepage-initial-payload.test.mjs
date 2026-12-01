@@ -72,9 +72,14 @@ function visibleAllocation(rows) {
       .filter(([key]) => key !== "shownIds")
       .map(([key, value]) => [
         key,
-        key === "distanceRow"
-          ? { ...value, listings: value.listings.slice(0, LISTING_PREVIEW_LIMIT).map((c) => c.id) }
-          : (key === "feedStart" ? value.slice(0, 24) : value).map((c) => c.id),
+        key === "seasonalTheme"
+          ? value
+          : key === "distanceRow"
+            ? {
+                ...value,
+                listings: value.listings.slice(0, LISTING_PREVIEW_LIMIT).map((c) => c.id),
+              }
+            : (key === "feedStart" ? value.slice(0, 24) : value).map((c) => c.id),
       ]),
   );
 }

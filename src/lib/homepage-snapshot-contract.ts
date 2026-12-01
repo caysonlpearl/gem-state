@@ -5,6 +5,7 @@ import type { ListingCardSummary } from "./listing-card-summary";
 import { landingPreviewInputs } from "./landing-coverage.ts";
 import { matchesLandingCard } from "./landing-card-pool.ts";
 import { classifiedCategories } from "../config/classifieds.ts";
+import { activeSeasonalThemes } from "./seasonal-listings.ts";
 
 export const HOME_SNAPSHOT_VERSION = 1;
 export const HOME_CACHE_LAYOUT_VERSION = 9;
@@ -193,7 +194,14 @@ export function homepagePayload(
     (native.length ? (snapshot.sections.native?.total ?? native.length) : 0) +
     regionalRows("jobs").length;
   return {
-    home: { categoryCounts, totalActive, motors, recent, onlineMerchandise: rows("merchandise") },
+    home: {
+      categoryCounts,
+      totalActive,
+      motors,
+      recent,
+      onlineMerchandise: rows("merchandise"),
+      seasonalThemes: activeSeasonalThemes(now),
+    },
     lead: {
       categoryCounts,
       totalActive,
