@@ -869,6 +869,7 @@ function HomeSections({ where }: { where: ReturnType<typeof homeLocation> }) {
         action="Post a listing"
         to="/sell"
         tone="accent"
+        wideTitle
       />
 
       <HomepageListingRow
@@ -1158,6 +1159,7 @@ function HomepageInfoBand({
   action,
   to,
   tone = "default",
+  wideTitle = false,
 }: {
   eyebrow: string;
   title: string;
@@ -1165,6 +1167,7 @@ function HomepageInfoBand({
   action: string;
   to: "/sell" | "/browse";
   tone?: "default" | "accent";
+  wideTitle?: boolean;
 }) {
   return (
     <section
@@ -1175,7 +1178,9 @@ function HomepageInfoBand({
       <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-primary">{eyebrow}</p>
       <div className="mt-2 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
         <div>
-          <h2 className="max-w-[30ch] text-[22px] font-bold tracking-tight sm:text-[26px]">
+          <h2
+            className={`text-[22px] font-bold tracking-tight sm:text-[26px] ${wideTitle ? "" : "max-w-[30ch]"}`}
+          >
             {title}
           </h2>
           <p className="mt-2 max-w-[68ch] text-[13px] leading-relaxed text-muted-foreground">
