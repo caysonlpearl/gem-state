@@ -165,7 +165,11 @@ try {
       style: getComputedStyle(line).fontStyle,
     }));
     assert(taglineStyle.size >= 11 && taglineStyle.size <= 13 && taglineStyle.style === "normal");
-    assert.equal(await shortcuts.getByRole("button").count(), 6);
+    assert.equal(await shortcuts.getByRole("button").count(), 7);
+    assert.equal(
+      await shortcuts.getByRole("button", { name: "Recreational Vehicles", exact: true }).count(),
+      1,
+    );
     assert.equal(await shortcuts.getByRole("button", { name: /Firearms/ }).count(), 0);
     for (const chip of await shortcuts.getByRole("button").all()) {
       const box = await chip.boundingBox();
@@ -410,10 +414,10 @@ try {
       pinnedSearchAndSaved: true,
       logoScrollsAway: true,
       headerSearchPreservesFilters: true,
-      featuredVehiclesKeepMotorGroup: true,
+      featuredVehiclesOpenCarsAndTrucks: true,
       categoryMenuBackDismissesOverlay: true,
       floatingFiveControls: true,
-      vehicleGroupMenuRetainsScope: true,
+      recreationalMenuRetainsScope: true,
       appIneligibleCategoryAbsent: true,
       sellPreservesSignInIntent: true,
       sharedAuthModes: true,
