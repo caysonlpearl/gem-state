@@ -2348,37 +2348,37 @@ function HomesLandingHero({
   return (
     <section
       aria-label="Bluebird Marketplace Homes"
-      className="relative isolate overflow-hidden rounded-[32px] bg-primary bg-cover bg-center shadow-xl sm:min-h-[680px]"
+      className="relative isolate overflow-hidden rounded-[32px] bg-primary bg-cover bg-center shadow-xl"
       style={{
         backgroundImage:
           "linear-gradient(90deg, rgb(11 26 38 / 72%), rgb(11 26 38 / 38%) 52%, rgb(11 26 38 / 18%)), url(https://images.unsplash.com/photo-1600607687920-4e2a09cf159d?auto=format&fit=crop&w=2200&q=85)",
       }}
     >
       <div className="absolute inset-0 bg-gradient-to-t from-primary/55 via-transparent to-primary/15" />
-      <div className="relative z-20 flex justify-end px-4 pt-4 sm:absolute sm:right-7 sm:top-7 sm:p-0">
+      <div className="relative z-20 flex justify-end px-4 pt-4 sm:absolute sm:right-7 sm:top-5 sm:p-0">
         <SponsoredHeroBadge />
       </div>
-      <div className="relative flex items-center justify-center px-4 pb-5 pt-3 sm:min-h-[680px] sm:px-8 sm:pb-12 sm:pt-16">
-        <div className="w-full max-w-[650px] rounded-[28px] border border-white/20 bg-primary/80 p-4 text-primary-foreground shadow-2xl backdrop-blur-md sm:p-8">
+      <div className="relative flex items-center justify-center px-4 pb-5 pt-3 sm:min-h-[476px] sm:px-8 sm:pb-6 sm:pt-20">
+        <div className="w-full max-w-[650px] rounded-[28px] border border-white/20 bg-primary/80 p-4 text-primary-foreground shadow-2xl backdrop-blur-md sm:p-5">
           <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-accent">
             Bluebird Marketplace Homes
           </p>
-          <h1 className="mt-2 text-center font-display text-[28px] font-bold leading-[1.05] tracking-tight sm:text-[52px]">
+          <h1 className="mt-2 text-center font-display text-[28px] font-bold leading-[1.05] tracking-tight sm:text-[44px]">
             Your next chapter.
             <span className="block text-accent">Starts at home.</span>
           </h1>
-          <p className="mx-auto mt-3 max-w-[43ch] text-center text-[13px] leading-relaxed text-white/80 sm:text-[15px]">
+          <p className="mx-auto mt-3 max-w-[43ch] text-center text-[13px] leading-relaxed text-white/80 sm:mt-2 sm:text-[15px]">
             Buy, rent, or build your next home.
           </p>
 
-          <div className="mt-4 grid sm:mt-7 grid-cols-3 rounded-2xl bg-white/10 p-1.5 ring-1 ring-white/20">
+          <div className="mt-4 grid grid-cols-3 rounded-2xl bg-white/10 p-1.5 ring-1 ring-white/20">
             {homeTabs.map((tab) => (
               <button
                 key={tab.value}
                 type="button"
                 aria-pressed={activeTab === tab.value}
                 onClick={() => onTabChange(tab.value)}
-                className={`rounded-xl px-2 py-3 text-[13px] font-bold transition-colors sm:text-[15px] ${activeTab === tab.value ? "bg-accent text-accent-foreground shadow-sm" : "text-white/85 hover:bg-white/10"}`}
+                className={`rounded-xl px-2 py-3 text-[13px] font-bold transition-colors sm:py-2.5 sm:text-[15px] ${activeTab === tab.value ? "bg-accent text-accent-foreground shadow-sm" : "text-white/85 hover:bg-white/10"}`}
               >
                 {tab.label}
               </button>
@@ -2386,7 +2386,7 @@ function HomesLandingHero({
           </div>
 
           <form
-            className="mt-3 flex gap-2 rounded-2xl bg-card p-2 text-foreground sm:flex-row"
+            className="mt-3 flex gap-2 rounded-2xl bg-card p-2 text-foreground sm:mt-2 sm:p-1.5"
             onSubmit={(event) => {
               event.preventDefault();
               onSearch(draft);
@@ -2407,13 +2407,13 @@ function HomesLandingHero({
                 list="homes-hero-locations"
                 placeholder="City or ZIP code"
                 aria-label="County, city, neighborhood, or ZIP"
-                className="h-12 w-full min-w-0 flex-1 bg-transparent text-[16px] sm:text-[13px] outline-none placeholder:text-muted-foreground"
+                className="h-12 w-full min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-muted-foreground sm:h-11 sm:text-[13px]"
               />
               <LocationOptions id="homes-hero-locations" query={draft} />
             </label>
             <button
               type="submit"
-              className="inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 sm:gap-2 sm:px-5 text-[13px] font-bold text-primary-foreground transition-transform hover:-translate-y-0.5"
+              className="inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-[13px] font-bold text-primary-foreground transition-transform hover:-translate-y-0.5 sm:h-11 sm:gap-2 sm:px-5"
             >
               <MagnifyingGlass size={17} aria-hidden="true" />
               <span className="sm:hidden">Search</span>
@@ -2421,7 +2421,7 @@ function HomesLandingHero({
             </button>
           </form>
 
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-[12px]">
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-[12px] sm:mt-3">
             <span className="text-white/70">
               {resultCount.toLocaleString()} local listings to explore
             </span>
