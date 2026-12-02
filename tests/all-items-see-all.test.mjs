@@ -121,7 +121,7 @@ test("the second All Items row reserves only matching seasonal listings and keep
   const [first, second] = holidayTree.children.at(-1);
   assert.equal(first.props.title, "Top listings");
   assert.equal(first.props.listings[0].id, "book");
-  assert.equal(second.props.title, "Christmas finds");
+  assert.equal(second.props.title, "Deck the Halls");
   assert.deepEqual(
     Array.from(second.props.listings, (card) => card.id),
     ["gift"],
