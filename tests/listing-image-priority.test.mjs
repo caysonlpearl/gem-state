@@ -88,7 +88,7 @@ const listings = Array.from({ length: 6 }, (_, index) => ({
 test("homepage and results grids prioritize only their first listing card", () => {
   assert.match(
     homeSource,
-    /items=\{leadMotors\}\s+renderCard=\{\(listing, index\) => <ListingCard listing=\{listing\} priority=\{index === 0\}/,
+    /items=\{leadMotors\}\s+renderCard=\{\(listing, index\) => \([\s\S]*?<ListingCard listing=\{listing\} priority=\{prioritizePhoto && index === 0\}/,
   );
   assert.match(
     resultsSource,

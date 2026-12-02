@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   hasShoppingPrivacyChoice,
+  flushShopping,
   setShoppingPrivacy,
   shoppingFetch,
   shoppingPrivacy,
@@ -16,6 +17,10 @@ import {
 } from "@/lib/shopping-client";
 import { SHOPPING_POLICY_VERSION, type ShoppingCard } from "@/lib/shopping-contract";
 import { ListingCard } from "@/components/classifieds/ListingCard";
+import { ListingPreviewRail } from "@/components/classifieds/ListingPreviewRail";
+import { MarketplaceListingSection } from "@/components/classifieds/MarketplaceListingSection";
+import { LISTING_PREVIEW_LIMIT } from "@/lib/listing-preview";
+import { mobileSaleItem } from "@/lib/mobile-sale-feed";
 import type { ListingCardSummary } from "@/lib/listing-card-summary";
 
 type ShoppingStatus = {
@@ -202,7 +207,7 @@ export function ShoppingAlertPreference() {
     />
   );
 }
-export function PersonalizedShopping() {
+function useShoppingRecommendations(scope?: "home") {
   const [enabled, setEnabled] = useState(false),
     [revision, setRevision] = useState(0);
   const cache = useQueryClient();
@@ -221,12 +226,68 @@ export function PersonalizedShopping() {
     };
   }, [cache]);
   const result = useQuery({
-    queryKey: ["personalized-shopping", enabled, revision],
-    queryFn: () => shoppingFetch("recommendations"),
+    queryKey: ["personalized-shopping", scope, enabled, revision],
+    queryFn: async ({ signal }) => {
+      if (scope === "home") await flushShopping();
+      signal.throwIfAborted();
+      return shoppingFetch("recommendations", undefined, scope ? { scope } : {}, signal);
+    },
     enabled,
     staleTime: 60000,
     retry: false,
   });
+  return { enabled, result };
+}
+
+export function HomepageForYouRow({ fallback }: { fallback: readonly ListingCardSummary[] }) {
+  const { enabled, result } = useShoppingRecommendations("home");
+  const ranked: (ListingCardSummary & { shoppingFeatures?: Record<string, number | string> })[] =
+    enabled && Array.isArray(result.data?.recommended)
+      ? result.data.recommended.filter(mobileSaleItem).slice(0, LISTING_PREVIEW_LIMIT)
+      : [];
+  const personalized = ranked.length > 0;
+  const items = personalized ? ranked : fallback;
+  if (!items.length) return null;
+  return (
+    <MarketplaceListingSection eyebrow="" title="For You" className="mt-6 sm:mt-10" action={null}>
+      <ListingPreviewRail
+        label="For You"
+        items={items}
+        className="mt-3 sm:mt-5"
+        onCardClick={
+          personalized
+            ? (card, position) =>
+                shoppingTrack("recommendation_click", card.id, {
+                  placement: "recommended",
+                  position,
+                  model: result.data.model,
+                })
+            : undefined
+        }
+        renderCard={(listing, position) => (
+          <ListingCard
+            listing={listing}
+            priority={position === 0}
+            shoppingContext={
+              personalized
+                ? {
+                    ...ranked[position]?.shoppingFeatures,
+                    placement: "recommended",
+                    position,
+                    model: result.data.model,
+                    source: "recommendation",
+                  }
+                : undefined
+            }
+          />
+        )}
+      />
+    </MarketplaceListingSection>
+  );
+}
+
+export function PersonalizedShopping() {
+  const { enabled, result } = useShoppingRecommendations();
   if (!enabled || !result.data) return null;
   const groups: [string, ShoppingCard[]][] = [
     ["Recently viewed", result.data.recent],

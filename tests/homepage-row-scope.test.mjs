@@ -50,7 +50,7 @@ function context(extra = {}) {
     homeQuery: {},
     homeLeadQuery: {},
     HomeFeed: "HomeFeed",
-    PersonalizedShopping: "PersonalizedShopping",
+    HomepageForYouRow: "HomepageForYouRow",
     HomepageListingRow: "HomepageListingRow",
     MarketplaceListingSection: "MarketplaceListingSection",
     ListingPreviewRail: "ListingPreviewRail",
@@ -213,6 +213,7 @@ function renderedHome(location, point) {
   let index = 0,
     navigation;
   const c = context({
+    useQuery: () => ({ data: { forYouFallback: [card("for-you", "general")] } }),
     useState: (initial) => [values[index++] ?? initial, () => {}],
     useCallback: (fn) => fn,
     useRef: () => ({ current: null }),
@@ -240,6 +241,16 @@ function renderedHome(location, point) {
     LocationRadiusPicker: "LocationRadiusPicker",
   });
   const tree = c.Home();
+  const order = nodes(tree).filter((node) =>
+    ["HomepageForYouRow", "QueryErrorResetBoundary", "HomepageSections"].includes(node.type),
+  );
+  assert.deepEqual(
+    order.map((node) => node.type),
+    ["HomepageForYouRow", "QueryErrorResetBoundary", "HomepageSections"],
+  );
+  assert.equal(order[0].props.fallback[0].id, "for-you");
+  const vehicleSection = order[1].props.children({ reset() {} });
+  assert.ok(nodes(vehicleSection).some((node) => node.type === "HomepageLeadVehicles"));
   const where = nodes(tree).find((n) => n.type === "HomepageSections").props.where;
   nodes(tree)
     .find((n) => n.type === "form")

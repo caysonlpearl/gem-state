@@ -2888,6 +2888,7 @@ export type ClassifiedsHome = {
   /** Main-homepage transport only; landing previews retain their full pool. */
   cachedFeedHasMore?: boolean;
   nativeFeedHasMore?: boolean;
+  forYouFallback?: ListingCardSummary[];
   onlineMerchandise?: ListingCardSummary[];
   seasonalThemes?: import("./seasonal-listings.ts").SeasonalTheme[];
   totalActive: number;
@@ -3058,16 +3059,23 @@ export const getClassifiedsHomeLead = createServerFn({ method: "GET" }).handler(
 
 export const getClassifiedsHome = createServerFn({ method: "GET" }).handler(
   async (): Promise<ClassifiedsHome> => {
-    const [{ readHomepageSnapshot }, { homepagePayload }] = await Promise.all([
+    const [
+      { readHomepageSnapshot },
+      { homepagePayload, homepageForYou },
+      { initialHomepagePayload },
+      { LISTING_PREVIEW_LIMIT },
+    ] = await Promise.all([
       import("./homepage-snapshot.server"),
       import("./homepage-snapshot-contract"),
-    ]);
-    const payload = homepagePayload(await readHomepageSnapshot());
-    const [{ initialHomepagePayload }, { LISTING_PREVIEW_LIMIT }] = await Promise.all([
       import("./homepage-initial-payload"),
       import("./listing-preview"),
     ]);
-    return initialHomepagePayload(payload.home, payload.lead, LISTING_PREVIEW_LIMIT);
+    const snapshot = await readHomepageSnapshot();
+    const payload = homepagePayload(snapshot);
+    return {
+      ...initialHomepagePayload(payload.home, payload.lead, LISTING_PREVIEW_LIMIT),
+      forYouFallback: homepageForYou(payload.home, snapshot.popularListingIds),
+    };
   },
 );
 

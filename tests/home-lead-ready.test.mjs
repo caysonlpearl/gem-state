@@ -26,6 +26,7 @@ test("head preload uses the actual first default-location card and the same thum
   const source = readFileSync(new URL("../src/routes/index.tsx", import.meta.url), "utf8");
   assert.match(source, /await Promise\.all\(/);
   assert.doesNotMatch(source, /waitForHomeLead/);
+  assert.match(source, /home\?\.forYouFallback\?\.\[0\]\?\.imageUrl/);
   assert.match(source, /lead\?\.motors.find\(\(listing\) => listing.state === "ID"\)\?\.imageUrl/);
   assert.match(source, /leadImageUrl: firstImage \? listingCardImageUrl\(firstImage\) : null/);
   assert.match(source, /href: loaderData.leadImageUrl/);
@@ -67,7 +68,12 @@ test("real route loader and head agree on first image, empty inventory and missi
     siteStructuredData: () => ({}),
   });
   vm.runInContext(code, context);
-  for (const [lead, expected] of [
+  for (const [lead, expected, home] of [
+    [
+      { motors: [{ state: "ID", imageUrl: "https://example.com/vehicle.jpg" }] },
+      "https://example.com/first.jpg",
+      { forYouFallback: [{ imageUrl: "https://example.com/first.jpg" }] },
+    ],
     [
       {
         motors: [
@@ -96,7 +102,7 @@ test("real route loader and head agree on first image, empty inventory and missi
           prefetchQuery: async () => {
             reads++;
           },
-          getQueryData: () => lead,
+          getQueryData: ([key]) => (key === "home" ? home : lead),
         },
       },
     });

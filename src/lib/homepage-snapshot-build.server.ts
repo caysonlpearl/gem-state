@@ -3,6 +3,7 @@ import { marketplaceStateCodes } from "../config/classifieds.ts";
 import {
   homepageCard,
   HOME_MAX_STALE_MS,
+  HOME_POPULAR_LIMIT,
   HOME_CACHE_LAYOUT_VERSION,
   HOME_SOURCE_KEYS,
   type HomeSection,
@@ -11,6 +12,7 @@ import {
 } from "./homepage-snapshot-contract.ts";
 import { selectLandingCoverage } from "./landing-coverage.ts";
 import { mergeDealerFeedVehicles, type PublishedFeedDealer } from "./dealer-feed-contract.ts";
+import { mobileSaleItem } from "./mobile-sale-feed.ts";
 import { MARKETCHECK_ID } from "./marketcheck-contract.ts";
 import type { ClassifiedCard } from "./classifieds.functions";
 type Result = {
@@ -118,11 +120,32 @@ async function moderatedIds() {
   return new Set<string>(results.flatMap((r) => (r.data ?? []).map((row: any) => row.listing_id)));
 }
 
+async function popularListingIds(now: number): Promise<string[]> {
+  const { data, error } = await (
+    await db()
+  )
+    .from("listing_view_counts")
+    .select("listing_id")
+    .gte("updated_at", new Date(now - 14 * 86400000).toISOString())
+    .order("views", { ascending: false })
+    .order("listing_id")
+    .limit(HOME_POPULAR_LIMIT)
+    .abortSignal(AbortSignal.timeout(2500))
+    .retry(false);
+  if (error) throw new Error("Aggregate listing views are unavailable.");
+  return data.map((row: { listing_id: string }) => row.listing_id);
+}
+
 /** Each source reads saved records only. One timeout cannot discard other
  * sources, and retains that source's own last-good timestamp and expiry. */
 export async function buildHomepageSnapshot(
   previous: HomepageSnapshot | null,
-  injected?: { sources: Sources; removed: () => Promise<Set<string>>; now?: number },
+  injected?: {
+    sources: Sources;
+    removed: () => Promise<Set<string>>;
+    popularity?: () => Promise<string[]>;
+    now?: number;
+  },
   fullInventory = false,
 ) {
   const now = injected?.now ?? Date.now();
@@ -252,7 +275,22 @@ export async function buildHomepageSnapshot(
       sections[key] = { ...section, cards: section.cards.filter((card) => !removed.has(card.id)) };
   }
   if (!Object.keys(sections).length) throw new Error("No homepage sources could be refreshed.");
+  // Popularity is optional. It must never block publication of the inventory snapshot.
+  let popular: string[] = [];
+  try {
+    popular = injected ? ((await injected.popularity?.()) ?? []) : await popularListingIds(now);
+  } catch {
+    console.warn("Homepage aggregate listing views temporarily unavailable.");
+  }
+  const eligible = new Set(
+    Object.values(sections)
+      .flatMap(({ cards }) => cards)
+      .filter((card) => card.state === "ID" && mobileSaleItem(card))
+      .map(({ id }) => id),
+  );
+  const popularIds = popular.filter((id) => eligible.has(id)).slice(0, HOME_POPULAR_LIMIT);
   return {
+    ...(popularIds.length ? { popularListingIds: popularIds } : {}),
     version: 1 as const,
     layoutVersion: HOME_CACHE_LAYOUT_VERSION,
     generatedAt: now,

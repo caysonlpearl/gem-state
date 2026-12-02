@@ -85,6 +85,7 @@ export async function shoppingFetch(
   action: string,
   body?: unknown,
   params: Record<string, string> = {},
+  signal?: AbortSignal,
 ) {
   const supabase = await loadSupabase();
   const { data } = await supabase.auth.getSession();
@@ -94,6 +95,7 @@ export async function shoppingFetch(
       method: body === undefined ? "GET" : "POST",
       credentials: "same-origin",
       cache: "no-store",
+      signal,
       headers: {
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         ...(data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {}),
