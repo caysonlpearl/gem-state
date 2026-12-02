@@ -464,6 +464,14 @@ function inferCategory(title, description) {
 }
 
 async function extractListingDetailsInPage(withPhotos = true) {
+  const errorHeading = document.querySelector("h1");
+  if (
+    /^sorry, something went wrong[.!]?$/i.test(errorHeading?.innerText?.trim() || "") &&
+    errorHeading.getClientRects().length > 0 &&
+    /we['’]re working on getting this fixed as soon as we can/i.test(document.body?.innerText || "")
+  ) {
+    return { incomplete: true, unreadableReason: "source_page_error" };
+  }
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }

@@ -38,6 +38,9 @@
     "vite": "8.1.6"
   },
   "overrides": {
-    "@grpc/grpc-js": "1.13.6"
+    "@grpc/grpc-js": "1.13.6",
+    "@capacitor/cli": {
+      "tar": "8.1.0"
+    }
   }
 }

@@ -1,4 +1,4 @@
-# Bluebird Listing Import 1.5.17
+# Bluebird Listing Import 1.5.18
 
 This is a manually operated Chrome extension. It reads public listing data in the browser session the operator is already using; it does not run scheduled imports or publish automatically.
 
@@ -73,3 +73,5 @@ Version 1.5.16 starts Diesel Depot scans from the official homepage and follows 
 Facebook discovery keeps listings even after their cards scroll out of view and allows slow result pages more time to load.
 
 Version 1.5.17 recognizes Facebook's explicit unavailable message when a known listing redirects to Marketplace. The importer reports the source as unavailable and Bluebird keeps the existing listing live.
+
+Version 1.5.18 recognizes KSL's unavailable-listing page and reports Facebook's explicit error page as a source error.

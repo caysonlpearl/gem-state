@@ -182,7 +182,7 @@ function kslExtractListingInPage(withPhotos) {
   const visible = (el) => el && el.getClientRects().length > 0 && !el.closest(unrelated);
   const main = document.querySelector("main, [role='main']");
   const statusPattern =
-    /^(?:this )?listing (?:is )?(?:(?:no longer|not) (?:available|found)|has (?:been )?(?:removed|expired))[.!]?$/i;
+    /^(?:sorry,\s*)?(?:this )?listing (?:is )?(?:(?:no longer|not) (?:available|found)|has (?:been )?(?:removed|expired))[.!]?$/i;
   if (/^page not found(?:\s*[|–-].*)?$/i.test(title.trim())) return { unavailable: true };
   for (const el of Array.from(
     (main || document).querySelectorAll('h1, h2, [role="alert"], [data-testid="listing-status"]'),

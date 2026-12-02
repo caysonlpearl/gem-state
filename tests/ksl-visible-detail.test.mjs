@@ -64,6 +64,12 @@ const scenarios = [
     photos: true,
   },
   {
+    name: "unavailable-page",
+    html: `<div><h1>This link is baaaaaad.</h1>
+      <h2>Sorry, this listing is no longer available.</h2></div>`,
+    photos: false,
+  },
+  {
     name: "hidden",
     html: html.replace(
       "<main>",
@@ -144,6 +150,7 @@ test("KSL header, recommendations and unrelated galleries cannot replace missing
 test("KSL explicit visible sold/removed states override detail data; ambiguous/hidden states do not", () => {
   assert.deepEqual(results.sold, { unavailable: true, sold: true });
   assert.deepEqual(results.removed, { unavailable: true });
+  assert.deepEqual(results["unavailable-page"], { unavailable: true });
   for (const name of ["ambiguous", "hidden"]) {
     assert.equal(results[name].unavailable, undefined);
     assert.equal(results[name].incomplete, undefined);
