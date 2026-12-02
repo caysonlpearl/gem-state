@@ -205,6 +205,33 @@ test("Facebook rental and home-sale details do not require a Condition field", a
   }
 });
 
+test("Facebook's explicit error page stays unread with a source error", async () => {
+  const c = vm.createContext({
+    document: {
+      body: {
+        innerText:
+          "Sorry, something went wrong.\nWe're working on getting this fixed as soon as we can.",
+      },
+      querySelector: () => ({
+        innerText: "Sorry, something went wrong.",
+        getClientRects: () => [{}],
+      }),
+    },
+  });
+  const src = load("background.js");
+  vm.runInContext(
+    src.slice(
+      src.indexOf("async function extractListingDetailsInPage"),
+      src.indexOf("\nfunction listingIdFromUrl"),
+    ),
+    c,
+  );
+  const result = await c.extractListingDetailsInPage(false);
+  assert.equal(result.incomplete, true);
+  assert.equal(result.unreadableReason, "source_page_error");
+  assert.equal(result.unavailable, undefined);
+});
+
 test("Facebook jewelry descriptions remain readable when the seller omitted Condition", async () => {
   const text =
     "8mm Blue Goldstone Bracelet\n$12\nDetails\nBeautiful natural blue goldstone bracelet.\nEagle, ID · Location is approximate\nSeller information";

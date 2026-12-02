@@ -130,6 +130,7 @@ export const UNREADABLE_REASON_LABELS: Record<string, string> = {
   read_failed: "Page couldn't be read",
   injection_failed: "Reader couldn't run on the page; retry",
   empty_result: "Page returned no listing data; retry after it loads",
+  source_page_error: "The source returned an error page",
   challenge_detected: "Site check appeared while reading; retry",
   reader_window_failed: "Reader window couldn't open",
   not_reported: "Reason not reported (older extension or past run)",
