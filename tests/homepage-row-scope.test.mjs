@@ -11,6 +11,7 @@ import {
   usStates,
   isWithinClassifiedRadius,
 } from "../src/config/classifieds.ts";
+import { contextualHomepageForYou } from "../src/lib/homepage-for-you.ts";
 import { allocateHomepageRows } from "../src/lib/homepage-initial-payload.ts";
 import { LISTING_PREVIEW_LIMIT } from "../src/lib/listing-preview.ts";
 import { homepageDistanceRow } from "../src/lib/homepage-distance-row.ts";
@@ -45,6 +46,7 @@ function context(extra = {}) {
     homepageOnlineRows,
     seasonalThemes,
     allocateHomepageRows,
+    contextualHomepageForYou,
     LISTING_PREVIEW_LIMIT,
     homepageCategoryHighlights: [],
     homeQuery: {},
@@ -216,6 +218,7 @@ function renderedHome(location, point) {
     useQuery: () => ({ data: { forYouFallback: [card("for-you", "general")] } }),
     useState: (initial) => [values[index++] ?? initial, () => {}],
     useCallback: (fn) => fn,
+    useMemo: (compute) => compute(),
     useRef: () => ({ current: null }),
     useEffect: () => {},
     useNavigate: () => (value) => {
