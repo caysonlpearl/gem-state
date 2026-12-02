@@ -3,7 +3,7 @@ import type { ListingCardSummary } from "./listing-card-summary.ts";
 
 export const seasonalThemes = {
   christmas: {
-    title: "Christmas finds",
+    title: "Deck the Halls",
     search: "Christmas",
     pattern:
       /\b(?:christmas|xmas|santa claus|nativity|nutcrackers?|reindeer|tree ornaments?|stocking holders?|gingerbread houses?)\b/,
