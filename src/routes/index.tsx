@@ -4,6 +4,7 @@ import { parseLocationSearch } from "@/lib/location-search";
 import { headlineOptions } from "@/config/homepage-headlines";
 import { MarketplaceListingSection } from "@/components/classifieds/MarketplaceListingSection";
 import { MarketplaceHero } from "@/components/classifieds/MarketplaceHero";
+import { contextualHomepageForYou } from "@/lib/homepage-for-you";
 import { homepageOnlineRows } from "@/lib/homepage-listing-rows";
 import { selectDiscoveryCards } from "@/lib/discovery-ranking";
 import { listingCardImageUrl } from "@/lib/listing-card-image";
@@ -24,6 +25,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -306,7 +308,23 @@ function Home() {
   // The hero fields prepare a search; changing them (or receiving GPS) must
   // never shrink the homepage's saved statewide inventory or its row links.
   const where = homeLocation("", undefined, 25);
-  const { locationSummary } = homeLocation(location, mapPoint, radiusMiles);
+  const shoppingArea = useMemo(
+    () => homeLocation(location, mapPoint, radiusMiles),
+    [location, mapPoint, radiusMiles],
+  );
+  const forYou = useMemo(
+    () =>
+      contextualHomepageForYou(
+        home?.forYouFallback ?? [],
+        [...(home?.recent ?? []), ...(home?.motors ?? [])],
+        {
+          term,
+          category,
+          matchesArea: location || mapPoint ? shoppingArea.matchesLocation : undefined,
+        },
+      ),
+    [home, term, category, location, mapPoint, shoppingArea],
+  );
   const submitSearch = (q: string, selectedCategory = category) => {
     const locationSearch = parseLocationSearch(location);
     void navigate({
@@ -371,7 +389,7 @@ function Home() {
         </form>
         <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs sm:mt-4 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
           <span className="hidden font-semibold text-foreground sm:inline">
-            Search area: {locationSummary}
+            Search area: {shoppingArea.locationSummary}
           </span>
           <button
             type="button"
@@ -414,7 +432,7 @@ function Home() {
           setRadiusMiles(selection.radiusMiles);
         }}
       />
-      <HomepageForYouRow fallback={forYouFallback} />
+      <HomepageForYouRow fallback={forYou} />
 
       {/* All initial rows are ready before rendering; photos below the first
           row remain lazy-loaded so they do not compete with its main image. */}
