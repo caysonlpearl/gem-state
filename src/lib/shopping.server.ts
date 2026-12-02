@@ -153,7 +153,11 @@ export async function shoppingExternalEligibility(db: any, ids: string[]) {
 export async function shoppingRecommendations(
   db: any,
   subject: string,
-  options: { eligible?: (card: ShoppingCard) => boolean; categories?: string[] } = {},
+  options: {
+    eligible?: (card: ShoppingCard) => boolean;
+    categories?: string[];
+    limit?: number;
+  } = {},
 ) {
   const controls = await shoppingControls(db);
   const permission = await shoppingPermission(db, subject);
@@ -374,7 +378,12 @@ export async function shoppingRecommendations(
           current.has(r.card.id) &&
           !recent.some((c) => c.id === r.card.id),
       );
-  const recommended: ShoppingCard[] = balancedShoppingFeed(ranked, activity).map((row) => ({
+  const recommended: ShoppingCard[] = balancedShoppingFeed(
+    ranked,
+    activity,
+    Date.now(),
+    options.limit,
+  ).map((row) => ({
     ...row.card,
     shoppingFeatures: row.features,
   }));
@@ -471,7 +480,10 @@ export async function handleShoppingRequest(request: Request) {
             db,
             actor.subject,
             scope === "home"
-              ? (await import("./mobile-shopping.ts")).homeRecommendationScope
+              ? {
+                  ...(await import("./mobile-shopping.ts")).homeRecommendationScope,
+                  limit: (await import("./listing-preview.ts")).LISTING_PREVIEW_LIMIT,
+                }
               : undefined,
           ),
           { headers },

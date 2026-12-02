@@ -100,8 +100,8 @@ test("initial transport preserves every allocated row and first feed page, witho
   assert.equal(projected.nativeFeedHasMore, true);
   assert.equal(projected.cachedFeedHasMore, true);
   assert.ok(
-    JSON.stringify(projected).length < before.length / 5,
-    "omit unused candidates, not visible cards",
+    JSON.stringify(projected).length < before.length / 2,
+    "the first 15 cards per row and feed page use less than half the full payload",
   );
   assert.equal(full.freshListings.length, LISTING_PREVIEW_LIMIT);
   assert.equal(allocateHomepageRows(projected, lead, options).feedStart.length, 24);

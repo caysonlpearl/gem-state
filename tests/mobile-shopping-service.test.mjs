@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import * as contract from "../src/lib/shopping-contract.ts";
 import * as listingInput from "../src/lib/shopping-listing-input.ts";
+import * as listingPreview from "../src/lib/listing-preview.ts";
 import * as mobileContract from "../src/lib/mobile-contract.ts";
 import * as protocol from "../src/lib/mobile-api.ts";
 import * as nativeEvents from "../src/lib/mobile-shopping.ts";
@@ -32,6 +33,7 @@ const shared = load(compile("shopping.server.ts"), {
   "./shopping-recommendation-context.server.ts": recommendationContext,
   "./account-deletion-access.server.ts": deletionAccess,
   "./mobile-shopping.ts": nativeEvents,
+  "./listing-preview.ts": listingPreview,
   "@/integrations/supabase/client.server": {
     get supabaseAdmin() {
       return websiteDatabase;
@@ -276,6 +278,40 @@ test("website For You and the app rank the same eligible inventory for the same 
   f.tables.shopping_privacy[0].personalization = false;
   const withdrawn = await shared.handleShoppingRequest(websiteRequest());
   assert.deepEqual((await withdrawn.json()).recommended, []);
+});
+
+test("For You returns 15 recommendations when available and keeps the app at eight", async () => {
+  const f = fixture();
+  websiteDatabase = f.db;
+  for (let index = 0; index < 20; index++) {
+    f.tables.shopping_inventory.push(
+      inventoryRow({
+        ...f.car,
+        id: `desk-${index}`,
+        categorySlug: "furniture",
+        title: `Desk ${index}`,
+        vehicle: null,
+      }),
+    );
+  }
+  const website = await shared.handleShoppingRequest(
+    new Request("https://onbluebird.com/api/shopping?action=recommendations&scope=home", {
+      headers: { Cookie: `__Host-bb_shopper=${f.subject.slice(2)}` },
+    }),
+  );
+  assert.equal(website.status, 200);
+  const { recommended } = await website.json();
+  assert.equal(recommended.length, 15);
+  assert.equal(new Set(recommended.map(({ id }) => id)).size, 15);
+  const app = await handle(
+    new Request("https://onbluebird.com/api/mobile/v1/recommendations", {
+      headers: { "X-Bluebird-Install": f.subject.slice(2) },
+    }),
+    "recommendations",
+    f.db,
+    null,
+  );
+  assert.equal(app.recommended.length, 8);
 });
 
 test("the vehicle recommendation scope learns from eligible vehicle history and excludes other inventory", async () => {

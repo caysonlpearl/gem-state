@@ -249,7 +249,7 @@ test("saved pools deduplicate, prefer fresh primary cards, and sort prices witho
 });
 
 test("landing rows render real cards on the server without scroll observers or per-row searches", () => {
-  const pool = Array.from({ length: 12 }, (_, index) =>
+  const pool = Array.from({ length: 24 }, (_, index) =>
     card(`car-${index}`, { vehicle: { bodyStyle: "SUV", year: 2024 } }),
   );
   const context = vm.createContext({
@@ -292,7 +292,7 @@ test("landing rows render real cards on the server without scroll observers or p
       ],
     }),
   );
-  assert.equal((html.match(/<article/g) ?? []).length, 12);
+  assert.equal((html.match(/<article/g) ?? []).length, 30);
   assert.doesNotMatch(html, /Loading|No electric stock/);
   assert.doesNotMatch(
     declaration("HomepageShowcaseRows"),

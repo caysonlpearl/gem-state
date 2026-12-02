@@ -1,5 +1,4 @@
 import { ListingPreviewRail } from "@/components/classifieds/ListingPreviewRail";
-import { LISTING_PREVIEW_LIMIT } from "@/lib/listing-preview";
 import type { ReactNode } from "react";
 
 export function ShoppingListingRowView<T extends { id: string }>({
@@ -17,7 +16,7 @@ export function ShoppingListingRowView<T extends { id: string }>({
   onCardClick?: (card: T, position: number) => void;
   className?: string;
 }) {
-  const visible = items.slice(0, LISTING_PREVIEW_LIMIT);
+  const visible = items.slice(0, 6);
   if (!visible.length) return null;
   return (
     <section className={className}>

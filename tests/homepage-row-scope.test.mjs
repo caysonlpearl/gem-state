@@ -126,16 +126,16 @@ test("legacy Industrial trucks and tractors stay out of general finds while shop
 });
 
 test("dedicated rows fill from statewide saved inventory without jobs displacing Fresh local finds", () => {
-  const motors = Array.from({ length: 36 }, (_, i) =>
+  const motors = Array.from({ length: 75 }, (_, i) =>
     card(`vehicle-${i}`, "cars-trucks", {
       city: i % 2 ? "Twin Falls" : "Boise",
       vehicle: { bodyStyle: "SUV" },
     }),
   );
-  const jobs = Array.from({ length: 16 }, (_, i) =>
+  const jobs = Array.from({ length: 35 }, (_, i) =>
     card(`job-${i}`, "jobs", { job: { employmentType: "Part-time" } }),
   );
-  const services = Array.from({ length: 18 }, (_, i) =>
+  const services = Array.from({ length: 35 }, (_, i) =>
     card(`service-${i}`, "services", {
       city: i % 2 ? "Boise" : "Pocatello",
       service: { subcategory: "Home repair" },
