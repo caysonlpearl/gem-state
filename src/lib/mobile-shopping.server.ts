@@ -5,6 +5,7 @@ import {
   mobileGuestSubject,
   mobileShoppingEvent,
   mobileRecommendationVehicle,
+  homeRecommendationScope,
 } from "./mobile-shopping";
 import { mobileShoppingConsent } from "./mobile-shopping-consent";
 import {
@@ -77,22 +78,18 @@ export async function handleMobileShopping(
       throw new MobileApiError(400, "invalid_scope", "Choose a recommendation category.");
     if (!(await acceptedTerms()))
       return { recent: [], continuing: [], recommended: [], model: "rules-v1" };
-    return shoppingRecommendations(db, subject, {
-      categories: mobileCategories
-        .map((category) => category.slug)
-        .filter((categorySlug) =>
-          scope === "vehicles"
-            ? mobileRecommendationVehicle({ categorySlug })
-            : categorySlug !== "jobs" && categorySlug !== "services",
-        ),
-      eligible:
-        scope === "vehicles"
-          ? (card) => mobileListingAllowed(card) && mobileRecommendationVehicle(card)
-          : (card) =>
-              mobileListingAllowed(card) &&
-              card.categorySlug !== "jobs" &&
-              card.categorySlug !== "services",
-    });
+    return shoppingRecommendations(
+      db,
+      subject,
+      scope === "vehicles"
+        ? {
+            categories: mobileCategories
+              .map(({ slug }) => slug)
+              .filter((categorySlug) => mobileRecommendationVehicle({ categorySlug })),
+            eligible: (card) => mobileListingAllowed(card) && mobileRecommendationVehicle(card),
+          }
+        : homeRecommendationScope,
+    );
   }
   if (request.method === "GET" && path === "similar") {
     const id = new URL(request.url).searchParams.get("listingId");

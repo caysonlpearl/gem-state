@@ -6,10 +6,13 @@ import { landingPreviewInputs } from "./landing-coverage.ts";
 import { matchesLandingCard } from "./landing-card-pool.ts";
 import { classifiedCategories } from "../config/classifieds.ts";
 import { activeSeasonalThemes } from "./seasonal-listings.ts";
+import { mixMobileSaleFeed } from "./mobile-sale-feed.ts";
+import { LISTING_PREVIEW_LIMIT } from "./listing-preview.ts";
 
 export const HOME_SNAPSHOT_VERSION = 1;
 export const HOME_CACHE_LAYOUT_VERSION = 9;
 export const HOME_REFRESH_MS = 5 * 60_000;
+export const HOME_POPULAR_LIMIT = 150;
 export const HOME_MAX_STALE_MS = 6 * 60 * 60_000;
 export const HOME_SOURCE_KEYS = [
   "native",
@@ -32,6 +35,7 @@ export type HomepageSnapshot = {
   layoutVersion?: number;
   generatedAt: number;
   sections: Partial<Record<HomeSourceKey, HomeSection>>;
+  popularListingIds?: string[];
   sourceFailures?: Partial<
     Record<HomeSourceKey, { at: number; reason: "timeout" | "request_limit" | "unavailable" }>
   >;
@@ -125,7 +129,11 @@ export function validHomepageSnapshot(value: unknown): value is HomepageSnapshot
     s.version !== HOME_SNAPSHOT_VERSION ||
     !Number.isFinite(s.generatedAt) ||
     !s.sections ||
-    typeof s.sections !== "object"
+    typeof s.sections !== "object" ||
+    (s.popularListingIds !== undefined &&
+      (!Array.isArray(s.popularListingIds) ||
+        s.popularListingIds.length > HOME_POPULAR_LIMIT ||
+        s.popularListingIds.some((id) => typeof id !== "string" || id.length > 200)))
   )
     return false;
   return Object.entries(s.sections).every(
@@ -214,4 +222,23 @@ export function homepagePayload(
       ),
     },
   };
+}
+
+/** Shared app discovery mix, with aggregate demand as a preference among current cards. */
+export function homepageForYou(
+  { recent, motors }: ClassifiedsHome,
+  popularListingIds: readonly string[] = [],
+) {
+  const candidates = [...recent, ...motors].filter((card) => card.state === "ID");
+  const popular = new Set(popularListingIds);
+  const preferred = mixMobileSaleFeed(
+    candidates.filter((card) => popular.has(card.id)),
+    popularListingIds,
+    Math.floor(LISTING_PREVIEW_LIMIT / 2),
+  );
+  return mixMobileSaleFeed(
+    candidates,
+    preferred.map(({ id }) => id),
+    LISTING_PREVIEW_LIMIT,
+  );
 }

@@ -24,12 +24,19 @@ function load(source, modules) {
   }, exports);
   return exports;
 }
+let websiteDatabase;
 const shared = load(compile("shopping.server.ts"), {
   "./shopping-contract.ts": contract,
   "./shopping-listing-input.ts": listingInput,
   "./shopping-activity.server.ts": activityReads,
   "./shopping-recommendation-context.server.ts": recommendationContext,
   "./account-deletion-access.server.ts": deletionAccess,
+  "./mobile-shopping.ts": nativeEvents,
+  "@/integrations/supabase/client.server": {
+    get supabaseAdmin() {
+      return websiteDatabase;
+    },
+  },
 });
 const handle = load(compile("mobile-shopping.server.ts"), {
   "./mobile-api": protocol,
@@ -228,6 +235,47 @@ const view = (subject, id, at = new Date().toISOString()) => ({
   listing_id: id,
   session_id: randomUUID(),
   occurred_at: at,
+});
+
+test("website For You and the app rank the same eligible inventory for the same shopping history", async () => {
+  const f = fixture();
+  websiteDatabase = f.db;
+  const websiteRequest = () =>
+    new Request("https://onbluebird.com/api/shopping?action=recommendations&scope=home", {
+      headers: { Cookie: `__Host-bb_shopper=${f.subject.slice(2)}` },
+    });
+  for (const [id, categorySlug, title] of [
+    ["native-desk", "furniture", "Oak desk"],
+    ["native-job", "jobs", "Retail position"],
+    ["native-service", "services", "Yard maintenance"],
+  ]) {
+    f.tables.shopping_inventory.push(
+      inventoryRow({ ...f.car, id, categorySlug, title, vehicle: null }),
+    );
+  }
+  const app = await handle(
+    new Request("https://onbluebird.com/api/mobile/v1/recommendations", {
+      headers: { "X-Bluebird-Install": f.subject.slice(2) },
+    }),
+    "recommendations",
+    f.db,
+    null,
+  );
+  const website = await shared.handleShoppingRequest(websiteRequest());
+  assert.equal(website.status, 200);
+  assert.equal(website.headers.get("Cache-Control"), "private, no-store");
+  const cards = (await website.json()).recommended;
+  assert.ok(cards.some((card) => card.id === "native-desk"));
+  assert.ok(cards.some((card) => card.id === "dealerfeed-other"));
+  assert.ok(cards.every((card) => ["furniture", "cars-trucks"].includes(card.categorySlug)));
+  assert.deepEqual(
+    cards.map((card) => card.id),
+    app.recommended.map((card) => card.id),
+  );
+
+  f.tables.shopping_privacy[0].personalization = false;
+  const withdrawn = await shared.handleShoppingRequest(websiteRequest());
+  assert.deepEqual((await withdrawn.json()).recommended, []);
 });
 
 test("the vehicle recommendation scope learns from eligible vehicle history and excludes other inventory", async () => {

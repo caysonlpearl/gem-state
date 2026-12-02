@@ -43,7 +43,7 @@ import { HomeLocationSheet } from "@/components/classifieds/HomeLocationSheet";
 import { HomeSearchDropdown } from "@/components/classifieds/HomeSearchDropdown";
 import { ListingCard } from "@/components/classifieds/ListingCard";
 import { ListingPreviewRail } from "@/components/classifieds/ListingPreviewRail";
-import { PersonalizedShopping } from "@/components/community/ShoppingExperience";
+import { HomepageForYouRow } from "@/components/community/ShoppingExperience";
 import { BluebirdEmptyState } from "@/components/layout/BluebirdEmptyState";
 import type { LocationPoint } from "@/components/classifieds/LocationRadiusPicker";
 import {
@@ -83,8 +83,11 @@ export const Route = createFileRoute("/")({
       context.queryClient.prefetchQuery(homeQuery),
       context.queryClient.prefetchQuery(homeLeadQuery),
     ]);
+    const home = context.queryClient.getQueryData(homeQuery.queryKey);
     const lead = context.queryClient.getQueryData(homeLeadQuery.queryKey);
-    const firstImage = lead?.motors.find((listing) => listing.state === "ID")?.imageUrl;
+    const firstImage =
+      home?.forYouFallback?.[0]?.imageUrl ??
+      lead?.motors.find((listing) => listing.state === "ID")?.imageUrl;
     return { leadImageUrl: firstImage ? listingCardImageUrl(firstImage) : null };
   },
   head: ({ loaderData }) => ({
@@ -180,6 +183,8 @@ function pickHeadlineItems() {
 }
 
 function Home() {
+  const { data: home } = useQuery({ ...homeQuery, enabled: false, throwOnError: false });
+  const forYouFallback = home?.forYouFallback ?? [];
   const [leadPainted, setLeadPainted] = useState(false);
   const onLeadPainted = useCallback(() => setLeadPainted(true), []);
   const navigate = useNavigate();
@@ -409,7 +414,7 @@ function Home() {
           setRadiusMiles(selection.radiusMiles);
         }}
       />
-      <PersonalizedShopping />
+      <HomepageForYouRow fallback={forYouFallback} />
 
       {/* All initial rows are ready before rendering; photos below the first
           row remain lazy-loaded so they do not compete with its main image. */}
@@ -417,7 +422,11 @@ function Home() {
         {({ reset }) => (
           <HomepageLeadErrorBoundary onReset={reset} where={where} onUnavailable={onLeadPainted}>
             <Suspense fallback={<HomepageLeadLoading where={where} />}>
-              <HomepageLeadVehicles where={where} onPainted={onLeadPainted} />
+              <HomepageLeadVehicles
+                where={where}
+                onPainted={onLeadPainted}
+                prioritizePhoto={!forYouFallback[0]?.imageUrl}
+              />
             </Suspense>
           </HomepageLeadErrorBoundary>
         )}
@@ -523,9 +532,11 @@ function HomeSectionsLoading() {
 function HomepageLeadVehicles({
   where,
   onPainted,
+  prioritizePhoto = true,
 }: {
   where: ReturnType<typeof homeLocation>;
   onPainted: () => void;
+  prioritizePhoto?: boolean;
 }) {
   const { data: homeLead } = useSuspenseQuery(homeLeadQuery);
   const { matchesLocation } = where;
@@ -542,7 +553,7 @@ function HomepageLeadVehicles({
         sectionRef.current?.querySelector<HTMLImageElement>('img[fetchpriority="high"]') ?? null,
         onPainted,
       ),
-    [firstId, firstImage, onPainted],
+    [firstId, firstImage, onPainted, prioritizePhoto],
   );
 
   if (leadMotors.length === 0 && !homeLead.inventoryUnavailable) return null;
@@ -553,7 +564,9 @@ function HomepageLeadVehicles({
         <ListingPreviewRail
           label="Vehicles in Idaho"
           items={leadMotors}
-          renderCard={(listing, index) => <ListingCard listing={listing} priority={index === 0} />}
+          renderCard={(listing, index) => (
+            <ListingCard listing={listing} priority={prioritizePhoto && index === 0} />
+          )}
           className="mt-3 sm:mt-5"
         />
       ) : (
@@ -766,7 +779,15 @@ function HomeSections({ where }: { where: ReturnType<typeof homeLocation> }) {
 
   return (
     <>
-      {/* Everything else */}
+      <HomepageListingRow
+        eyebrow=""
+        title={seasonal?.title ?? "Fresh local finds"}
+        className="mt-5 sm:mt-6"
+        listings={freshListings}
+        search={withLocation(seasonal ? { q: seasonal.search } : { allCategories: true })}
+        action={seasonal ? `Search ${seasonal.search}` : "See all fresh listings"}
+      />
+
       <section className="mt-4 sm:mt-6" aria-labelledby="other-classifieds-heading">
         <h2
           id="other-classifieds-heading"
@@ -792,15 +813,6 @@ function HomeSections({ where }: { where: ReturnType<typeof homeLocation> }) {
           ))}
         </div>
       </section>
-
-      <HomepageListingRow
-        eyebrow=""
-        title={seasonal?.title ?? "Fresh local finds"}
-        className="mt-5 sm:mt-6"
-        listings={freshListings}
-        search={withLocation(seasonal ? { q: seasonal.search } : { allCategories: true })}
-        action={seasonal ? `Search ${seasonal.search}` : "See all fresh listings"}
-      />
 
       <HomepageListingRow
         eyebrow=""

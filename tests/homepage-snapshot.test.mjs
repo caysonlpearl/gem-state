@@ -14,6 +14,7 @@ import {
   HOME_REFRESH_MS,
   HOME_SOURCE_KEYS,
   homepagePayload,
+  homepageForYou,
   homepageCard,
 } from "../src/lib/homepage-snapshot-contract.ts";
 
@@ -583,4 +584,37 @@ test("full shopping coverage bounds concurrent source reads and preserves a fail
   assert.equal(next.sections.homes.updatedAt, previous.sections.homes.updatedAt);
   assert.equal(next.sourceFailures.homes.reason, "timeout");
   assert.equal(next.sections.vehicles.cards.length, 1);
+});
+
+test("public For You uses aggregate popularity on eligible Idaho inventory and retains fresh discoveries", async () => {
+  const now = Date.now();
+  const sources = Object.fromEntries(
+    HOME_SOURCE_KEYS.map((key) => [key, async () => ({ cards: [] })]),
+  );
+  sources.native = async () => ({
+    cards: [
+      card("new-chair", { categorySlug: "furniture", createdAt: new Date(now).toISOString() }),
+      card("popular-chair", { categorySlug: "furniture" }),
+      card("bike", { categorySlug: "bicycles" }),
+      card("tools", { categorySlug: "tools-equipment" }),
+      card("job", { categorySlug: "jobs", job: {} }),
+      card("utah", { categorySlug: "furniture", state: "UT" }),
+      card("removed", { categorySlug: "furniture" }),
+    ],
+  });
+  const saved = await buildHomepageSnapshot(null, {
+    sources,
+    removed: async () => new Set(["removed"]),
+    popularity: async () => ["removed", "utah", "job", "not-in-stock", "popular-chair"],
+    now,
+  });
+  assert.deepEqual(saved.popularListingIds, ["popular-chair"]);
+  const { home } = homepagePayload(saved, now);
+  const withoutPopularity = homepageForYou(home);
+  assert.equal(withoutPopularity[0].id, "new-chair");
+  const ranked = homepageForYou(home, saved.popularListingIds);
+  assert.equal(ranked[0].id, "popular-chair");
+  assert.ok(ranked.some((entry) => entry.id === "new-chair"));
+  assert.ok(ranked.some((entry) => entry.id === "tools"));
+  assert.ok(ranked.every((entry) => entry.state === "ID" && entry.categorySlug !== "jobs"));
 });

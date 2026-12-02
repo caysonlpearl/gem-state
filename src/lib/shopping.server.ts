@@ -464,8 +464,19 @@ export async function handleShoppingRequest(request: Request) {
           { headers },
         );
       }
-      if (action === "recommendations")
-        return Response.json(await shoppingRecommendations(db, actor.subject), { headers });
+      if (action === "recommendations") {
+        const scope = new URL(request.url).searchParams.get("scope");
+        return Response.json(
+          await shoppingRecommendations(
+            db,
+            actor.subject,
+            scope === "home"
+              ? (await import("./mobile-shopping.ts")).homeRecommendationScope
+              : undefined,
+          ),
+          { headers },
+        );
+      }
       const account = actor.user
         ? await db
             .from("shopping_accounts")
