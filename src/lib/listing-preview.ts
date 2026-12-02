@@ -1,6 +1,6 @@
 import type { ListingCardSummary } from "./listing-card-summary";
 
-export const LISTING_PREVIEW_LIMIT = 6;
+export const LISTING_PREVIEW_LIMIT = 15;
 
 const plain = (text: string) =>
   text
