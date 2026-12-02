@@ -1918,14 +1918,15 @@ function ClassifiedsLandingHero({
       </div>
       <div className="relative z-10 mx-auto w-full max-w-[920px] text-center">
         <h1 className="mx-auto max-w-[22ch] text-[28px] font-bold leading-[1.05] tracking-tight sm:max-w-none sm:text-[36px] lg:text-[40px]">
-          Good finds.{" "}
+          <span className="text-brand-blue">Good</span> things are{" "}
           <span className="relative inline-block text-brand-blue">
-            Great neighbors.
+            closer
             <span
               className="absolute -bottom-1 left-1/4 h-0.5 w-1/2 rounded-full bg-brand-warm/80"
               aria-hidden="true"
             />
-          </span>
+          </span>{" "}
+          than you think.
         </h1>
         <p className="mx-auto mt-2 max-w-[54ch] text-[13px] leading-relaxed text-muted-foreground sm:text-[15px]">
           Local listings. Plenty to discover.
