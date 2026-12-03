@@ -1,6 +1,6 @@
-# Bluebird Listing Import 1.5.18
+# Bluebird Listing Import 1.5.19
 
-This is a manually operated Chrome extension. It reads public listing data in the browser session the operator is already using; it does not run scheduled imports or publish automatically.
+The Chrome extension reads authorized listings in the operator's browser session. Seller imports run on demand. Bluebird admins can also enable a daily scan of the three configured groups. Publication happens in Bluebird's review queue.
 
 ## Update
 
@@ -75,3 +75,9 @@ Facebook discovery keeps listings even after their cards scroll out of view and 
 Version 1.5.17 recognizes Facebook's explicit unavailable message when a known listing redirects to Marketplace. The importer reports the source as unavailable and Bluebird keeps the existing listing live.
 
 Version 1.5.18 recognizes KSL's unavailable-listing page and reports Facebook's explicit error page as a source error.
+
+## Facebook group imports
+
+In Bluebird's Seller listing import page, choose **Scan groups now** to check the three listed groups, or enable daily scans in that Chrome profile. Chrome checks for a due scan after 8 a.m. Boise time. It opens the import page if needed and uses the existing Bluebird and Facebook sign-ins. Keep the schedule enabled on one Chrome profile.
+
+The scan uses Facebook's New posts sort and saves its place by group. It reads Marketplace sale cards that the listing seller shared, deduplicates cross-posts, checks seller opt-outs, and sends available results to Pending review. On first use it checks recent posts with a verifiable date and records a starting point for the next scan. A partial scan shows the reason and can be retried. Standalone discussion posts and posts without Marketplace listing links need individual review. Published Marketplace imports use the same seller refresh as other imported listings.

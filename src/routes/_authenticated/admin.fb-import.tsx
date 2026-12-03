@@ -13,6 +13,7 @@ import {
 import { useImportStage } from "@/lib/use-import-stage";
 import { getManagedImportSellers, keepBluebirdImportVersion } from "@/lib/seller-claims.functions";
 import { PhotoStorageStatus } from "@/components/admin/PhotoStorageStatus";
+import { FacebookGroupImport } from "@/components/admin/FacebookGroupImport";
 import { PhotoMigrationRunner } from "@/components/admin/PhotoMigrationRunner";
 import { PhotoSourceCleanupCheck } from "@/components/admin/PhotoSourceCleanupCheck";
 import { PhotoSourceRemoval } from "@/components/admin/PhotoSourceRemoval";
@@ -587,6 +588,9 @@ function ImportedSellers() {
           {extensionConnection.status === "checking" ? "Checking…" : "Check extension again"}
         </Button>
       </div>
+      <div className="border-b border-border p-3">
+        <FacebookGroupImport extensionVersion={extensionConnection.version} />
+      </div>
       {profilesQuery.isPending && (
         <p role="status" className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
           Loading imported sellers…
@@ -890,7 +894,7 @@ function ImportedSellers() {
             const claim = claims.data?.find(
               (c) => queueProfileKey(c.profile) === queueProfileKey(p.sourceProfileUrl),
             );
-            return `${claim?.name ?? p.sellerName ?? ""} ${sourceSiteName(p.sourceProfileUrl)} ${p.sourceProfileUrl}`
+            return `${claim?.name ?? p.sellerName ?? ""} ${claim?.username ?? ""} ${sourceSiteName(p.sourceProfileUrl)} ${p.sourceProfileUrl}`
               .toLowerCase()
               .includes(sellerSearch.toLowerCase());
           })
@@ -916,6 +920,9 @@ function ImportedSellers() {
                   <div className="min-w-0 flex-1 basis-52">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-sm font-semibold break-words">{name}</h3>
+                      {claim?.username && (
+                        <span className="text-[11px] text-muted-foreground">@{claim.username}</span>
+                      )}
                       <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] text-muted-foreground">
                         {sourceSiteName(profile.sourceProfileUrl)}
                       </span>

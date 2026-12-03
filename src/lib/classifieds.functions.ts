@@ -2744,7 +2744,7 @@ async function buildClassifiedDetail(
       ? {
           userId: sellerId ?? undefined,
           slug: sellerRow.slug ?? "",
-          displayName: sellerRow.display_name ?? "Seller",
+          displayName: (isManaged ? managed?.username : null) ?? sellerRow.display_name ?? "Seller",
           bio: sellerRow.bio ?? null,
           avatarUrl: sellerRow.avatar_url ?? null,
           payoutVerified: !isManaged && sellerRow.payout_verified === true,
@@ -2758,7 +2758,13 @@ async function buildClassifiedDetail(
           ...(sellerRow.member_since
             ? { memberSince: new Date(sellerRow.member_since).getFullYear() }
             : {}),
-          sellerType: card.dealer ? "Dealer" : card.service ? "Business" : "Private seller",
+          sellerType: isManaged
+            ? undefined
+            : card.dealer
+              ? "Dealer"
+              : card.service
+                ? "Business"
+                : "Private seller",
         }
       : null,
     images: paths

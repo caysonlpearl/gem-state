@@ -1304,3 +1304,28 @@ export const setFacebookImportSourceArchived = createServerFn({ method: "POST" }
     if (error) throw new Error(error.message);
     return { ok: true };
   });
+
+export const getFacebookGroupImportExclusions = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await requireAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const [archived, paused] = await Promise.all([
+      (supabaseAdmin as any)
+        .from("import_source_archives")
+        .select("source_profile_url")
+        .not("archived_at", "is", null),
+      supabaseAdmin
+        .from("managed_import_sellers")
+        .select("source_profile_url")
+        .eq("sync_enabled", false),
+    ]);
+    if (archived.error || paused.error) throw new Error("Could not check seller opt-outs.");
+    return Array.from(
+      new Set<string>(
+        [...(archived.data ?? []), ...(paused.data ?? [])]
+          .map((row) => row.source_profile_url)
+          .filter((url) => /^https:\/\/www\.facebook\.com\/marketplace\/profile\/\d+\/$/.test(url)),
+      ),
+    );
+  });

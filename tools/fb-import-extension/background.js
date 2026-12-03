@@ -20,7 +20,7 @@
  * own already-signed-in browser renders, and the one privileged action
  * (debugger attach) is visible to you via Chrome's own infobar each time
  * and is detached again immediately after scrolling. Nothing here runs on
- * a schedule or without you present.
+ * a schedule unless you enable daily scans for Bluebird's own groups.
  */
 
 const PROFILE_RE = /\/marketplace\/profile\//;
@@ -37,6 +37,7 @@ if (typeof importScripts === "function") {
     "dealer.js",
     "profile-scan.js",
     "refresh-journal.js",
+    "group-import.js",
   );
 }
 
@@ -463,7 +464,7 @@ function inferCategory(title, description) {
   return "general";
 }
 
-async function extractListingDetailsInPage(withPhotos = true) {
+async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
   const errorHeading = document.querySelector("h1");
   if (
     /^sorry, something went wrong[.!]?$/i.test(errorHeading?.innerText?.trim() || "") &&
@@ -477,7 +478,10 @@ async function extractListingDetailsInPage(withPhotos = true) {
   }
   function findDetailsBlock() {
     const candidates = Array.from(document.querySelectorAll("*")).filter((el) =>
-      /^\$[\d,]+(?:\.\d{1,2})?(?:\s*\/\s*(?:month|mo|week|day))?$/i.test(
+      (groupPosters
+        ? /^(?:free|\$[\d,]+(?:\.\d{1,2})?(?:\s*\/\s*(?:month|mo|week|day))?)$/i
+        : /^\$[\d,]+(?:\.\d{1,2})?(?:\s*\/\s*(?:month|mo|week|day))?$/i
+      ).test(
         Array.from(el.childNodes || [])
           .filter((n) => n.nodeType === 3)
           .map((n) => n.textContent)
@@ -592,6 +596,40 @@ async function extractListingDetailsInPage(withPhotos = true) {
       .map((a) => a.textContent.trim())
       .filter(Boolean)
       .at(-1) || "";
+  let groupDetails;
+  if (groupPosters) {
+    const seller = [...document.querySelectorAll('a[href*="/marketplace/profile/"]')].find(
+      (link) => link.getClientRects().length && link.innerText.trim() === "Seller details",
+    );
+    const sellerId =
+      seller && new URL(seller.href).pathname.match(/^\/marketplace\/profile\/(\d+)\/?$/)?.[1];
+    if (!sellerId) return { incomplete: true, unreadableReason: "seller_profile_missing" };
+    if (!groupPosters.includes(sellerId)) return { sellerMismatch: true };
+    const price = lines.find((line) => /^\$[\d,.]+(?:\s*\/\s*month)?$|^free$/i.test(line));
+    const title = document.querySelector('h1, [role="heading"][aria-level="1"]')?.innerText.trim();
+    if (!price || !title) return { incomplete: true };
+    const locationLine = lines.find((line) => /Location is approximate/i.test(line));
+    const place = locationLine?.match(/^(.+?),\s*([a-z]{2})(?:\s+·|$)/i);
+    const sellerName = [...document.querySelectorAll('a[href*="/marketplace/profile/"]')]
+      .find(
+        (link) =>
+          link !== seller &&
+          link.pathname === seller.pathname &&
+          link.getClientRects().length &&
+          link.innerText.trim(),
+      )
+      ?.innerText.trim();
+    groupDetails = {
+      title,
+      priceCents: /^free$/i.test(price)
+        ? 0
+        : Math.round(Number(price.replace(/[^\d.]/g, "")) * 100),
+      sourceProfileUrl: `https://www.facebook.com/marketplace/profile/${sellerId}/`,
+      sellerName,
+      city: place?.[1],
+      state: place?.[2],
+    };
+  }
   if (!withPhotos) {
     const priceLine = lines.find((l) =>
       /^\$[\d,]+(?:\.\d{1,2})?(?:\s*\$[\d,.]+)?(?:\s*\/\s*(?:month|mo|week|day))?$/i.test(l),
@@ -680,6 +718,7 @@ async function extractListingDetailsInPage(withPhotos = true) {
   }
 
   return {
+    ...groupDetails,
     condition: mapCondition(condition),
     sourceSubcategory,
     description,
