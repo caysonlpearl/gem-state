@@ -189,7 +189,16 @@ async function readListingJobs(jobs, { onItemDone, blockedSites = new Map() } = 
         if (humanGate) await humanGate.catch(() => {});
         const job = queue.shift();
         if (!job) break;
-        const { item, siteName, extract, idOf, withPhotos, notify, settleMs } = job;
+        const {
+          item,
+          siteName,
+          extract,
+          extractArgs = [],
+          idOf,
+          withPhotos,
+          notify,
+          settleMs,
+        } = job;
         let requeued = false;
         try {
           if (blockedSites.has(siteName)) throw readFailure(blockedSites.get(siteName));
@@ -272,7 +281,7 @@ async function readListingJobs(jobs, { onItemDone, blockedSites = new Map() } = 
               break;
             }
             try {
-              details = await exec(tabId, extract, [withPhotos]);
+              details = await exec(tabId, extract, [withPhotos, ...extractArgs]);
               failure = !details ? "empty_result" : details.challenge ? "challenge_detected" : "";
             } catch {
               details = undefined;

@@ -162,6 +162,7 @@ export type ManagedImportSeller = {
   id: string;
   profile: string;
   name: string;
+  username?: string;
   status: string;
   syncEnabled: boolean;
   expiresAt?: string;
@@ -192,6 +193,7 @@ export const getManagedImportSellers = createServerFn({ method: "GET" })
       id: s.id as string,
       profile: s.source_profile_url as string,
       name: s.display_name as string,
+      username: s.claimed_at ? undefined : (s.public_username as string | undefined),
       status: claimLinkStatus(
         (tokens ?? []).find((t: any) => t.managed_seller_id === s.id) ?? null,
         Boolean(s.claimed_at),

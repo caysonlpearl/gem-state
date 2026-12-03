@@ -44,6 +44,23 @@ window.addEventListener("message", (event) => {
       );
   } else if (data.type === "gemlist-ext-refresh") {
     void startRefresh(data);
+  } else if (data.type === "gemlist-ext-group-import") {
+    chrome.runtime.sendMessage({ ...data, type: "group-import" }).then(
+      (result) =>
+        window.postMessage(
+          { ...result, type: "gemlist-ext-group-result", token: data.token },
+          window.location.origin,
+        ),
+      () =>
+        window.postMessage(
+          {
+            error: "Reconnect the Bluebird import extension.",
+            type: "gemlist-ext-group-result",
+            token: data.token,
+          },
+          window.location.origin,
+        ),
+    );
   }
 });
 
