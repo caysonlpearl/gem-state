@@ -3,7 +3,8 @@ const BLUEBIRD_IMPORT_GROUPS = ["197750413694400", "411251512316609", "159795574
 const GROUP_IMPORT_ALARM = "bluebird-group-import";
 const GROUP_LISTING_LIMIT = 50;
 const GROUP_FEED_SCAN_TIMEOUT_MS = 5 * 60_000;
-const GROUP_FEED_STALL_TIMEOUT_MS = 20_000;
+const GROUP_FEED_STALL_TIMEOUT_MS = 45_000;
+const GROUP_CANDIDATES_PER_PASS = 80;
 
 function groupImportClock(now = new Date()) {
   const parts = Object.fromEntries(
@@ -64,9 +65,12 @@ function readFacebookGroupPage(groupId, action = "read") {
   ) {
     scrollArea = scrollArea.parentElement;
   }
+  if (scrollArea === document.scrollingElement) scrollArea = null;
   const scrollHeight = scrollArea?.clientHeight || innerHeight;
-  if (action === "scroll") {
-    (scrollArea || window).scrollBy(0, Math.round(scrollHeight * 0.8));
+  if (action === "scroll" || action === "top") {
+    const surface = scrollArea || window;
+    if (action === "top") surface.scrollTo({ top: 0, behavior: "instant" });
+    else surface.scrollBy({ top: Math.round(scrollHeight * 0.8), behavior: "instant" });
     return true;
   }
   const posts = [];
@@ -137,7 +141,7 @@ async function facebookGroupAccessIssue(tabId) {
   return null;
 }
 
-async function scanFacebookGroup(tabId, groupId, excluded, inspectListings) {
+async function collectFacebookGroupLinks(tabId, groupId, excluded, seenShares, onProgress) {
   const url = `https://www.facebook.com/groups/${groupId}/`;
   await chrome.tabs.update(tabId, { url });
   const ready = await waitForPage(
@@ -147,89 +151,63 @@ async function scanFacebookGroup(tabId, groupId, excluded, inspectListings) {
     500,
     true,
   );
+  const candidates = [];
+  const outcome = (issue = null, end = false) => ({ candidates, issue, end });
   let page;
-  for (let n = 0; ready && n < 10 && !page; n++) {
+  for (let n = 0; ready && n < 24 && !page; n++) {
     page = await exec(tabId, readFacebookGroupPage, [groupId]);
-    if (!page) await sleep(600);
+    if (!page) await sleep(650);
   }
   const access = await facebookGroupAccessIssue(tabId);
-  if (!page || page.issue || access) {
-    return { complete: false, issue: access || "access", listingCount: 0 };
-  }
+  if (!page || page.issue || access) return outcome(access || "access");
   if (!page.sorted) {
     await exec(tabId, readFacebookGroupPage, [groupId, "open-sort"]);
     await sleep(500);
     await exec(tabId, readFacebookGroupPage, [groupId, "new-posts"]);
-    await sleep(1300);
   }
 
-  const seenShares = new Set();
-  const selected = new Set();
-  const pending = [];
   let previous;
   let confirmedSort = false;
   const started = Date.now();
-  let readTime = 0;
   let lastProgress = started;
-  while (selected.size < GROUP_LISTING_LIMIT) {
+  while (Date.now() - started < GROUP_FEED_SCAN_TIMEOUT_MS) {
     const stopped = await facebookGroupAccessIssue(tabId);
-    if (stopped) return { complete: false, issue: stopped, listingCount: selected.size };
+    if (stopped) return outcome(stopped);
     page = await exec(tabId, readFacebookGroupPage, [groupId]);
     if (page?.sorted === false || page?.sorting) confirmedSort = false;
-    if (page?.sorted === true && !page.sorting) confirmedSort = true;
-    if (!page || page.issue || !confirmedSort) {
+    if (!page || page.issue || (!confirmedSort && (page.sorted !== true || page.sorting))) {
       if (Date.now() - lastProgress >= GROUP_FEED_STALL_TIMEOUT_MS)
-        return { complete: false, issue: "feed_sort_unconfirmed", listingCount: selected.size };
+        return outcome("feed_sort_unconfirmed");
       await sleep(650);
       continue;
     }
-    const size = seenShares.size;
+    if (!confirmedSort) {
+      confirmedSort = true;
+      await exec(tabId, readFacebookGroupPage, [groupId, "top"]);
+      await sleep(650);
+      continue;
+    }
+    const size = candidates.length;
     for (const { author, listings } of page.posts) {
       if (!author || excluded.has(author)) continue;
       for (const id of listings) {
         const share = `${id}:${author}`;
         if (seenShares.has(share)) continue;
         seenShares.add(share);
-        pending.push({ id, author });
+        candidates.push({ id, author });
       }
     }
-    if (previous?.y !== page.y || previous?.height !== page.height || size !== seenShares.size)
+    if (candidates.length !== size) onProgress(candidates.length);
+    if (previous?.y !== page.y || previous?.height !== page.height || candidates.length !== size)
       lastProgress = Date.now();
     previous = page;
-    const feedStopped =
-      page.end ||
-      Date.now() - lastProgress >= GROUP_FEED_STALL_TIMEOUT_MS ||
-      Date.now() - started - readTime >= GROUP_FEED_SCAN_TIMEOUT_MS;
-    const remaining = GROUP_LISTING_LIMIT - selected.size;
-    if (pending.length && (pending.length >= remaining || feedStopped)) {
-      const batch = new Map();
-      for (const { id, author } of pending.splice(0, remaining)) {
-        if (selected.has(id)) continue;
-        if (!batch.has(id)) batch.set(id, new Set());
-        batch.get(id).add(author);
-      }
-      if (batch.size) {
-        const readingStarted = Date.now();
-        const result = await inspectListings(batch, selected.size);
-        const elapsed = Date.now() - readingStarted;
-        readTime += elapsed;
-        lastProgress += elapsed;
-        for (const id of result.accepted) selected.add(id);
-        if (result.issue)
-          return { complete: false, issue: result.issue, listingCount: selected.size };
-      }
-      continue;
-    }
-    if (feedStopped)
-      return {
-        complete: Boolean(page.end),
-        issue: page.end ? null : "feed_short",
-        listingCount: selected.size,
-      };
+    if (page.end) return outcome(null, true);
+    if (candidates.length >= GROUP_CANDIDATES_PER_PASS) return outcome();
+    if (Date.now() - lastProgress >= GROUP_FEED_STALL_TIMEOUT_MS) return outcome("feed_short");
     await exec(tabId, readFacebookGroupPage, [groupId, "scroll"]);
     await sleep(650);
   }
-  return { complete: true, issue: null, listingCount: selected.size };
+  return outcome("feed_short");
 }
 
 function groupAccessPause(last) {
@@ -392,31 +370,78 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
     reader = await chrome.windows.create({
       url: "about:blank",
       type: "popup",
-      focused: false,
-      width: 1000,
-      height: 1000,
+      focused: true,
+      width: 1050,
+      height: 1050,
     });
     const tabId = reader.tabs[0].id;
     trackImportReader(tabId, true);
     let blocked;
+    const plans = [];
+    const accessStopped = (issue) => ["rate_limited", "verification"].includes(issue);
+
+    async function collect(plan, index) {
+      const message = `Finding Marketplace links in Facebook group ${index + 1} of 3…`;
+      updateImportRun({ message, done: 0, total: undefined });
+      const result = await collectFacebookGroupLinks(
+        tabId,
+        plan.groupId,
+        excluded,
+        plan.seenShares,
+        (done) => updateImportRun({ message: `${message} ${done} links found` }),
+      );
+      plan.candidates.push(...result.candidates);
+      plan.issue = result.issue;
+      plan.end = result.end;
+      if (accessStopped(result.issue)) blocked = result.issue;
+      return result.candidates.length;
+    }
+
+    // Collect every group's rendered feed before opening Marketplace detail
+    // readers. The feed gets a visible tab while its pages load.
     for (const [index, groupId] of BLUEBIRD_IMPORT_GROUPS.entries()) {
-      updateImportRun({
-        message: `Reading Facebook group ${index + 1} of 3…`,
-        done: 0,
-        total: GROUP_LISTING_LIMIT,
+      const plan = { groupId, seenShares: new Set(), candidates: [], selected: new Set() };
+      plans.push(plan);
+      if (blocked) plan.issue = blocked;
+      else await collect(plan, index);
+    }
+
+    for (const [index, plan] of plans.entries()) {
+      let retriedShortFeed = false;
+      while (!blocked && plan.selected.size < GROUP_LISTING_LIMIT) {
+        if (!plan.candidates.length) {
+          if (plan.end || plan.issue === "access" || plan.issue === "feed_sort_unconfirmed") break;
+          if (plan.issue === "feed_short") {
+            if (retriedShortFeed) break;
+            retriedShortFeed = true;
+          }
+          await chrome.windows.update(reader.id, { focused: true });
+          if (!(await collect(plan, index)) || blocked) break;
+        }
+        const remaining = GROUP_LISTING_LIMIT - plan.selected.size;
+        const batch = new Map();
+        while (batch.size < remaining && plan.candidates.length) {
+          const { id, author } = plan.candidates.shift();
+          if (plan.selected.has(id)) continue;
+          if (!batch.has(id)) batch.set(id, new Set());
+          batch.get(id).add(author);
+        }
+        if (!batch.size) continue;
+        const result = await inspectListings(batch, index, plan.selected.size);
+        for (const id of result.accepted) plan.selected.add(id);
+        blocked = result.issue;
+      }
+      const listingCount = plan.selected.size;
+      const complete = listingCount === GROUP_LISTING_LIMIT;
+      run.groups.push({
+        groupId: plan.groupId,
+        listingCount,
+        complete,
+        issue: complete ? null : blocked || plan.issue || "feed_short",
       });
-      const result = blocked
-        ? { complete: false, issue: blocked, listingCount: 0 }
-        : await scanFacebookGroup(tabId, groupId, excluded, (batch, selected) =>
-            inspectListings(batch, index, selected),
-          );
-      blocked =
-        blockedSites.get("Facebook") ||
-        (["rate_limited", "verification"].includes(result.issue) ? result.issue : null);
-      if (blocked) run.accessIssue = blocked;
-      run.groups.push({ groupId, ...result, postCount: result.listingCount });
       await saveStatus();
     }
+    if (blocked) run.accessIssue = blocked;
     if (!blocked && run.groups.every((group) => group.issue !== "access")) run.accessIssue = null;
     run.phase = run.unread || run.groups.some((group) => !group.complete) ? "partial" : "completed";
     if (run.accessIssue) {
