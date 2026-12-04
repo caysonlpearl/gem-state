@@ -1,3 +1,4 @@
+import { dealerRvSubtype } from "./dealer-rv-types.ts";
 import { normalizeMarketCheckListing, type MarketCheckListing } from "./marketcheck-contract.ts";
 
 export const DEALER_FEED_ID =
@@ -21,12 +22,22 @@ export type PublishedFeedVehicle = Record<string, unknown> & { id: string; deale
 
 export function dealerFeedClassification(row: PublishedFeedVehicle) {
   const slug = row.category_slug;
+  // Older publication RPCs return cars-trucks for RVs while preserving the source body style.
+  const rvSubtype = dealerRvSubtype(row.vehicle_body_style);
   const categorySlug =
-    slug === "motorcycles" || slug === "powersports" || slug === "trailers" ? slug : "cars-trucks";
+    slug === "motorcycles" ||
+    slug === "powersports" ||
+    slug === "trailers" ||
+    slug === "rvs-campers"
+      ? slug
+      : rvSubtype
+        ? "rvs-campers"
+        : "cars-trucks";
   const categoryName = {
     motorcycles: "Motorcycles",
     powersports: "Powersports",
     trailers: "Trailers",
+    "rvs-campers": "RVs & Campers",
     "cars-trucks": "Cars & Trucks",
   }[categorySlug];
   const facts = row.item_details;
@@ -37,6 +48,7 @@ export function dealerFeedClassification(row: PublishedFeedVehicle) {
       if (typeof fact === "string" && fact.trim()) itemDetails[key] = fact.trim().slice(0, 80);
     }
   }
+  if (categorySlug === "rvs-campers" && rvSubtype) itemDetails.itemType ||= rvSubtype;
   return { categorySlug, categoryName, itemDetails };
 }
 

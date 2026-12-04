@@ -38,7 +38,9 @@ export function canIncludeDealerFeed(data: ClassifiedBrowseInput) {
     !data.sellerSlug &&
     (!data.group || data.group === "motors" || data.group === "recreational") &&
     (!data.category ||
-      ["cars-trucks", "motorcycles", "powersports", "trailers"].includes(data.category))
+      ["cars-trucks", "motorcycles", "powersports", "rvs-campers", "trailers"].includes(
+        data.category,
+      ))
   );
 }
 function cards(feed: Feed, data: ClassifiedBrowseInput): ClassifiedCard[] {
