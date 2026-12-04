@@ -15,6 +15,7 @@ import {
   type PendingImportReport,
 } from "@/lib/import-extension-status";
 import { UNREADABLE_REASON_LABELS } from "@/lib/fb-import-queue";
+import { sanitizeStagingFailures, STAGING_FAILURE_LABELS } from "@/lib/import-refresh";
 import { useImportStage } from "@/lib/use-import-stage";
 
 const groups = [
@@ -59,6 +60,7 @@ type GroupImportStatus = {
 };
 
 type GroupReport = { sourceProfileUrl: string; sellerName?: string; results: FbImportItemInput[] };
+type GroupSaveFailure = { sourceUrl: string; title: string; reason: string };
 
 const groupIssues: Record<string, string> = {
   date_unverified: "Facebook did not show dates for some sale posts",
@@ -119,6 +121,11 @@ export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: s
   });
   const status = statusQuery.data;
   const last = status?.last;
+  const reachedTarget =
+    last?.groups.length === groups.length &&
+    last.groups.every(
+      (group) => group.complete && (group.listingCount ?? 0) >= (last.targetPerGroup ?? 50),
+    );
   const unread = (last?.retryListings ?? []).filter(({ id }) => /^\d+$/.test(id));
   const pending = status?.pending ?? noPendingReports;
   const start = useMutation({
@@ -162,7 +169,7 @@ export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: s
     mutationFn: async (entries: PendingImportReport[]) =>
       await navigator.locks.request("bluebird-save-group-import", async () => {
         const exclusions = new Set(await fetchExclusions());
-        let unsaved = 0;
+        const failures: GroupSaveFailure[] = [];
         for (const entry of entries) {
           const { report } = await groupImportRequest<{ report: GroupReport | null }>(
             "report",
@@ -172,32 +179,47 @@ export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: s
           const blocked = exclusions.has(report.sourceProfileUrl);
           let staged = 0;
           let updated = 0;
-          let failed = false;
+          const failureCountBefore = failures.length;
           let batchId: string | undefined;
           if (!blocked) {
             for (let start = 0; start < report.results.length; start += 50) {
               try {
+                const items = report.results.slice(start, start + 50);
                 const result = await stage({
                   data: {
                     sourceProfileUrl: report.sourceProfileUrl,
                     sellerName: report.sellerName,
                     mode: "refresh",
                     authorized: true,
-                    items: report.results.slice(start, start + 50),
+                    items,
                     batchId,
                   },
                 });
                 batchId = result.batchId;
                 staged += result.staged;
                 updated += result.updated;
-                failed ||= result.failed > 0;
+                const reasons = sanitizeStagingFailures(result.failures, items.length);
+                for (const { rowIndex, reason } of reasons) {
+                  const { sourceUrl, title } = items[rowIndex];
+                  failures.push({ sourceUrl, title, reason });
+                }
+                if (result.failed > reasons.length) {
+                  failures.push({
+                    sourceUrl: report.sourceProfileUrl,
+                    title: report.sellerName || "Seller report",
+                    reason: "staging_write_failed",
+                  });
+                }
               } catch {
-                failed = true;
+                failures.push({
+                  sourceUrl: report.sourceProfileUrl,
+                  title: report.sellerName || "Seller report",
+                  reason: "request_interrupted",
+                });
               }
             }
           }
-          if (failed) unsaved++;
-          else
+          if (failures.length === failureCountBefore)
             await groupImportRequest("saved", {
               ...entry,
               staged,
@@ -205,15 +227,16 @@ export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: s
               skipped: blocked ? report.results.length : 0,
             });
         }
-        return unsaved;
+        return failures;
       }),
     onSettled: async () => {
       await refreshStatus();
       await queryClient.invalidateQueries({ queryKey: ["fb-import-profiles"] });
       await queryClient.invalidateQueries({ queryKey: ["fb-import-items"] });
     },
-    onSuccess: (unsaved) => {
-      if (unsaved) toast.error("Some group results could not be saved. Retry saving the scan.");
+    onSuccess: (failures) => {
+      if (failures.length)
+        toast.error("Some group results could not be saved. See the details below.");
     },
     onError: (error) => toast.error(error.message),
   });
@@ -320,7 +343,12 @@ export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: s
           )}
           {last && last.phase !== "running" && (
             <p className="text-xs" role="status">
-              {last.phase === "completed" ? "Scan finished." : (last.message ?? "Scan incomplete.")}{" "}
+              {last.message ??
+                (reachedTarget
+                  ? "All three groups reached the target."
+                  : last.phase === "completed"
+                    ? "Scan finished."
+                    : "Scan incomplete.")}{" "}
               {last.found != null &&
                 `${last.found} Marketplace links ${last.targetPerGroup ? "checked" : "found"} · `}
               {last.staged} new · {last.updated} updates queued
@@ -362,6 +390,35 @@ export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: s
               Some earlier results are saved in Chrome. A new scan checks them with the vehicle
               filter.
             </p>
+          )}
+          {!!pending.length && !!save.data?.length && (
+            <details className="text-xs">
+              <summary className="cursor-pointer font-medium">
+                Listings that couldn’t be saved
+              </summary>
+              <ul className="mt-1 space-y-1">
+                {save.data.map(({ sourceUrl, title, reason }, index) => (
+                  <li key={`${sourceUrl}-${index}`}>
+                    {/^https:\/\/www\.facebook\.com\/marketplace\/(?:item|profile)\/\d+\/$/.test(
+                      sourceUrl,
+                    ) ? (
+                      <a
+                        className="underline underline-offset-2"
+                        href={sourceUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {title}
+                      </a>
+                    ) : (
+                      title
+                    )}
+                    {" · "}
+                    {STAGING_FAILURE_LABELS[reason]}
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
           {!!pending.length && (
             <Button
