@@ -476,6 +476,15 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
+  const vehicleHeading = /^About this vehicle[ \t]*$/im;
+  const sellerDescription = /^Seller['’]s description[ \t]*$/im;
+  function hasVehicleDetails(text) {
+    return (
+      vehicleHeading.test(text) &&
+      sellerDescription.test(text) &&
+      /Location is approximate/i.test(text)
+    );
+  }
   function findDetailsBlock() {
     const candidates = Array.from(document.querySelectorAll("*")).filter((el) =>
       (groupPosters
@@ -496,6 +505,7 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
         if (
           (/Condition/.test(text) && /Details/.test(text)) ||
           (/(?:Unit|Property) Details/i.test(text) && /Description/.test(text)) ||
+          hasVehicleDetails(text) ||
           (/^Details$/m.test(text) && /Location is approximate/.test(text))
         )
           return node;
@@ -523,6 +533,7 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
       block &&
       (conditionLineValue(block) ||
         /(?:Unit|Property) Details/i.test(block.innerText) ||
+        hasVehicleDetails(block.innerText) ||
         (/^Details$/m.test(block.innerText) && /Location is approximate/.test(block.innerText)))
     )
       break;
@@ -551,31 +562,39 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
       ? lines[conditionIdx + 1]
       : "";
   const locationIdx = lines.findIndex((l) => /Location is approximate/i.test(l));
+  const vehicleDescriptionIdx = hasVehicleDetails(block.innerText)
+    ? lines.findIndex((line) => sellerDescription.test(line))
+    : -1;
   const descLines =
-    conditionLineIdx >= 0
+    vehicleDescriptionIdx >= 0
       ? lines.slice(
-          conditionLineIdx + (inlineCondition ? 1 : 2),
-          locationIdx >= 0 ? locationIdx : lines.length,
+          vehicleDescriptionIdx + 1,
+          locationIdx > vehicleDescriptionIdx ? locationIdx : lines.length,
         )
-      : (() => {
-          const propertyStart = lines.findIndex((l) => /^(?:Unit|Property) Details$/i.test(l));
-          const detailsStart = lines.findIndex((l) => /^Details$/i.test(l));
-          const start =
-            propertyStart >= 0 ? propertyStart : detailsStart >= 0 ? detailsStart + 1 : -1;
-          if (start < 0) return [];
-          const stop = lines.findIndex(
-            (l, i) =>
-              i > start &&
-              /^(?:Getting Around|Nearby Schools|Seller information|Seller details|See more)$/i.test(
-                l,
-              ),
-          );
-          const end = stop < 0 ? lines.length : stop;
-          return lines.slice(
-            start,
-            propertyStart < 0 && locationIdx >= start ? Math.min(end, locationIdx) : end,
-          );
-        })();
+      : conditionLineIdx >= 0
+        ? lines.slice(
+            conditionLineIdx + (inlineCondition ? 1 : 2),
+            locationIdx >= 0 ? locationIdx : lines.length,
+          )
+        : (() => {
+            const propertyStart = lines.findIndex((l) => /^(?:Unit|Property) Details$/i.test(l));
+            const detailsStart = lines.findIndex((l) => /^Details$/i.test(l));
+            const start =
+              propertyStart >= 0 ? propertyStart : detailsStart >= 0 ? detailsStart + 1 : -1;
+            if (start < 0) return [];
+            const stop = lines.findIndex(
+              (l, i) =>
+                i > start &&
+                /^(?:Getting Around|Nearby Schools|Seller information|Seller details|See more)$/i.test(
+                  l,
+                ),
+            );
+            const end = stop < 0 ? lines.length : stop;
+            return lines.slice(
+              start,
+              propertyStart < 0 && locationIdx >= start ? Math.min(end, locationIdx) : end,
+            );
+          })();
   const description = descLines.join("\n\n").trim();
 
   // A sold listing shows a standalone "Sold" badge at the top of this block
@@ -583,7 +602,7 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
   // header lines above "Details" are checked, so a description that happens
   // to contain the word "sold" can't trigger this. It's no longer for sale,
   // and Bluebird marks its copy sold rather than just taking it down.
-  const detailsIdx = lines.findIndex((l) => l === "Details");
+  const detailsIdx = lines.findIndex((l) => l === "Details" || vehicleHeading.test(l));
   const headerLines = detailsIdx >= 0 ? lines.slice(0, detailsIdx) : lines.slice(0, 6);
   if (headerLines.some((l) => /^sold$/i.test(l))) return { unavailable: true, sold: true };
 

@@ -14,6 +14,7 @@ import {
   type ImportRunStatus,
   type PendingImportReport,
 } from "@/lib/import-extension-status";
+import { UNREADABLE_REASON_LABELS } from "@/lib/fb-import-queue";
 import { useImportStage } from "@/lib/use-import-stage";
 
 const groups = [
@@ -41,6 +42,7 @@ type GroupImportStatus = {
     }[];
     found?: number;
     unread?: number;
+    retryListings?: { id: string; reason?: string }[];
     unmatched?: number;
     withoutSeller?: number;
     unavailable?: number;
@@ -57,6 +59,8 @@ type GroupReport = { sourceProfileUrl: string; sellerName?: string; results: FbI
 const groupIssues: Record<string, string> = {
   date_unverified: "Facebook did not show dates for some sale posts",
   access: "Could not open the group feed",
+  feed_incomplete: "Could not confirm the full 24-hour window",
+  feed_sort_unconfirmed: "Could not confirm the group was sorted by newest post",
   verification: "Check your Facebook login or verification",
   rate_limited: "Facebook paused access",
 };
@@ -110,6 +114,7 @@ export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: s
   });
   const status = statusQuery.data;
   const last = status?.last;
+  const unread = (last?.retryListings ?? []).filter(({ id }) => /^\d+$/.test(id));
   const pending = status?.pending ?? noPendingReports;
   const start = useMutation({
     mutationFn: async (daily: boolean) => {
@@ -245,6 +250,9 @@ export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: s
                   {result.complete
                     ? `${result.postCount} recent posts checked`
                     : (groupIssues[result.issue ?? ""] ?? "Scan incomplete")}
+                  {!result.complete &&
+                    result.postCount > 0 &&
+                    ` · ${result.postCount} recent posts checked`}
                   {!!result.unverifiedDates && ` (${result.unverifiedDates})`}
                 </span>
               )}
@@ -306,6 +314,7 @@ export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: s
           {last && last.phase !== "running" && (
             <p className="text-xs" role="status">
               {last.phase === "completed" ? "Scan finished." : (last.message ?? "Scan incomplete.")}{" "}
+              {last.found != null && `${last.found} Marketplace listings found · `}
               {last.staged} new · {last.updated} updates queued
               {Boolean(last.unread) && ` · ${last.unread} unread`}
               {Boolean((last.unmatched ?? 0) + (last.withoutSeller ?? 0)) &&
@@ -313,6 +322,31 @@ export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: s
               {Boolean(last.unavailable) && ` · ${last.unavailable} unavailable`}
               {Boolean(last.otherPosts) && ` · ${last.otherPosts} posts without Marketplace links`}
             </p>
+          )}
+          {last && last.phase !== "running" && unread.length > 0 && (
+            <details className="text-xs">
+              <summary className="cursor-pointer font-medium">
+                Listings that couldn’t be read
+              </summary>
+              <ul className="mt-1 space-y-1">
+                {unread.map(({ id, reason }) => (
+                  <li key={id}>
+                    <a
+                      className="underline underline-offset-2"
+                      href={`https://www.facebook.com/marketplace/item/${id}/`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Facebook listing {id}
+                    </a>
+                    {" · "}
+                    {reason && Object.hasOwn(UNREADABLE_REASON_LABELS, reason)
+                      ? UNREADABLE_REASON_LABELS[reason]
+                      : "Reason unavailable"}
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
           {!!pending.length && (
             <Button
