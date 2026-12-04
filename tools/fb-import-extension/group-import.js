@@ -20,35 +20,52 @@ function groupImportClock(now = new Date()) {
   return { day: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
 }
 
-function groupPostTime(label, now) {
+function groupPostDateRange(label, now) {
   const text = label
     .replace(/[\u034f\u200b-\u200f]/g, "")
     .trim()
     .replace(/\s+/g, " ")
     .replace(/^an?\s+(?=(?:minute|hour|day|week)\b)/i, "1 ");
-  if (/^just now$/i.test(text)) return now;
+  if (/^just now$/i.test(text)) return { earliest: now - 60_000, latest: now };
   if (/^\d{4}-\d{2}-\d{2}T/.test(text)) {
     const timestamp = Date.parse(text);
-    return Number.isFinite(timestamp) ? timestamp : null;
+    return Number.isFinite(timestamp) ? { earliest: timestamp, latest: timestamp } : null;
   }
   const relative = text.match(
     /^(\d+)\s*(m(?:in(?:ute)?s?)?|h(?:r|our)?s?|d(?:ay)?s?|w(?:k|eek)?s?)(?:\s+ago)?$/i,
   );
   if (relative) {
     const hours = { m: 1 / 60, h: 1, d: 24, w: 168 };
-    // Relative labels round down. Use the latest possible time for a cutoff.
-    return now - Number(relative[1]) * hours[relative[2][0].toLowerCase()] * GROUP_HOUR_MS;
+    const unit = hours[relative[2][0].toLowerCase()] * GROUP_HOUR_MS;
+    const latest = now - Number(relative[1]) * unit;
+    return { earliest: latest - unit, latest };
   }
-  if (/^yesterday\b/i.test(text)) return now - 12 * GROUP_HOUR_MS;
-  if (/^[A-Za-z]{3,9}\s+\d{1,2}(?:,?\s+\d{4})?(?:\s+at\s+.+)?$/.test(text)) {
-    const date = text.split(/\s+at\s+/)[0];
-    const assumedYear = !/\d{4}$/.test(date);
-    let timestamp = Date.parse(assumedYear ? `${date}, ${new Date(now).getFullYear()}` : date);
-    if (assumedYear && timestamp > now)
-      timestamp = Date.parse(`${date}, ${new Date(now).getFullYear() - 1}`);
-    return Number.isFinite(timestamp) ? timestamp + 24 * GROUP_HOUR_MS : null;
+  const [dateText, time] = text.split(/\s+at\s+/i);
+  const date = new Date(now);
+  date.setHours(0, 0, 0, 0);
+  if (/^yesterday$/i.test(dateText)) {
+    date.setDate(date.getDate() - 1);
+  } else if (!/^today$/i.test(dateText)) {
+    const day = dateText.replace(/^[A-Za-z]+,\s+/, "");
+    if (!/^[A-Za-z]{3,9}\s+\d{1,2}(?:,?\s+\d{4})?$/.test(day)) return null;
+    const assumedYear = !/\d{4}$/.test(day);
+    date.setTime(Date.parse(assumedYear ? `${day}, ${date.getFullYear()}` : day));
+    if (assumedYear && date.getTime() > now) date.setFullYear(date.getFullYear() - 1);
   }
-  return null;
+  if (!Number.isFinite(date.getTime())) return null;
+  if (time) {
+    const clock = time.match(/^(\d{1,2}):(\d{2})(?:\s*([ap]m))?$/i);
+    if (!clock) return null;
+    const hour = clock[3]
+      ? (Number(clock[1]) % 12) + (/pm/i.test(clock[3]) ? 12 : 0)
+      : Number(clock[1]);
+    if (Number(clock[1]) > (clock[3] ? 12 : 23) || Number(clock[2]) > 59) return null;
+    date.setHours(hour, Number(clock[2]));
+    return { earliest: date.getTime(), latest: date.getTime() + 60_000 };
+  }
+  const earliest = date.getTime();
+  date.setDate(date.getDate() + 1);
+  return { earliest, latest: Math.min(date.getTime(), now) };
 }
 
 // Only rendered posts in the feed. Member lists, highlights, comments and
@@ -174,29 +191,22 @@ function readFacebookGroupPage(groupId, action = "read", postId) {
   };
 }
 
-function selectGroupPosts(posts, since, now, priorHead) {
-  const matches = posts
-    .map((post, index) => (priorHead.includes(post.postId) ? index : -1))
-    .filter((index) => index >= 0);
-  const previousHead = matches.length >= 2 ? matches[0] : -1;
-  const dated = posts.map((post) => groupPostTime(post.label, now));
-  const lastRecent = dated.findLastIndex((date) => date !== null && date >= since);
-  const eligible = posts.filter((_, index) =>
-    dated[index] !== null ? dated[index] >= since : index < Math.max(previousHead, lastRecent),
-  );
-  const older = dated.findIndex(
-    (date, index) => index > lastRecent && date !== null && date < since,
-  );
-  const end = previousHead >= 0 ? previousHead : older;
+function selectGroupPosts(posts, since, now) {
+  const dated = posts.map((post) => groupPostDateRange(post.label, now));
+  const recent = (date) => date !== null && date.earliest >= since && date.earliest <= now;
+  const old = (date) => date !== null && date.latest <= since && date.earliest < since;
+  const lastRecent = dated.findLastIndex(recent);
+  const isEligible = (_, index) =>
+    recent(dated[index]) ||
+    (index < lastRecent && !old(dated[index]) && (dated[index]?.earliest ?? 0) <= now);
+  const eligible = posts.filter(isEligible);
+  const older = dated.findIndex((date, index) => index > lastRecent && old(date));
   const unverified = posts
-    .slice(0, end < 0 ? posts.length : end)
+    .slice(0, older < 0 ? posts.length : older)
     .filter(
-      (post, index) =>
-        post.listings?.length &&
-        dated[index] === null &&
-        index >= Math.max(previousHead, lastRecent),
+      (post, index) => post.listings?.length && !old(dated[index]) && !isEligible(post, index),
     );
-  return { eligible, metCheckpoint: previousHead >= 0, metDateBoundary: older >= 0, unverified };
+  return { eligible, metDateBoundary: older >= 0, unverified };
 }
 
 function facebookTemporaryBlockInPage() {
@@ -235,13 +245,13 @@ async function readFacebookGroupPostDate(tabId, groupId, postId) {
     const label = await exec(tabId, readFacebookGroupPage, [groupId, "post-date", postId]).catch(
       () => "",
     );
-    if (groupPostTime(label, Date.now()) !== null) return { label };
+    if (groupPostDateRange(label, Date.now()) !== null) return { label };
     await sleep(600);
   }
   return {};
 }
 
-async function scanFacebookGroup(tabId, dateTabId, groupId, since, priorHead) {
+async function scanFacebookGroup(tabId, dateTabId, groupId, since) {
   const url = `https://www.facebook.com/groups/${groupId}/`;
   await chrome.tabs.update(tabId, { url });
   const ready = await waitForPage(
@@ -291,8 +301,8 @@ async function scanFacebookGroup(tabId, dateTabId, groupId, since, priorHead) {
       }
     }
     const currentPosts = [...posts.values()];
-    const window = selectGroupPosts(currentPosts, since, scanStarted, priorHead);
-    if (window.metCheckpoint || (window.metDateBoundary && !window.unverified.length)) {
+    const window = selectGroupPosts(currentPosts, since, scanStarted);
+    if (window.metDateBoundary && !window.unverified.length) {
       reachedDate = true;
       break;
     }
@@ -326,7 +336,10 @@ async function scanFacebookGroup(tabId, dateTabId, groupId, since, priorHead) {
     await sleep(650);
   }
   const collected = [...posts.values()];
-  const { eligible, unverified } = selectGroupPosts(collected, since, scanStarted, priorHead);
+  const { eligible, unverified } = selectGroupPosts(collected, since, scanStarted);
+  const anchor = eligible
+    .map((post) => groupPostDateRange(post.label, scanStarted)?.earliest)
+    .findLast((earliest) => earliest >= since && earliest <= scanStarted);
   const unverifiedDates = unverified.length;
   const complete = reachedDate && unverifiedDates === 0;
   return {
@@ -338,17 +351,18 @@ async function scanFacebookGroup(tabId, dateTabId, groupId, since, priorHead) {
         : unverifiedDates
           ? "date_unverified"
           : issue,
-    posts: eligible,
+    posts: eligible.map((post) => {
+      const earliest = groupPostDateRange(post.label, scanStarted)?.earliest;
+      const sharedAfter = earliest >= since ? earliest : (anchor ?? since);
+      return { ...post, retryUntil: sharedAfter + 24 * GROUP_HOUR_MS };
+    }),
     unverifiedDates,
-    head: collected
-      .slice(0, 16)
-      .map((post) => post.postId)
-      .filter(Boolean),
   };
 }
 
 function groupListingCandidates(groups, excluded) {
   const candidates = new Map();
+  const expires = new Map();
   let withoutSeller = 0;
   let otherPosts = 0;
   for (const group of groups) {
@@ -365,10 +379,12 @@ function groupListingCandidates(groups, excluded) {
       for (const id of post.listings) {
         if (!candidates.has(id)) candidates.set(id, new Set());
         candidates.get(id).add(post.author);
+        if (post.retryUntil)
+          expires.set(id, Math.min(expires.get(id) ?? Infinity, post.retryUntil));
       }
     }
   }
-  return { candidates, withoutSeller, otherPosts };
+  return { candidates, expires, withoutSeller, otherPosts };
 }
 
 function groupAccessPause(last) {
@@ -402,7 +418,6 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
   let reader;
   let dateReader;
   try {
-    const prior = new Map((last?.groups ?? []).map((summary) => [summary.groupId, summary]));
     reader = await chrome.windows.create({
       url: "about:blank",
       type: "popup",
@@ -428,14 +443,10 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
         done: index,
         total: 3,
       });
-      const { coveredAt, head = [] } = prior.get(groupId) ?? {};
-      const since = Math.max(
-        Date.parse("2026-12-02T00:12:00Z"),
-        coveredAt ? coveredAt - 12 * GROUP_HOUR_MS : startedAt - 36 * GROUP_HOUR_MS,
-      );
+      const since = Math.max(Date.parse("2026-12-02T00:12:00Z"), startedAt - 24 * GROUP_HOUR_MS);
       const data = blocked
         ? { complete: false, issue: blocked, posts: [] }
-        : await scanFacebookGroup(tabId, dateTabId, groupId, since, head).catch(() => ({
+        : await scanFacebookGroup(tabId, dateTabId, groupId, since).catch(() => ({
             complete: false,
             issue: "access",
             posts: [],
@@ -448,8 +459,6 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
         complete: data.complete,
         issue: data.issue,
         postCount: data.posts.length,
-        coveredAt,
-        head: data.head?.length ? data.head : head,
         unverifiedDates: data.unverifiedDates ?? 0,
       });
       await saveStatus();
@@ -463,12 +472,17 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
     if (!blocked && run.groups.every((group) => group.issue !== "access")) run.accessIssue = null;
 
     const excluded = new Set(exclusions);
-    const { candidates, withoutSeller, otherPosts } = groupListingCandidates(groups, excluded);
-    for (const { id, authors } of run.retryListings) {
+    const { candidates, expires, withoutSeller, otherPosts } = groupListingCandidates(
+      groups,
+      excluded,
+    );
+    for (const { id, authors, expiresAt } of run.retryListings) {
+      if (!(expiresAt > startedAt)) continue;
       for (const author of authors) {
         if (excluded.has(author)) continue;
         if (!candidates.has(id)) candidates.set(id, new Set());
         candidates.get(id).add(author);
+        expires.set(id, Math.min(expires.get(id) ?? Infinity, expiresAt));
       }
     }
     Object.assign(run, {
@@ -490,9 +504,13 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
         sourceAccessCheck: facebookGroupAccessIssue,
       };
     });
-    // Keep candidate IDs even if Chrome stops during the detail phase. A
-    // later scan can checkpoint the group without losing unread listings.
-    run.retryListings = [...candidates].map(([id, authors]) => ({ id, authors: [...authors] }));
+    // Keep unread candidates until their verified group share leaves the
+    // 24-hour window, including when Chrome stops during the detail phase.
+    run.retryListings = [...candidates].map(([id, authors]) => ({
+      id,
+      authors: [...authors],
+      expiresAt: expires.get(id),
+    }));
     await saveStatus();
     if (blocked || run.accessIssue) run.unread = jobs.length;
     if (!blocked && !run.accessIssue && jobs.length) {
@@ -567,7 +585,6 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
       run.message =
         "Facebook paused access. Daily scans will wait until you run a group scan after restoring access.";
     }
-    for (const group of run.groups) if (group.complete) group.coveredAt = startedAt;
   } catch {
     run.phase = "failed";
     run.message = "Chrome stopped the Facebook group scan early.";
@@ -587,7 +604,7 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
 if (typeof module !== "undefined")
   module.exports = {
     groupImportClock,
-    groupPostTime,
+    groupPostDateRange,
     groupListingCandidates,
     selectGroupPosts,
     groupAccessPause,

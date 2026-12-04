@@ -12,7 +12,7 @@ runInNewContext(workerScript, context);
 
 const {
   groupImportClock,
-  groupPostTime,
+  groupPostDateRange,
   groupListingCandidates,
   selectGroupPosts,
   groupAccessPause,
@@ -28,27 +28,23 @@ test("daily group scans follow Boise time in winter and summer", () => {
   }
 });
 
-test("the first group scan uses date evidence and later scans can match prior posts", () => {
+test("group shares use the rolling 24-hour cutoff and account for rounded timestamps", () => {
   const now = Date.parse("2026-12-03T22:30:00Z");
   const cutoff = now - 24 * 60 * 60 * 1000;
-  assert.equal(groupPostTime("7\u034fm\u034f", now), now - 7 * 60 * 1000);
-  assert.equal(groupPostTime("Just\u00a0now", now), now);
-  assert.equal(groupPostTime("an hour ago", now), now - 60 * 60 * 1000);
-  assert.equal(groupPostTime("2026-12-02T13:00:00Z", now), Date.parse("2026-12-02T13:00:00Z"));
-  assert.equal(groupPostTime("Loading", now), null);
+  assert.equal(groupPostDateRange("7\u034fm\u034f", now).latest, now - 7 * 60 * 1000);
+  assert.equal(groupPostDateRange("Just\u00a0now", now).latest, now);
+  assert.equal(groupPostDateRange("an hour ago", now).latest, now - 60 * 60 * 1000);
+  assert.equal(groupPostDateRange("Loading", now), null);
 
   const posts = [
     { postId: "10", label: "" },
-    { postId: "11", label: "1h" },
-    { postId: "12", label: "" },
-    { postId: "13", label: "" },
-    { postId: "14", label: "3d" },
+    { postId: "11", label: "23h" },
+    { postId: "12", label: "2026-12-02T22:30:00Z" },
+    { postId: "13", label: "24h" },
+    { postId: "14", label: "2026-12-02T22:29:59Z" },
   ];
-  assert.deepEqual(local(selectGroupPosts(posts, cutoff, now, []).eligible), posts.slice(0, 2));
-  assert.equal(selectGroupPosts(posts, cutoff, now, ["13"]).metCheckpoint, false);
-  assert.deepEqual(local(selectGroupPosts(posts, cutoff, now, ["13", "14"])), {
+  assert.deepEqual(local(selectGroupPosts(posts, cutoff, now)), {
     eligible: posts.slice(0, 3),
-    metCheckpoint: true,
     metDateBoundary: true,
     unverified: [],
   });
@@ -64,10 +60,10 @@ test("a permalink date verifies a sale card hidden behind the feed's timestamp p
     { postId: "13", label: "2d", listings: ["503"] },
     { postId: "14", label: "", listings: ["504"] },
   ];
-  const before = selectGroupPosts(posts, since, now, []);
+  const before = selectGroupPosts(posts, since, now);
   assert.deepEqual(local(before.unverified), posts.slice(1, 3));
   posts[2].label = "9h";
-  const after = selectGroupPosts(posts, since, now, []);
+  const after = selectGroupPosts(posts, since, now);
   assert.deepEqual(local(after.eligible), posts.slice(0, 3));
   assert.deepEqual(local(after.unverified), []);
   assert.equal(after.metDateBoundary, true);
@@ -148,7 +144,9 @@ test("an undated group card produces a saved listing report once the post date i
     },
   };
   await runInNewContext(
-    `${workerScript}\nrunFacebookGroupImport("https://onbluebird.com", "fixture", [], null);`,
+    `${workerScript}\nrunFacebookGroupImport("https://onbluebird.com", "fixture", [], {
+      retryListings: [{ id: "500", authors: ["111"], expiresAt: Date.now() - 1 }],
+    });`,
     worker,
   );
   assert.equal(postDatesRead, 3);
