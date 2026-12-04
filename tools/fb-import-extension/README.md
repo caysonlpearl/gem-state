@@ -1,4 +1,4 @@
-# Bluebird Listing Import 1.5.20
+# Bluebird Listing Import 1.5.21
 
 The Chrome extension reads authorized listings in the operator's browser session. Seller imports run on demand. Bluebird admins can also enable a daily scan of the three configured groups. Publication happens in Bluebird's review queue.
 
