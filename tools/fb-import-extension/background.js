@@ -605,7 +605,11 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
       seller && new URL(seller.href).pathname.match(/^\/marketplace\/profile\/(\d+)\/?$/)?.[1];
     if (!sellerId) return { incomplete: true, unreadableReason: "seller_profile_missing" };
     if (!groupPosters.includes(sellerId)) return { sellerMismatch: true };
-    const price = lines.find((line) => /^\$[\d,.]+(?:\s*\/\s*month)?$|^free$/i.test(line));
+    const price = lines.find((line) =>
+      /^(?:\$[\d,]+(?:\.\d{1,2})?(?:\s*\$[\d,.]+)?(?:\s*\/\s*(?:month|mo|week|day))?|free)$/i.test(
+        line,
+      ),
+    );
     const title = document.querySelector('h1, [role="heading"][aria-level="1"]')?.innerText.trim();
     if (!price || !title) return { incomplete: true };
     const locationLine = lines.find((line) => /Location is approximate/i.test(line));
@@ -623,7 +627,7 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
       title,
       priceCents: /^free$/i.test(price)
         ? 0
-        : Math.round(Number(price.replace(/[^\d.]/g, "")) * 100),
+        : Math.round(Number(price.match(/^\$([\d,]+(?:\.\d{1,2})?)/)[1].replace(/,/g, "")) * 100),
       sourceProfileUrl: `https://www.facebook.com/marketplace/profile/${sellerId}/`,
       sellerName,
       city: place?.[1],

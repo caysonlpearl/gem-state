@@ -171,7 +171,10 @@ function readFailure(reason) {
 }
 
 /** One bounded pool for a whole import or a mixed-source Refresh all. */
-async function readListingJobs(jobs, { onItemDone, blockedSites = new Map() } = {}) {
+async function readListingJobs(
+  jobs,
+  { onItemDone, blockedSites = new Map(), concurrency = LISTING_READER_CONCURRENCY } = {},
+) {
   const queue = jobs.slice();
   let humanGate = null;
   async function worker() {
@@ -198,6 +201,7 @@ async function readListingJobs(jobs, { onItemDone, blockedSites = new Map() } = 
           withPhotos,
           notify,
           settleMs,
+          sourceAccessCheck,
         } = job;
         let requeued = false;
         try {
@@ -206,7 +210,7 @@ async function readListingJobs(jobs, { onItemDone, blockedSites = new Map() } = 
           if (!expected) throw readFailure("unsupported_url");
           const matches = (url) => idOf(url) === expected;
           const redirectedPageReady =
-            siteName === "Facebook" && withPhotos === false
+            siteName === "Facebook" && (withPhotos === false || sourceAccessCheck)
               ? async (tab) =>
                   !tab.pendingUrl &&
                   isFacebookMarketplaceLanding(tab.url) &&
@@ -229,20 +233,27 @@ async function readListingJobs(jobs, { onItemDone, blockedSites = new Map() } = 
             await chrome.tabs.update(tabId, { url: item.sourceUrl });
             return waitForListing();
           };
-          if (!(await open())) throw readFailure("page_timeout");
+          const opened = await open();
+          if (!opened && !sourceAccessCheck) throw readFailure("page_timeout");
           const checkAccess = async () => {
-            const reason = await exec(tabId, readerAccessRestriction).catch(() => null);
-            if (reason !== "rate_limited") return;
+            const reason = sourceAccessCheck
+              ? await sourceAccessCheck(tabId)
+              : await exec(tabId, readerAccessRestriction).catch(() => null);
+            if (reason !== "rate_limited" && reason !== "verification") return;
             if (!blockedSites.has(siteName))
               notify?.(
-                `${siteName} paused access because of too many requests. Stopping this source; wait before trying again. Unread listings stay unchanged.`,
+                reason === "rate_limited"
+                  ? `${siteName} paused access because of too many requests. Stopping this source; wait before trying again. Unread listings stay unchanged.`
+                  : `${siteName} requested verification. The group scan stopped.`,
               );
             blockedSites.set(siteName, reason);
             throw readFailure(reason);
           };
           await checkAccess();
+          if (!opened) throw readFailure("page_timeout");
           let askedForVerification = false;
           const verifyListing = async () => {
+            if (sourceAccessCheck) throw readFailure("challenge_detected");
             if (askedForVerification) throw readFailure("challenge_detected");
             askedForVerification = true;
             // Only one reader can prompt the operator at a time.
@@ -352,7 +363,7 @@ async function readListingJobs(jobs, { onItemDone, blockedSites = new Map() } = 
         length: Math.min(
           jobs.every((job) => job.siteName === "Vinted" || job.siteName === "KSL")
             ? 1
-            : LISTING_READER_CONCURRENCY,
+            : concurrency,
           queue.length,
         ),
       },
