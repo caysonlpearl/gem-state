@@ -290,7 +290,10 @@ async function scanFacebookGroup(tabId, dateTabId, groupId, since) {
       break;
     }
     page = await exec(tabId, readFacebookGroupPage, [groupId]);
-    if (!page?.sorted) break;
+    if (!page?.sorted) {
+      issue = "feed_sort_unconfirmed";
+      break;
+    }
     const size = posts.size;
     for (const post of page.posts) {
       const key =
@@ -471,6 +474,7 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
     dateReader = null;
     if (!blocked && run.groups.every((group) => group.issue !== "access")) run.accessIssue = null;
 
+    const priorRetries = new Map(run.retryListings.map((listing) => [listing.id, listing]));
     const excluded = new Set(exclusions);
     const { candidates, expires, withoutSeller, otherPosts } = groupListingCandidates(
       groups,
@@ -510,9 +514,13 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
       id,
       authors: [...authors],
       expiresAt: expires.get(id),
+      reason: priorRetries.get(id)?.reason,
     }));
     await saveStatus();
-    if (blocked || run.accessIssue) run.unread = jobs.length;
+    if (blocked || run.accessIssue) {
+      run.unread = jobs.length;
+      for (const listing of run.retryListings) listing.reason = run.accessIssue;
+    }
     if (!blocked && !run.accessIssue && jobs.length) {
       let done = 0;
       const blockedSites = new Map();
@@ -530,12 +538,16 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
       });
       run.accessIssue = blockedSites.get("Facebook") ?? null;
       const reports = new Map();
-      const retry = new Set();
+      const retry = new Map();
       for (const { item } of jobs) {
         if (item.sellerMismatch) run.unmatched++;
         else if (item.unavailable) run.unavailable++;
         else if (item.unreadable || !item.sourceProfileUrl || !item.photoUrls?.length) {
-          retry.add(listingIdFromUrl(item.sourceUrl));
+          retry.set(
+            listingIdFromUrl(item.sourceUrl),
+            item.unreadableReason ||
+              (item.sourceProfileUrl ? "photos_missing" : "seller_profile_missing"),
+          );
           run.unread++;
         } else {
           const {
@@ -577,7 +589,10 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
           journal.pending.push({ requestId, report });
         }
       });
-      run.retryListings = run.retryListings.filter((listing) => retry.has(listing.id));
+      run.retryListings = run.retryListings.flatMap((listing) => {
+        const reason = retry.get(listing.id);
+        return reason ? [{ ...listing, reason }] : [];
+      });
     }
     run.phase = run.unread || run.groups.some((group) => !group.complete) ? "partial" : "completed";
     if (run.accessIssue) {

@@ -191,6 +191,63 @@ test("Facebook group imports use the listing's heading instead of the Notificati
   assert.equal(missing.unreadableReason, "listing_title_missing");
 });
 
+test("Facebook vehicle layouts are readable in group scans and seller refreshes", async () => {
+  const title = { innerText: "2027 Honda crf 110f", getClientRects: () => [{}] };
+  const description = "Brand new Honda dirt bike.";
+  const block = {
+    innerText: [
+      title.innerText,
+      "$3,099",
+      "Listed today",
+      "About this vehicle",
+      "Exterior color: Red",
+      "Seller’s description",
+      description,
+      "Rupert, ID · Location is approximate",
+    ].join("\n"),
+    parentElement: null,
+    querySelectorAll: () => [title],
+  };
+  const price = { children: [], textContent: "$3,099", parentElement: block };
+  const seller = {
+    innerText: "Seller details",
+    href: "https://www.facebook.com/marketplace/profile/111/",
+    getClientRects: () => [{}],
+  };
+  const document = {
+    body: { innerText: `Notifications\n${block.innerText}` },
+    querySelector: (selector) =>
+      selector.includes("Product photo") ? { src: "https://example.test/honda.jpg" } : null,
+    querySelectorAll: (selector) =>
+      selector === "*" ? [price] : selector.includes("/marketplace/profile/") ? [seller] : [],
+  };
+  const c = vm.createContext({ document, URL, setTimeout, Date });
+  const src = load("background.js");
+  vm.runInContext(
+    src.slice(
+      src.indexOf("async function extractListingDetailsInPage"),
+      src.indexOf("\nfunction listingIdFromUrl"),
+    ),
+    c,
+  );
+  const group = await c.extractListingDetailsInPage(true, ["111"]);
+  assert.equal(group.title, title.innerText);
+  assert.equal(group.priceCents, 309900);
+  assert.equal(group.description, description);
+  assert.equal(group.city, "Rupert");
+  assert.equal(group.state, "ID");
+  assert.equal(group.photoUrls[0], "https://example.test/honda.jpg");
+  assert.equal((await c.extractListingDetailsInPage(true, ["222"])).sellerMismatch, true);
+
+  block.innerText = block.innerText.replace("Seller’s description", "Seller's description");
+  const refresh = await c.extractListingDetailsInPage(false);
+  assert.equal(refresh.title, title.innerText);
+  assert.equal(refresh.priceCents, 309900);
+  assert.equal(refresh.description, description);
+  block.innerText = `Sold\n${block.innerText}`;
+  assert.equal((await c.extractListingDetailsInPage(false)).sold, true);
+});
+
 test("a matching interactive document is readable even if ads keep the Chrome tab loading", async () => {
   for (const sameDocument of [true, false]) {
     let listeners = 0;
