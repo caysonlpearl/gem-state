@@ -1,3 +1,4 @@
+import { dealerRvSubtype } from "./dealer-rv-types.ts";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import {
   categoryForPowersportsType,
@@ -194,7 +195,7 @@ function normalizeHeader(value: string): string {
   return value.trim().replace(/^\uFEFF/, "");
 }
 
-function splitCsvLine(line: string): string[] {
+function splitCsvLine(line: string, delimiter: string): string[] {
   const values: string[] = [];
   let value = "";
   let quoted = false;
@@ -208,7 +209,7 @@ function splitCsvLine(line: string): string[] {
       } else {
         quoted = !quoted;
       }
-    } else if (character === "," && !quoted) {
+    } else if (character === delimiter && !quoted) {
       values.push(value);
       value = "";
     } else {
@@ -220,7 +221,10 @@ function splitCsvLine(line: string): string[] {
   return values;
 }
 
-export function parseCsv(input: string): { headers: string[]; rows: Record<string, string>[] } {
+export function parseCsv(
+  input: string,
+  { delimiter = ",", strictColumns = false } = {},
+): { headers: string[]; rows: Record<string, string>[] } {
   const lines = input.replace(/^\uFEFF/, "").split(/\r?\n/);
   const logicalLines: string[] = [];
   let current = "";
@@ -240,11 +244,15 @@ export function parseCsv(input: string): { headers: string[]; rows: Record<strin
   if (current.trim()) throw new Error("CSV contains an unterminated quoted field");
   if (logicalLines.length === 0) throw new Error("CSV is empty");
 
-  const headers = splitCsvLine(logicalLines[0]!).map(normalizeHeader);
+  const headers = splitCsvLine(logicalLines[0]!, delimiter).map(normalizeHeader);
   if (headers.length === 0 || headers.some((header) => !header))
     throw new Error("CSV needs a header row");
-  const rows = logicalLines.slice(1).map((line) => {
-    const values = splitCsvLine(line);
+  if (strictColumns && new Set(headers).size !== headers.length)
+    throw new Error("Inventory export contains duplicate column names.");
+  const rows = logicalLines.slice(1).map((line, index) => {
+    const values = splitCsvLine(line, delimiter);
+    if (strictColumns && values.length !== headers.length)
+      throw new Error(`Inventory export row ${index + 2} has an incorrect column count.`);
     return Object.fromEntries(headers.map((header, index) => [header, values[index] ?? ""]));
   });
   return { headers, rows };
@@ -547,10 +555,82 @@ export function normalizeInventoryRows(
   };
 }
 
+function parseVirtualShowroomInventory(input: string, mapping: InventoryMapping) {
+  const parsed = parseCsv(input, { delimiter: "|", strictColumns: true });
+  const required = [
+    "uniqueadindentifier",
+    "categoryname",
+    "manufacturer",
+    "model",
+    "year",
+    "price",
+    "newused",
+    "itemurl",
+    "stocknumber",
+    "dealername",
+    "dealercity",
+    "dealerstate",
+    "dealerpostalcode",
+    "photo1",
+    "description",
+  ];
+  if (required.some((header) => !parsed.headers.includes(header)))
+    throw new Error("Virtual Business 360 RV export is missing required columns.");
+
+  const dealerName = clean(mapping.__dealer_id).toLowerCase();
+  if (!dealerName || parsed.rows.some((row) => clean(row.dealername).toLowerCase() !== dealerName))
+    throw new Error("Virtual Business 360 RV export does not match the configured dealership.");
+
+  const photoColumns = Array.from({ length: 25 }, (_, index) => `photo${index + 1}`);
+  const rows = parsed.rows.map((row, index) => {
+    const itemType = dealerRvSubtype(row.categoryname);
+    if (!itemType)
+      throw new Error(`Virtual Business 360 export row ${index + 2} has an unknown RV type.`);
+    const condition = clean(row.newused).toLowerCase();
+    if (condition !== "new" && condition !== "used")
+      throw new Error(`Virtual Business 360 export row ${index + 2} has an unknown condition.`);
+    const photos = photoColumns.map((key) => clean(row[key])).filter(Boolean);
+    const description = clean(row.description)
+      .replace(/<\/?(?:p|li|h[1-6])\b[^>]*>|<br\s*\/?\s*>/gi, "\n")
+      .replace(/<[^>]*>/g, "")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    return {
+      source_record_key: clean(row.uniqueadindentifier),
+      stock_number: clean(row.stocknumber),
+      vin: clean(row.vinnumber),
+      make: clean(row.manufacturer),
+      model: clean(row.model),
+      year: clean(row.year),
+      price: clean(row.price),
+      condition,
+      status: "active",
+      city: clean(row.dealercity),
+      state: clean(row.dealerstate),
+      postal_code: clean(row.dealerpostalcode).replace(/^(\d{5})-\d{4}$/, "$1"),
+      mileage: itemType === "Motorhome" || itemType === "Camper van" ? clean(row.miles) : "",
+      body_style: clean(row.categoryname),
+      category_slug: "rvs-campers",
+      item_type: itemType,
+      url: clean(row.itemurl),
+      description,
+      photos: [...new Set(photos)].join("|"),
+    };
+  });
+  return {
+    ...normalizeInventoryRows(rows, mapping, { allowUnpriced: true }),
+    headers: parsed.headers,
+  };
+}
+
 export function parseAndNormalizeInventoryCsv(
   input: string,
   mapping: InventoryMapping = {},
 ): InventoryParseResult {
+  if (mapping.__provider === "virtualshowroom_cycletrader")
+    return parseVirtualShowroomInventory(input, mapping);
   const parsed = parseCsv(input);
   if (mapping.__provider === "overfuel") {
     if (
