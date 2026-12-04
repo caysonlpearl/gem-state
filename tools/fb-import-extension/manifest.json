@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Bluebird Listing Import",
-  "version": "1.5.19",
+  "version": "1.5.20",
   "description": "Imports authorized listings from Facebook, KSL, Vinted, Whatnot and Diesel Depot. Supports a daily scan of Bluebird's Facebook groups when enabled.",
   "permissions": ["debugger", "scripting", "tabs", "clipboardWrite", "alarms", "storage"],
   "host_permissions": [

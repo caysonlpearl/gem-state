@@ -1,4 +1,4 @@
-# Bluebird Listing Import 1.5.19
+# Bluebird Listing Import 1.5.20
 
 The Chrome extension reads authorized listings in the operator's browser session. Seller imports run on demand. Bluebird admins can also enable a daily scan of the three configured groups. Publication happens in Bluebird's review queue.
 
@@ -80,4 +80,4 @@ Version 1.5.18 recognizes KSL's unavailable-listing page and reports Facebook's 
 
 In Bluebird's Seller listing import page, choose **Scan groups now** to check the three listed groups, or enable daily scans in that Chrome profile. Chrome checks for a due scan after 8 a.m. Boise time. It opens the import page if needed and uses the existing Bluebird and Facebook sign-ins. Keep the schedule enabled on one Chrome profile.
 
-The scan uses Facebook's New posts sort and saves its place by group. It reads Marketplace sale cards that the listing seller shared, deduplicates cross-posts, checks seller opt-outs, and sends available results to Pending review. On first use it checks recent posts with a verifiable date and records a starting point for the next scan. A partial scan shows the reason and can be retried. Standalone discussion posts and posts without Marketplace listing links need individual review. Published Marketplace imports use the same seller refresh as other imported listings.
+The scan checks Marketplace sale cards their sellers shared to a group in the past 24 hours. It uses the group post's time, deduplicates cross-posts, checks seller opt-outs, and sends available results to Pending review. When a feed card has no time, the importer can check the individual group post. Unread listing details are kept for retry. A rate limit or verification request pauses daily scans until an operator restores access and manually runs a successful group scan. Standalone discussion posts and posts without Marketplace listing links need individual review. Published Marketplace imports use the same seller refresh as other imported listings.
