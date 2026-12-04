@@ -1,8 +1,9 @@
 // The three groups covered by Bluebird's listing repost rules.
 const BLUEBIRD_IMPORT_GROUPS = ["197750413694400", "411251512316609", "159795574202176"];
 const GROUP_IMPORT_ALARM = "bluebird-group-import";
-const GROUP_HOUR_MS = 60 * 60 * 1000;
-const GROUP_POST_DATE_READ_LIMIT = 12;
+const GROUP_LISTING_LIMIT = 50;
+const GROUP_FEED_SCAN_TIMEOUT_MS = 5 * 60_000;
+const GROUP_FEED_STALL_TIMEOUT_MS = 20_000;
 
 function groupImportClock(now = new Date()) {
   const parts = Object.fromEntries(
@@ -20,91 +21,12 @@ function groupImportClock(now = new Date()) {
   return { day: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
 }
 
-function groupPostDateRange(label, now) {
-  const text = label
-    .replace(/[\u034f\u200b-\u200f]/g, "")
-    .trim()
-    .replace(/\s+/g, " ")
-    .replace(/^an?\s+(?=(?:minute|hour|day|week)\b)/i, "1 ");
-  if (/^just now$/i.test(text)) return { earliest: now - 60_000, latest: now };
-  if (/^\d{4}-\d{2}-\d{2}T/.test(text)) {
-    const timestamp = Date.parse(text);
-    return Number.isFinite(timestamp) ? { earliest: timestamp, latest: timestamp } : null;
-  }
-  const relative = text.match(
-    /^(\d+)\s*(m(?:in(?:ute)?s?)?|h(?:r|our)?s?|d(?:ay)?s?|w(?:k|eek)?s?)(?:\s+ago)?$/i,
-  );
-  if (relative) {
-    const hours = { m: 1 / 60, h: 1, d: 24, w: 168 };
-    const unit = hours[relative[2][0].toLowerCase()] * GROUP_HOUR_MS;
-    const latest = now - Number(relative[1]) * unit;
-    return { earliest: latest - unit, latest };
-  }
-  const [dateText, time] = text.split(/\s+at\s+/i);
-  const date = new Date(now);
-  date.setHours(0, 0, 0, 0);
-  if (/^yesterday$/i.test(dateText)) {
-    date.setDate(date.getDate() - 1);
-  } else if (!/^today$/i.test(dateText)) {
-    const day = dateText.replace(/^[A-Za-z]+,\s+/, "");
-    if (!/^[A-Za-z]{3,9}\s+\d{1,2}(?:,?\s+\d{4})?$/.test(day)) return null;
-    const assumedYear = !/\d{4}$/.test(day);
-    date.setTime(Date.parse(assumedYear ? `${day}, ${date.getFullYear()}` : day));
-    if (assumedYear && date.getTime() > now) date.setFullYear(date.getFullYear() - 1);
-  }
-  if (!Number.isFinite(date.getTime())) return null;
-  if (time) {
-    const clock = time.match(/^(\d{1,2}):(\d{2})(?:\s*([ap]m))?$/i);
-    if (!clock) return null;
-    const hour = clock[3]
-      ? (Number(clock[1]) % 12) + (/pm/i.test(clock[3]) ? 12 : 0)
-      : Number(clock[1]);
-    if (Number(clock[1]) > (clock[3] ? 12 : 23) || Number(clock[2]) > 59) return null;
-    date.setHours(hour, Number(clock[2]));
-    return { earliest: date.getTime(), latest: date.getTime() + 60_000 };
-  }
-  const earliest = date.getTime();
-  date.setDate(date.getDate() + 1);
-  return { earliest, latest: Math.min(date.getTime(), now) };
-}
-
 // Only rendered posts in the feed. Member lists, highlights, comments and
 // recommendations are outside these card boundaries.
-function readFacebookGroupPage(groupId, action = "read", postId) {
+function readFacebookGroupPage(groupId, action = "read") {
   const visible = (node) =>
     node.getClientRects().length && getComputedStyle(node).visibility === "visible";
-  function renderedDate(stamp) {
-    if (!stamp) return "";
-    return (
-      stamp.querySelector("time[datetime]")?.getAttribute("datetime") ||
-      stamp.getAttribute("title") ||
-      [...stamp.querySelectorAll("span")]
-        .filter(
-          (span) =>
-            !span.children.length &&
-            visible(span) &&
-            span.getBoundingClientRect().width > 1 &&
-            getComputedStyle(span).position !== "absolute",
-        )
-        .sort((left, right) => left.getBoundingClientRect().x - right.getBoundingClientRect().x)
-        .map((span) => span.innerText)
-        .join("") ||
-      stamp.getAttribute("aria-label") ||
-      ""
-    );
-  }
   const path = location.pathname.replace(/\/$/, "");
-  if (action === "post-date") {
-    const expected = `/groups/${groupId}/posts/${postId}`;
-    if (location.hostname !== "www.facebook.com" || path !== expected) return "";
-    const stamps = [...document.querySelectorAll('[role="dialog"] a[href]')].filter(
-      (link) =>
-        visible(link) &&
-        link.pathname.replace(/\/$/, "") === expected &&
-        !link.getAttribute("aria-label")?.startsWith("Hide post"),
-    );
-    return stamps.map(renderedDate).find(Boolean) || "";
-  }
   if (location.hostname !== "www.facebook.com" || path !== `/groups/${groupId}`)
     return { issue: "access" };
   const feed = document.querySelector('[role="feed"]');
@@ -129,8 +51,22 @@ function readFacebookGroupPage(groupId, action = "read", postId) {
     sort?.click();
     return Boolean(sort);
   }
+  // The scroll surface can be the document or a feed column inside it.
+  // Use the same surface for moving down and measuring whether it moved.
+  let scrollArea = feed;
+  while (
+    scrollArea &&
+    !(
+      scrollArea.clientHeight > 0 &&
+      scrollArea.scrollHeight > scrollArea.clientHeight &&
+      /^(auto|scroll|overlay)$/.test(getComputedStyle(scrollArea).overflowY)
+    )
+  ) {
+    scrollArea = scrollArea.parentElement;
+  }
+  const scrollHeight = scrollArea?.clientHeight || innerHeight;
   if (action === "scroll") {
-    window.scrollBy(0, Math.round(innerHeight * 0.8));
+    (scrollArea || window).scrollBy(0, Math.round(scrollHeight * 0.8));
     return true;
   }
   const posts = [];
@@ -157,14 +93,6 @@ function readFacebookGroupPage(groupId, action = "read", postId) {
           new URL(link.href).pathname.match(new RegExp(`^/groups/${groupId}/user/(\\d+)/?$`))?.[1],
       )
       .find(Boolean);
-    const stamp = [...(header?.querySelectorAll("a") || [])].find((link) => {
-      const path = new URL(link.href).pathname;
-      return path === `/groups/${groupId}/` || /\/(?:posts|permalink)\/\d+\/?$/.test(path);
-    });
-    const label =
-      header?.querySelector("time[datetime]")?.getAttribute("datetime") || renderedDate(stamp);
-    const insights = card.querySelector('a[href*="/post_insights/"]');
-    const postId = insights && new URL(insights.href).pathname.match(/\/post_insights\/(\d+)/)?.[1];
     const listings = new Set();
     for (const link of card.querySelectorAll(
       'a[href*="/commerce/listing/"], a[href*="/marketplace/item/"]',
@@ -176,37 +104,17 @@ function readFacebookGroupPage(groupId, action = "read", postId) {
         url.pathname.match(/^\/(?:commerce\/listing|marketplace\/item)\/(\d+)\/?$/)?.[1];
       if (id) listings.add(id);
     }
-    posts.push({
-      postId,
-      author,
-      label,
-      listings: [...listings],
-    });
+    if (listings.size) posts.push({ author, listings: [...listings] });
   }
+  const sortLabel = heading?.innerText || sortButton?.innerText;
   return {
-    sorted: /New posts/i.test(heading?.innerText || sortButton?.innerText || ""),
-    y: window.scrollY,
-    height: document.scrollingElement?.scrollHeight,
+    sorted: sortLabel ? /New posts/i.test(sortLabel) : null,
+    sorting: Boolean(sortButton?.matches(':disabled, [aria-disabled="true"]')),
+    y: scrollArea?.scrollTop ?? window.scrollY,
+    height: (scrollArea || document.scrollingElement)?.scrollHeight,
+    end: /^(?:no more posts|you['’]re all caught up)[.!]?$/im.test(feed.innerText || ""),
     posts,
   };
-}
-
-function selectGroupPosts(posts, since, now) {
-  const dated = posts.map((post) => groupPostDateRange(post.label, now));
-  const recent = (date) => date !== null && date.earliest >= since && date.earliest <= now;
-  const old = (date) => date !== null && date.latest <= since && date.earliest < since;
-  const lastRecent = dated.findLastIndex(recent);
-  const isEligible = (_, index) =>
-    recent(dated[index]) ||
-    (index < lastRecent && !old(dated[index]) && (dated[index]?.earliest ?? 0) <= now);
-  const eligible = posts.filter(isEligible);
-  const older = dated.findIndex((date, index) => index > lastRecent && old(date));
-  const unverified = posts
-    .slice(0, older < 0 ? posts.length : older)
-    .filter(
-      (post, index) => post.listings?.length && !old(dated[index]) && !isEligible(post, index),
-    );
-  return { eligible, metDateBoundary: older >= 0, unverified };
 }
 
 function facebookTemporaryBlockInPage() {
@@ -229,29 +137,7 @@ async function facebookGroupAccessIssue(tabId) {
   return null;
 }
 
-async function readFacebookGroupPostDate(tabId, groupId, postId) {
-  const url = `https://www.facebook.com/groups/${groupId}/posts/${postId}/`;
-  await chrome.tabs.update(tabId, { url });
-  const ready = await waitForPage(
-    tabId,
-    (current) => current?.split("?")[0] === url,
-    15000,
-    600,
-    true,
-  );
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const issue = await facebookGroupAccessIssue(tabId);
-    if (issue || !ready) return { issue };
-    const label = await exec(tabId, readFacebookGroupPage, [groupId, "post-date", postId]).catch(
-      () => "",
-    );
-    if (groupPostDateRange(label, Date.now()) !== null) return { label };
-    await sleep(600);
-  }
-  return {};
-}
-
-async function scanFacebookGroup(tabId, dateTabId, groupId, since) {
+async function scanFacebookGroup(tabId, groupId, excluded, inspectListings) {
   const url = `https://www.facebook.com/groups/${groupId}/`;
   await chrome.tabs.update(tabId, { url });
   const ready = await waitForPage(
@@ -267,8 +153,9 @@ async function scanFacebookGroup(tabId, dateTabId, groupId, since) {
     if (!page) await sleep(600);
   }
   const access = await facebookGroupAccessIssue(tabId);
-  if (!page || page.issue || access)
-    return { complete: false, issue: access || "access", posts: [] };
+  if (!page || page.issue || access) {
+    return { complete: false, issue: access || "access", listingCount: 0 };
+  }
   if (!page.sorted) {
     await exec(tabId, readFacebookGroupPage, [groupId, "open-sort"]);
     await sleep(500);
@@ -276,118 +163,73 @@ async function scanFacebookGroup(tabId, dateTabId, groupId, since) {
     await sleep(1300);
   }
 
-  const posts = new Map();
-  const dateReads = new Map();
-  let stagnant = 0;
+  const seenShares = new Set();
+  const selected = new Set();
+  const pending = [];
   let previous;
-  let reachedDate = false;
-  let issue = "feed_incomplete";
-  const scanStarted = Date.now();
-  for (let n = 0; n < 150; n++) {
+  let confirmedSort = false;
+  const started = Date.now();
+  let readTime = 0;
+  let lastProgress = started;
+  while (selected.size < GROUP_LISTING_LIMIT) {
     const stopped = await facebookGroupAccessIssue(tabId);
-    if (stopped) {
-      issue = stopped;
-      break;
-    }
+    if (stopped) return { complete: false, issue: stopped, listingCount: selected.size };
     page = await exec(tabId, readFacebookGroupPage, [groupId]);
-    if (!page?.sorted) {
-      issue = "feed_sort_unconfirmed";
-      break;
+    if (page?.sorted === false || page?.sorting) confirmedSort = false;
+    if (page?.sorted === true && !page.sorting) confirmedSort = true;
+    if (!page || page.issue || !confirmedSort) {
+      if (Date.now() - lastProgress >= GROUP_FEED_STALL_TIMEOUT_MS)
+        return { complete: false, issue: "feed_sort_unconfirmed", listingCount: selected.size };
+      await sleep(650);
+      continue;
     }
-    const size = posts.size;
-    for (const post of page.posts) {
-      const key =
-        post.postId || (post.listings.length && `${post.author}:${post.listings.join(",")}`);
-      if (key) {
-        const label = dateReads.get(post.postId) || post.label || posts.get(key)?.label || "";
-        posts.set(key, { ...post, label });
+    const size = seenShares.size;
+    for (const { author, listings } of page.posts) {
+      if (!author || excluded.has(author)) continue;
+      for (const id of listings) {
+        const share = `${id}:${author}`;
+        if (seenShares.has(share)) continue;
+        seenShares.add(share);
+        pending.push({ id, author });
       }
     }
-    const currentPosts = [...posts.values()];
-    const window = selectGroupPosts(currentPosts, since, scanStarted);
-    if (window.metDateBoundary && !window.unverified.length) {
-      reachedDate = true;
-      break;
-    }
-    // A group card can display a placeholder for its timestamp. Check the
-    // individual post through its normal permalink, starting with the oldest
-    // unverified sale card so a confirmed date can cover the cards ahead of it.
-    const verifyPost = window.unverified.findLast(
-      (post) => post.postId && !dateReads.has(post.postId),
-    );
-    if (
-      verifyPost &&
-      dateReads.size < GROUP_POST_DATE_READ_LIMIT &&
-      (size !== posts.size || window.metDateBoundary || stagnant >= 2)
-    ) {
-      const date = await readFacebookGroupPostDate(dateTabId, groupId, verifyPost.postId);
-      if (date.issue) {
-        issue = date.issue;
-        break;
-      }
-      dateReads.set(verifyPost.postId, date.label || "");
-      if (date.label) verifyPost.label = date.label;
-      if (window.metDateBoundary) continue;
-    }
-    stagnant =
-      previous?.y === page.y && previous?.height === page.height && size === posts.size
-        ? stagnant + 1
-        : 0;
-    if (stagnant >= 8) break;
+    if (previous?.y !== page.y || previous?.height !== page.height || size !== seenShares.size)
+      lastProgress = Date.now();
     previous = page;
+    const feedStopped =
+      page.end ||
+      Date.now() - lastProgress >= GROUP_FEED_STALL_TIMEOUT_MS ||
+      Date.now() - started - readTime >= GROUP_FEED_SCAN_TIMEOUT_MS;
+    const remaining = GROUP_LISTING_LIMIT - selected.size;
+    if (pending.length && (pending.length >= remaining || feedStopped)) {
+      const batch = new Map();
+      for (const { id, author } of pending.splice(0, remaining)) {
+        if (selected.has(id)) continue;
+        if (!batch.has(id)) batch.set(id, new Set());
+        batch.get(id).add(author);
+      }
+      if (batch.size) {
+        const readingStarted = Date.now();
+        const result = await inspectListings(batch, selected.size);
+        const elapsed = Date.now() - readingStarted;
+        readTime += elapsed;
+        lastProgress += elapsed;
+        for (const id of result.accepted) selected.add(id);
+        if (result.issue)
+          return { complete: false, issue: result.issue, listingCount: selected.size };
+      }
+      continue;
+    }
+    if (feedStopped)
+      return {
+        complete: Boolean(page.end),
+        issue: page.end ? null : "feed_short",
+        listingCount: selected.size,
+      };
     await exec(tabId, readFacebookGroupPage, [groupId, "scroll"]);
     await sleep(650);
   }
-  const collected = [...posts.values()];
-  const { eligible, unverified } = selectGroupPosts(collected, since, scanStarted);
-  const anchor = eligible
-    .map((post) => groupPostDateRange(post.label, scanStarted)?.earliest)
-    .findLast((earliest) => earliest >= since && earliest <= scanStarted);
-  const unverifiedDates = unverified.length;
-  const complete = reachedDate && unverifiedDates === 0;
-  return {
-    complete,
-    issue: complete
-      ? null
-      : issue !== "feed_incomplete"
-        ? issue
-        : unverifiedDates
-          ? "date_unverified"
-          : issue,
-    posts: eligible.map((post) => {
-      const earliest = groupPostDateRange(post.label, scanStarted)?.earliest;
-      const sharedAfter = earliest >= since ? earliest : (anchor ?? since);
-      return { ...post, retryUntil: sharedAfter + 24 * GROUP_HOUR_MS };
-    }),
-    unverifiedDates,
-  };
-}
-
-function groupListingCandidates(groups, excluded) {
-  const candidates = new Map();
-  const expires = new Map();
-  let withoutSeller = 0;
-  let otherPosts = 0;
-  for (const group of groups) {
-    for (const post of group.posts) {
-      if (!post.listings.length) {
-        otherPosts++;
-        continue;
-      }
-      if (!post.author) {
-        withoutSeller++;
-        continue;
-      }
-      if (excluded.has(post.author)) continue;
-      for (const id of post.listings) {
-        if (!candidates.has(id)) candidates.set(id, new Set());
-        candidates.get(id).add(post.author);
-        if (post.retryUntil)
-          expires.set(id, Math.min(expires.get(id) ?? Infinity, post.retryUntil));
-      }
-    }
-  }
-  return { candidates, expires, withoutSeller, otherPosts };
+  return { complete: true, issue: null, listingCount: selected.size };
 }
 
 function groupAccessPause(last) {
@@ -401,25 +243,151 @@ function groupAccessPause(last) {
 async function runFacebookGroupImport(origin, requestId, exclusions, last) {
   const journalKey = origin + "/groups";
   const startedAt = Date.now();
-  const groups = [];
   const run = {
     requestId,
     startedAt,
     phase: "running",
     day: groupImportClock(new Date(startedAt)).day,
+    targetPerGroup: GROUP_LISTING_LIMIT,
     groups: [],
     staged: 0,
     updated: 0,
-    retryListings: last?.retryListings ?? [],
+    found: 0,
+    retryListings: [],
+    vehicles: 0,
+    unmatched: 0,
+    unavailable: 0,
     accessIssue: groupAccessPause(last),
   };
+  const excluded = new Set(exclusions);
+  const details = new Map();
+  const blockedSites = new Map();
   const saveStatus = () =>
     refreshJournal(journalKey, (journal) => {
       journal.last = run;
     });
+
+  async function inspectListings(candidates, groupIndex, selected) {
+    const jobs = [];
+    for (const [id, authors] of candidates) {
+      const prior = details.get(id);
+      if (
+        prior?.vehicleExcluded ||
+        prior?.unavailable ||
+        (prior?.sourceProfileUrl && !prior.unreadable)
+      )
+        continue;
+      const sourceUrl = `https://www.facebook.com/marketplace/item/${id}/`;
+      jobs.push({
+        ...readerForSource(sourceUrl),
+        item: { sourceUrl },
+        withPhotos: true,
+        extractArgs: [[...authors]],
+        sourceAccessCheck: facebookGroupAccessIssue,
+      });
+    }
+    updateImportRun({
+      message: `Checking Marketplace listings for group ${groupIndex + 1} of 3…`,
+      done: selected,
+      total: GROUP_LISTING_LIMIT,
+    });
+
+    if (jobs.length) {
+      let checked = 0;
+      await readListingJobs(jobs, {
+        concurrency: 1,
+        blockedSites,
+        onItemDone() {
+          updateImportRun({ done: ++checked, total: jobs.length });
+        },
+      });
+    }
+    const reports = new Map();
+    for (const { item } of jobs) {
+      const id = listingIdFromUrl(item.sourceUrl);
+      if (!item.vehicleExcluded && !item.unavailable && !item.sellerMismatch) {
+        if (!item.sourceProfileUrl || !item.photoUrls?.length) {
+          item.unreadable = true;
+          item.unreadableReason ||= item.sourceProfileUrl
+            ? "photos_missing"
+            : "seller_profile_missing";
+        }
+      }
+      details.set(id, item);
+      if (item.vehicleExcluded || item.unavailable || item.sellerMismatch || item.unreadable)
+        continue;
+      const {
+        sourceProfileUrl,
+        sellerName,
+        sourceUrl,
+        title,
+        description,
+        priceCents,
+        condition,
+        city,
+        state,
+        photoUrls,
+        sourceSubcategory,
+      } = item;
+      const report = reports.get(sourceProfileUrl) || { sourceProfileUrl, sellerName, results: [] };
+      report.sellerName ||= sellerName;
+      report.results.push({
+        sourceUrl,
+        title,
+        description,
+        priceCents,
+        condition,
+        city,
+        state,
+        photoUrls,
+        categorySlug: inferCategory(title, description || ""),
+        subcategory: sourceSubcategory || "",
+      });
+      reports.set(sourceProfileUrl, report);
+    }
+    const checked = [...details];
+    run.found = checked.length;
+    run.vehicles = checked.filter(([, item]) => item.vehicleExcluded).length;
+    run.unavailable = checked.filter(([, item]) => item.unavailable).length;
+    run.unmatched = checked.filter(([, item]) => item.sellerMismatch).length;
+    run.retryListings = checked
+      .filter(([, item]) => item.unreadable)
+      .map(([id, item]) => ({ id, reason: item.unreadableReason }));
+    run.unread = run.retryListings.length;
+    await refreshJournal(journalKey, (journal) => {
+      journal.last = run;
+      for (const report of reports.values()) {
+        const freshUrls = new Set(report.results.map((item) => item.sourceUrl));
+        let current;
+        journal.pending = journal.pending.filter((entry) => {
+          if (entry.report.sourceProfileUrl !== report.sourceProfileUrl) return true;
+          if (entry.requestId === requestId) {
+            current = entry;
+            return true;
+          }
+          entry.report.results = entry.report.results.filter(
+            (item) => !freshUrls.has(item.sourceUrl),
+          );
+          return entry.report.results.length > 0;
+        });
+        if (current) {
+          current.report.sellerName ||= report.sellerName;
+          current.report.results.push(...report.results);
+        } else {
+          journal.pending.push({ requestId, report, vehicleFilterApplied: true });
+        }
+      }
+    });
+    const accepted = [...candidates].flatMap(([id, authors]) => {
+      const item = details.get(id);
+      const sellerId = item?.sourceProfileUrl?.split("/").at(-2);
+      return item && !item.unreadable && authors.has(sellerId) ? [id] : [];
+    });
+    return { accepted, issue: blockedSites.get("Facebook") };
+  }
+
   await saveStatus();
   let reader;
-  let dateReader;
   try {
     reader = await chrome.windows.create({
       url: "about:blank",
@@ -430,170 +398,26 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
     });
     const tabId = reader.tabs[0].id;
     trackImportReader(tabId, true);
-    dateReader = await chrome.windows.create({
-      url: "about:blank",
-      type: "popup",
-      focused: false,
-      width: 1000,
-      height: 1000,
-    });
-    const dateTabId = dateReader.tabs[0].id;
-    trackImportReader(dateTabId, true);
     let blocked;
     for (const [index, groupId] of BLUEBIRD_IMPORT_GROUPS.entries()) {
       updateImportRun({
         message: `Reading Facebook group ${index + 1} of 3…`,
-        done: index,
-        total: 3,
+        done: 0,
+        total: GROUP_LISTING_LIMIT,
       });
-      const since = Math.max(Date.parse("2026-12-02T00:12:00Z"), startedAt - 24 * GROUP_HOUR_MS);
-      const data = blocked
-        ? { complete: false, issue: blocked, posts: [] }
-        : await scanFacebookGroup(tabId, dateTabId, groupId, since).catch(() => ({
-            complete: false,
-            issue: "access",
-            posts: [],
-          }));
-      if (["rate_limited", "verification"].includes(data.issue)) blocked = data.issue;
+      const result = blocked
+        ? { complete: false, issue: blocked, listingCount: 0 }
+        : await scanFacebookGroup(tabId, groupId, excluded, (batch, selected) =>
+            inspectListings(batch, index, selected),
+          );
+      blocked =
+        blockedSites.get("Facebook") ||
+        (["rate_limited", "verification"].includes(result.issue) ? result.issue : null);
       if (blocked) run.accessIssue = blocked;
-      groups.push(data);
-      run.groups.push({
-        groupId,
-        complete: data.complete,
-        issue: data.issue,
-        postCount: data.posts.length,
-        unverifiedDates: data.unverifiedDates ?? 0,
-      });
+      run.groups.push({ groupId, ...result, postCount: result.listingCount });
       await saveStatus();
     }
-    await chrome.windows.remove(reader.id).catch(() => {});
-    trackImportReader(tabId, false);
-    reader = null;
-    await chrome.windows.remove(dateReader.id).catch(() => {});
-    trackImportReader(dateTabId, false);
-    dateReader = null;
     if (!blocked && run.groups.every((group) => group.issue !== "access")) run.accessIssue = null;
-
-    const priorRetries = new Map(run.retryListings.map((listing) => [listing.id, listing]));
-    const excluded = new Set(exclusions);
-    const { candidates, expires, withoutSeller, otherPosts } = groupListingCandidates(
-      groups,
-      excluded,
-    );
-    for (const { id, authors, expiresAt } of run.retryListings) {
-      if (!(expiresAt > startedAt)) continue;
-      for (const author of authors) {
-        if (excluded.has(author)) continue;
-        if (!candidates.has(id)) candidates.set(id, new Set());
-        candidates.get(id).add(author);
-        expires.set(id, Math.min(expires.get(id) ?? Infinity, expiresAt));
-      }
-    }
-    Object.assign(run, {
-      found: candidates.size,
-      withoutSeller,
-      otherPosts,
-      unread: 0,
-      unmatched: 0,
-      unavailable: 0,
-    });
-    const jobs = [...candidates].map(([id, authors]) => {
-      const sourceUrl = `https://www.facebook.com/marketplace/item/${id}/`;
-      return {
-        ...readerForSource(sourceUrl),
-        item: { sourceUrl },
-        withPhotos: true,
-        extractArgs: [[...authors]],
-        notify: (message) => updateImportRun({ message }),
-        sourceAccessCheck: facebookGroupAccessIssue,
-      };
-    });
-    // Keep unread candidates until their verified group share leaves the
-    // 24-hour window, including when Chrome stops during the detail phase.
-    run.retryListings = [...candidates].map(([id, authors]) => ({
-      id,
-      authors: [...authors],
-      expiresAt: expires.get(id),
-      reason: priorRetries.get(id)?.reason,
-    }));
-    await saveStatus();
-    if (blocked || run.accessIssue) {
-      run.unread = jobs.length;
-      for (const listing of run.retryListings) listing.reason = run.accessIssue;
-    }
-    if (!blocked && !run.accessIssue && jobs.length) {
-      let done = 0;
-      const blockedSites = new Map();
-      updateImportRun({
-        message: "Verifying listing sellers and details…",
-        done,
-        total: jobs.length,
-      });
-      await readListingJobs(jobs, {
-        concurrency: 1,
-        blockedSites,
-        onItemDone() {
-          updateImportRun({ done: ++done, total: jobs.length });
-        },
-      });
-      run.accessIssue = blockedSites.get("Facebook") ?? null;
-      const reports = new Map();
-      const retry = new Map();
-      for (const { item } of jobs) {
-        if (item.sellerMismatch) run.unmatched++;
-        else if (item.unavailable) run.unavailable++;
-        else if (item.unreadable || !item.sourceProfileUrl || !item.photoUrls?.length) {
-          retry.set(
-            listingIdFromUrl(item.sourceUrl),
-            item.unreadableReason ||
-              (item.sourceProfileUrl ? "photos_missing" : "seller_profile_missing"),
-          );
-          run.unread++;
-        } else {
-          const {
-            sourceProfileUrl,
-            sellerName,
-            sourceUrl,
-            title,
-            description,
-            priceCents,
-            condition,
-            city,
-            state,
-            photoUrls,
-            sourceSubcategory,
-          } = item;
-          const report = reports.get(sourceProfileUrl) || {
-            sourceProfileUrl,
-            sellerName,
-            results: [],
-          };
-          report.sellerName ||= sellerName;
-          report.results.push({
-            sourceUrl,
-            title,
-            description,
-            priceCents,
-            condition,
-            city,
-            state,
-            photoUrls,
-            categorySlug: inferCategory(title, description || ""),
-            subcategory: sourceSubcategory || "",
-          });
-          reports.set(sourceProfileUrl, report);
-        }
-      }
-      await refreshJournal(journalKey, (journal) => {
-        for (const report of reports.values()) {
-          journal.pending.push({ requestId, report });
-        }
-      });
-      run.retryListings = run.retryListings.flatMap((listing) => {
-        const reason = retry.get(listing.id);
-        return reason ? [{ ...listing, reason }] : [];
-      });
-    }
     run.phase = run.unread || run.groups.some((group) => !group.complete) ? "partial" : "completed";
     if (run.accessIssue) {
       run.phase = "partial";
@@ -608,22 +432,11 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
       trackImportReader(reader.tabs[0].id, false);
       await chrome.windows.remove(reader.id).catch(() => {});
     }
-    if (dateReader) {
-      trackImportReader(dateReader.tabs[0].id, false);
-      await chrome.windows.remove(dateReader.id).catch(() => {});
-    }
     await saveStatus();
   }
 }
 
-if (typeof module !== "undefined")
-  module.exports = {
-    groupImportClock,
-    groupPostDateRange,
-    groupListingCandidates,
-    selectGroupPosts,
-    groupAccessPause,
-  };
+if (typeof module !== "undefined") module.exports = { groupImportClock, groupAccessPause };
 
 async function groupImportEnabled(origin) {
   const { groupImportOrigin } = await chrome.storage.local.get("groupImportOrigin");
@@ -668,6 +481,8 @@ async function groupImportCommand(origin, tabId, message) {
     const journal = await refreshJournalStatus(key);
     return {
       ...journal,
+      pending: journal.pending.filter((entry) => entry.vehicleFilterApplied),
+      priorBatches: journal.pending.filter((entry) => !entry.vehicleFilterApplied).length,
       run: importRunStatus(),
       enabled: await groupImportEnabled(origin),
       due: await groupDailyDue(origin, journal.last),
@@ -679,6 +494,7 @@ async function groupImportCommand(origin, tabId, message) {
       report:
         journal.pending.find(
           (entry) =>
+            entry.vehicleFilterApplied &&
             entry.requestId === message.requestId &&
             entry.report.sourceProfileUrl === message.sourceProfileUrl,
         )?.report ?? null,
@@ -705,8 +521,6 @@ async function groupImportCommand(origin, tabId, message) {
   if (message.command !== "start") throw new Error("Unknown group scan request.");
   if (importInProgress) throw new Error("A scan is already running.");
   const journal = await refreshJournalStatus(key);
-  if (journal.pending.length)
-    throw new Error("Save the previous group scan before starting another.");
   if (message.daily && !(await groupDailyDue(origin, journal.last))) return { ignored: true };
   if (importInProgress) throw new Error("A scan is already running.");
   if (typeof message.requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(message.requestId))
