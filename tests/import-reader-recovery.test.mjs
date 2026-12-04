@@ -191,7 +191,7 @@ test("Facebook group imports use the listing's heading instead of the Notificati
   assert.equal(missing.unreadableReason, "listing_title_missing");
 });
 
-test("Facebook carousels keep the listing photos when a recommendation is larger", async () => {
+async function readFacebookCarousel(photoSlots) {
   const title = {
     innerText: "Holiday portrait session",
     getClientRects: () => [{}],
@@ -212,7 +212,8 @@ test("Facebook carousels keep the listing photos when a recommendation is larger
     src: url,
     getBoundingClientRect: () => ({ width, height }),
   });
-  const listingPhoto = () => image(`https://example.test/listing-${clicks.at(-1)}.jpg`, 353, 627);
+  const listingPhoto = () =>
+    image(clicks.length ? `https://example.test/listing-${clicks.at(-1)}.jpg` : "", 353, 627);
   const recommendation = image("https://example.test/recommendation.jpg", 658, 658);
   const carousel = {
     querySelector: () => null,
@@ -220,9 +221,9 @@ test("Facebook carousels keep the listing photos when a recommendation is larger
     contains: () => false,
     parentElement: body,
   };
-  const buttons = Array.from({ length: 10 }, (_, n) => ({
-    getAttribute: () => `View photo ${n + 1}`,
-    click: () => clicks.push(n + 1),
+  const buttons = photoSlots.map((slot) => ({
+    getAttribute: () => `View photo ${slot}`,
+    click: () => clicks.push(slot),
     parentElement: carousel,
   }));
   const document = {
@@ -245,11 +246,19 @@ test("Facebook carousels keep the listing photos when a recommendation is larger
     c,
   );
   const result = await c.extractListingDetailsInPage(true, ["111"]);
+  return { clicks, photoUrls: Array.from(result.photoUrls) };
+}
+
+test("Facebook carousels keep the listing photos when a recommendation is larger", async () => {
+  const { clicks, photoUrls } = await readFacebookCarousel([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   assert.deepEqual(clicks, [1, 2, 3, 4, 5, 6, 7, 8]);
-  assert.deepEqual(
-    Array.from(result.photoUrls),
-    clicks.map((n) => `https://example.test/listing-${n}.jpg`),
-  );
+  assert.deepEqual(photoUrls, clicks.map((n) => `https://example.test/listing-${n}.jpg`));
+});
+
+test("Facebook carousels read the photo when the first slot is a video", async () => {
+  const { clicks, photoUrls } = await readFacebookCarousel([2]);
+  assert.deepEqual(clicks, [2]);
+  assert.deepEqual(photoUrls, ["https://example.test/listing-2.jpg"]);
 });
 
 test("Facebook group scans skip vehicles and seller refreshes still read them", async () => {

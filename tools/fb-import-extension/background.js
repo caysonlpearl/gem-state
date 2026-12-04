@@ -743,8 +743,12 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
     if (url) photoUrls.add(url);
   } else {
     let previous = "";
-    for (let i = 1; i <= buttons.length && photoUrls.size < 8; i++) {
-      const btn = photoButtons().find((el) => el.getAttribute("aria-label") === `View photo ${i}`);
+    // A video can occupy slot one. Use the actual photo controls rather than
+    // assuming the photo buttons are numbered consecutively from one.
+    const labels = buttons.map((button) => button.getAttribute("aria-label"));
+    for (const label of labels) {
+      if (photoUrls.size >= 8) break;
+      const btn = photoButtons().find((el) => el.getAttribute("aria-label") === label);
       if (!btn) continue;
       btn.click();
       let url = galleryPhoto();
