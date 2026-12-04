@@ -4,6 +4,7 @@ import {
   describeAction,
   groupQueueBySeller,
   groupUnreadable,
+  planQueueApproval,
   publishBlocker,
   selectedProfiles,
 } from "../src/lib/fb-import-queue.ts";
@@ -51,6 +52,38 @@ test("a selection across two sellers is blocked even when authorization is check
   const selectedIds = new Set(items.map((i) => i.id));
   assert.equal(selectedProfiles(items, selectedIds).length, 2);
   assert.match(publishBlocker({ ...base, selectedIds }), /spans 2 sellers/);
+});
+
+test("approve all includes later pages and leaves rows needing review in the queue", () => {
+  const city = "Boise";
+  const queue = [
+    ...items.map((item) => ({ ...item, city })),
+    { id: "missing-city", sourceProfileUrl: vinted, status: "draft", city: " " },
+    {
+      id: "conflict",
+      sourceProfileUrl: vinted,
+      status: "needs_update",
+      city,
+      syncConflict: "Edited",
+    },
+    {
+      id: "paused",
+      sourceProfileUrl: "https://www.facebook.com/marketplace/profile/1/",
+      status: "draft",
+      city,
+    },
+  ];
+  const plan = planQueueApproval(
+    queue,
+    new Set(["v0"]),
+    new Set(["https://www.facebook.com/marketplace/profile/1/"]),
+  );
+
+  assert.deepEqual(plan.itemIds, [...items.slice(1, 66).map((item) => item.id), "k1", "k2"]);
+  assert.equal(plan.sellerCount, 2);
+  assert.equal(plan.newCount, 1);
+  assert.equal(plan.updateCount, 66);
+  assert.equal(plan.skippedCount, 7);
 });
 
 test("nothing selected tells the admin to pick a seller", () => {
