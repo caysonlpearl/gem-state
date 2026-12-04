@@ -605,13 +605,20 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
       seller && new URL(seller.href).pathname.match(/^\/marketplace\/profile\/(\d+)\/?$/)?.[1];
     if (!sellerId) return { incomplete: true, unreadableReason: "seller_profile_missing" };
     if (!groupPosters.includes(sellerId)) return { sellerMismatch: true };
-    const price = lines.find((line) =>
+    const priceIndex = lines.findIndex((line) =>
       /^(?:\$[\d,]+(?:\.\d{1,2})?(?:\s*\$[\d,.]+)?(?:\s*\/\s*(?:month|mo|week|day))?|free)$/i.test(
         line,
       ),
     );
-    const title = document.querySelector('h1, [role="heading"][aria-level="1"]')?.innerText.trim();
-    if (!price || !title) return { incomplete: true };
+    const price = lines[priceIndex];
+    // Facebook's navigation can contain a heading before the listing. Use
+    // the heading immediately associated with the price in the details block.
+    const beforePrice = lines.slice(0, priceIndex).join("\n");
+    const title = [...block.querySelectorAll('h1, [role="heading"][aria-level="1"]')]
+      .filter((heading) => heading.getClientRects().length)
+      .map((heading) => heading.innerText.trim())
+      .findLast((label) => label && beforePrice.includes(label));
+    if (!price || !title) return { incomplete: true, unreadableReason: "listing_title_missing" };
     const locationLine = lines.find((line) => /Location is approximate/i.test(line));
     const place = locationLine?.match(/^(.+?),\s*([a-z]{2})(?:\s+·|$)/i);
     const sellerName = [...document.querySelectorAll('a[href*="/marketplace/profile/"]')]

@@ -144,6 +144,53 @@ test("Facebook discounted and decimal prices do not require a leaf with the curr
   }
 });
 
+test("Facebook group imports use the listing's heading instead of the Notifications heading", async () => {
+  const title = { innerText: "Girls All in Motion Purple Snow Bibs", getClientRects: () => [{}] };
+  const notifications = { innerText: "Notifications", getClientRects: () => [{}] };
+  const block = {
+    innerText: `${title.innerText}\n$12$20\nDetails\nCondition\nUsed - like new\nSnow bibs in good condition.\nTwin Falls, ID · Location is approximate`,
+    parentElement: null,
+    querySelectorAll: () => [title],
+  };
+  const price = {
+    children: [{}],
+    childNodes: [{ nodeType: 3, textContent: "$12" }],
+    parentElement: block,
+  };
+  const seller = {
+    innerText: "Seller details",
+    href: "https://www.facebook.com/marketplace/profile/111/",
+    pathname: "/marketplace/profile/111/",
+    getClientRects: () => [{}],
+  };
+  const document = {
+    body: { innerText: `Notifications\n${block.innerText}` },
+    querySelector: (selector) =>
+      selector.includes("Product photo")
+        ? { src: "https://example.test/bibs.jpg" }
+        : selector.includes("h1")
+          ? notifications
+          : null,
+    querySelectorAll: (selector) =>
+      selector === "*" ? [price] : selector.includes("/marketplace/profile/") ? [seller] : [],
+  };
+  const c = vm.createContext({ document, URL, setTimeout, Date });
+  const src = load("background.js");
+  vm.runInContext(
+    src.slice(
+      src.indexOf("async function extractListingDetailsInPage"),
+      src.indexOf("\nfunction listingIdFromUrl"),
+    ),
+    c,
+  );
+  const result = await c.extractListingDetailsInPage(true, ["111"]);
+  assert.equal(result.title, title.innerText);
+  assert.equal(result.priceCents, 1200);
+  block.querySelectorAll = () => [];
+  const missing = await c.extractListingDetailsInPage(true, ["111"]);
+  assert.equal(missing.unreadableReason, "listing_title_missing");
+});
+
 test("a matching interactive document is readable even if ads keep the Chrome tab loading", async () => {
   for (const sameDocument of [true, false]) {
     let listeners = 0;
