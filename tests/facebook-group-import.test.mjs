@@ -33,7 +33,9 @@ test("group shares use the rolling 24-hour cutoff and account for rounded timest
   const cutoff = now - 24 * 60 * 60 * 1000;
   assert.equal(groupPostDateRange("7\u034fm\u034f", now).latest, now - 7 * 60 * 1000);
   assert.equal(groupPostDateRange("Just\u00a0now", now).latest, now);
+
   assert.equal(groupPostDateRange("an hour ago", now).latest, now - 60 * 60 * 1000);
+  assert.equal(groupPostDateRange("about a minute ago", now).latest, now - 60_000);
   assert.equal(groupPostDateRange("Loading", now), null);
 
   const posts = [
@@ -154,6 +156,62 @@ test("an undated group card produces a saved listing report once the post date i
   assert.equal(journal.pending.length, 1);
   assert.equal(journal.pending[0].report.results[0].title, "Blanket");
   assert.equal(journal.pending[0].report.results[0].priceCents, 6500);
+});
+
+test("a group scan waits for slow pages and continues past 150 scrolls to the cutoff", async () => {
+  let now = Date.parse("2026-12-04T16:00:00Z");
+  let moved = 0;
+  let stalls = 0;
+  const worker = {
+    Date: class extends Date {
+      static now() {
+        return now;
+      }
+    },
+    chrome: {
+      tabs: {
+        update: async () => {},
+        get: async () => ({ url: "https://www.facebook.com/groups/123/" }),
+      },
+    },
+    waitForPage: async () => true,
+    sleep: async (ms) => {
+      now += ms;
+    },
+    readerAccessRestriction: () => {},
+    isBotCheckPage: () => {},
+    exec: async (_id, fn, [, action] = []) => {
+      if (fn.name !== "readFacebookGroupPage") return false;
+      if (action === "scroll") {
+        // The next page loads after roughly ten seconds at the bottom.
+        if (moved === 6 && stalls++ < 16) return true;
+        moved++;
+        return true;
+      }
+      return {
+        // Facebook can remove the sort control once it is far above the viewport.
+        sorted: moved < 12 ? true : null,
+        y: moved * 600,
+        height: (moved + 1) * 600,
+        posts: [
+          {
+            postId: String(moved + 1000),
+            author: "111",
+            label: moved >= 200 ? "25h" : "10h",
+            listings: [String(moved + 5000)],
+          },
+        ],
+      };
+    },
+  };
+  const result = await runInNewContext(
+    `${workerScript}\nscanFacebookGroup(1, 2, "123", Date.now() - 24 * GROUP_HOUR_MS);`,
+    worker,
+  );
+  assert.equal(result.complete, true);
+  assert.equal(result.posts.length, 200);
+  assert.equal(result.posts.at(-1).listings[0], "5199");
+  assert.equal(moved, 200);
 });
 
 test("cross-posts become one read with verified poster candidates and opt-outs excluded", () => {

@@ -3,6 +3,8 @@ const BLUEBIRD_IMPORT_GROUPS = ["197750413694400", "411251512316609", "159795574
 const GROUP_IMPORT_ALARM = "bluebird-group-import";
 const GROUP_HOUR_MS = 60 * 60 * 1000;
 const GROUP_POST_DATE_READ_LIMIT = 12;
+const GROUP_FEED_SCAN_TIMEOUT_MS = 5 * 60_000;
+const GROUP_FEED_STALL_TIMEOUT_MS = 20_000;
 
 function groupImportClock(now = new Date()) {
   const parts = Object.fromEntries(
@@ -25,7 +27,7 @@ function groupPostDateRange(label, now) {
     .replace(/[\u034f\u200b-\u200f]/g, "")
     .trim()
     .replace(/\s+/g, " ")
-    .replace(/^an?\s+(?=(?:minute|hour|day|week)\b)/i, "1 ");
+    .replace(/^(?:about\s+)?an?\s+(?=(?:minute|hour|day|week)\b)/i, "1 ");
   if (/^just now$/i.test(text)) return { earliest: now - 60_000, latest: now };
   if (/^\d{4}-\d{2}-\d{2}T/.test(text)) {
     const timestamp = Date.parse(text);
@@ -129,8 +131,22 @@ function readFacebookGroupPage(groupId, action = "read", postId) {
     sort?.click();
     return Boolean(sort);
   }
+  // The scroll surface can be the document or a feed column inside it.
+  // Use the same surface for moving down and measuring whether it moved.
+  let scrollArea = feed;
+  while (
+    scrollArea &&
+    !(
+      scrollArea.clientHeight > 0 &&
+      scrollArea.scrollHeight > scrollArea.clientHeight &&
+      /^(auto|scroll|overlay)$/.test(getComputedStyle(scrollArea).overflowY)
+    )
+  ) {
+    scrollArea = scrollArea.parentElement;
+  }
+  const scrollHeight = scrollArea?.clientHeight || innerHeight;
   if (action === "scroll") {
-    window.scrollBy(0, Math.round(innerHeight * 0.8));
+    (scrollArea || window).scrollBy(0, Math.round(scrollHeight * 0.8));
     return true;
   }
   const posts = [];
@@ -164,7 +180,9 @@ function readFacebookGroupPage(groupId, action = "read", postId) {
     const label =
       header?.querySelector("time[datetime]")?.getAttribute("datetime") || renderedDate(stamp);
     const insights = card.querySelector('a[href*="/post_insights/"]');
-    const postId = insights && new URL(insights.href).pathname.match(/\/post_insights\/(\d+)/)?.[1];
+    const postId =
+      (stamp && new URL(stamp.href).pathname.match(/\/(?:posts|permalink)\/(\d+)\/?$/)?.[1]) ||
+      (insights && new URL(insights.href).pathname.match(/\/post_insights\/(\d+)/)?.[1]);
     const listings = new Set();
     for (const link of card.querySelectorAll(
       'a[href*="/commerce/listing/"], a[href*="/marketplace/item/"]',
@@ -183,10 +201,12 @@ function readFacebookGroupPage(groupId, action = "read", postId) {
       listings: [...listings],
     });
   }
+  const sortLabel = heading?.innerText || sortButton?.innerText;
   return {
-    sorted: /New posts/i.test(heading?.innerText || sortButton?.innerText || ""),
-    y: window.scrollY,
-    height: document.scrollingElement?.scrollHeight,
+    sorted: sortLabel ? /New posts/i.test(sortLabel) : null,
+    sorting: Boolean(sortButton?.matches(':disabled, [aria-disabled="true"]')),
+    y: scrollArea?.scrollTop ?? window.scrollY,
+    height: (scrollArea || document.scrollingElement)?.scrollHeight,
     posts,
   };
 }
@@ -278,31 +298,47 @@ async function scanFacebookGroup(tabId, dateTabId, groupId, since) {
 
   const posts = new Map();
   const dateReads = new Map();
-  let stagnant = 0;
   let previous;
+  let confirmedSort = false;
   let reachedDate = false;
   let issue = "feed_incomplete";
   const scanStarted = Date.now();
-  for (let n = 0; n < 150; n++) {
+  let lastProgress = scanStarted;
+  for (;;) {
     const stopped = await facebookGroupAccessIssue(tabId);
     if (stopped) {
       issue = stopped;
       break;
     }
+    if (Date.now() - scanStarted >= GROUP_FEED_SCAN_TIMEOUT_MS) break;
     page = await exec(tabId, readFacebookGroupPage, [groupId]);
-    if (!page?.sorted) {
-      issue = "feed_sort_unconfirmed";
-      break;
+    if (page?.sorted === false || page?.sorting) confirmedSort = false;
+    if (page?.sorted === true && !page.sorting) confirmedSort = true;
+    if (!page || page.issue || !confirmedSort) {
+      if (Date.now() - lastProgress >= GROUP_FEED_STALL_TIMEOUT_MS) {
+        issue = "feed_sort_unconfirmed";
+        break;
+      }
+      await sleep(650);
+      continue;
     }
     const size = posts.size;
     for (const post of page.posts) {
       const key =
         post.postId || (post.listings.length && `${post.author}:${post.listings.join(",")}`);
       if (key) {
-        const label = dateReads.get(post.postId) || post.label || posts.get(key)?.label || "";
+        const previousLabel = posts.get(key)?.label || "";
+        const label =
+          dateReads.get(post.postId) ||
+          (groupPostDateRange(post.label, scanStarted) ? post.label : previousLabel || post.label);
         posts.set(key, { ...post, label });
       }
     }
+    if (previous?.y !== page.y || previous?.height !== page.height || size !== posts.size) {
+      lastProgress = Date.now();
+    }
+    previous = page;
+    const stalledFor = Date.now() - lastProgress;
     const currentPosts = [...posts.values()];
     const window = selectGroupPosts(currentPosts, since, scanStarted);
     if (window.metDateBoundary && !window.unverified.length) {
@@ -312,13 +348,16 @@ async function scanFacebookGroup(tabId, dateTabId, groupId, since) {
     // A group card can display a placeholder for its timestamp. Check the
     // individual post through its normal permalink, starting with the oldest
     // unverified sale card so a confirmed date can cover the cards ahead of it.
-    const verifyPost = window.unverified.findLast(
-      (post) => post.postId && !dateReads.has(post.postId),
-    );
+    const canVerifyDate = (post) => post.postId && !dateReads.has(post.postId);
+    const verifyPost =
+      window.unverified.findLast(canVerifyDate) ||
+      currentPosts.findLast(
+        (post) => canVerifyDate(post) && !groupPostDateRange(post.label, scanStarted),
+      );
     if (
       verifyPost &&
       dateReads.size < GROUP_POST_DATE_READ_LIMIT &&
-      (size !== posts.size || window.metDateBoundary || stagnant >= 2)
+      (window.metDateBoundary || stalledFor >= 6_000)
     ) {
       const date = await readFacebookGroupPostDate(dateTabId, groupId, verifyPost.postId);
       if (date.issue) {
@@ -327,14 +366,9 @@ async function scanFacebookGroup(tabId, dateTabId, groupId, since) {
       }
       dateReads.set(verifyPost.postId, date.label || "");
       if (date.label) verifyPost.label = date.label;
-      if (window.metDateBoundary) continue;
+      continue;
     }
-    stagnant =
-      previous?.y === page.y && previous?.height === page.height && size === posts.size
-        ? stagnant + 1
-        : 0;
-    if (stagnant >= 8) break;
-    previous = page;
+    if (stalledFor >= GROUP_FEED_STALL_TIMEOUT_MS) break;
     await exec(tabId, readFacebookGroupPage, [groupId, "scroll"]);
     await sleep(650);
   }
