@@ -689,66 +689,75 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
     };
   }
 
-  // Confirmed live: on a multi-photo listing, Facebook tags the currently
-  // displayed hero image with alt="Product photo of {title}" -- a stable,
-  // specific marker that updates correctly after each "View photo N"
-  // click and is never used by recommendation thumbnails elsewhere on the
-  // page. A single-photo listing doesn't tag it this way (empty alt
-  // instead), but in that case it's reliably just the single biggest
-  // rendered image on the page -- no exclusion zone needed. (An earlier
-  // version excluded the details-text block here, but that block's own
-  // upper bound isn't fixed -- confirmed live that on some listings it
-  // grows to contain the hero photo too, which silently excluded the only
-  // real candidate and produced "no photo found" for a page that plainly
-  // had one.)
-  function mainPhoto() {
-    const tagged = document.querySelector('img[alt^="Product photo of "]');
-    if (tagged && tagged.src) return tagged;
-    let best = null;
-    let bestArea = 0;
-    document.querySelectorAll("img").forEach((img) => {
-      if (!img.src) return;
-      const rect = img.getBoundingClientRect();
-      const area = rect.width * rect.height;
-      if (rect.width > 320 && rect.height > 320 && area > bestArea) {
-        bestArea = area;
-        best = img;
-      }
-    });
-    return best;
-  }
   function photoButtons() {
     return Array.from(document.querySelectorAll("[aria-label]")).filter((el) =>
       /^View photo \d+$/i.test(el.getAttribute("aria-label") || ""),
     );
   }
-  const buttons = photoButtons();
-  const photoUrls = [];
-  if (!buttons.length) {
-    // The photo can still lag a beat behind the text content even once
-    // "Condition"/"Details" are populated -- check once isn't enough.
-    let img = mainPhoto();
-    const photoStart = Date.now();
-    while (!img && Date.now() - photoStart < 9000) {
-      await sleep(300);
-      img = mainPhoto();
+  function photoSource(image) {
+    return image?.currentSrc || image?.src || "";
+  }
+  function largestPhoto(root, minSize) {
+    let best = "";
+    let bestArea = 0;
+    for (const img of root.querySelectorAll("img")) {
+      const rect = img.getBoundingClientRect();
+      const area = rect.width * rect.height;
+      const url = photoSource(img);
+      if (url && rect.width > minSize && rect.height > minSize && area > bestArea) {
+        bestArea = area;
+        best = url;
+      }
     }
-    if (img) photoUrls.push(img.src);
+    return best;
+  }
+  function galleryPhoto() {
+    const first = photoButtons()[0];
+    // Facebook can label the hero photo with an image description. In that
+    // layout the largest page image can belong to a recommendation. Use the
+    // smallest shared container of the carousel and its displayed photo.
+    for (
+      let root = first?.parentElement;
+      root && root !== document.body;
+      root = root.parentElement
+    ) {
+      if (root.contains(block)) break;
+      const tagged = photoSource(root.querySelector('img[alt^="Product photo of "]'));
+      const url = tagged || largestPhoto(root, 160);
+      if (url) return url;
+    }
+    return "";
+  }
+  const buttons = photoButtons();
+  const photoUrls = new Set();
+  if (!buttons.length) {
+    const singlePhoto = () =>
+      photoSource(document.querySelector('img[alt^="Product photo of "]')) ||
+      largestPhoto(document, 320);
+    let url = singlePhoto();
+    const photoStart = Date.now();
+    while (!url && Date.now() - photoStart < 9000) {
+      await sleep(300);
+      url = singlePhoto();
+    }
+    if (url) photoUrls.add(url);
   } else {
-    for (let i = 1; i <= buttons.length; i++) {
+    let previous = "";
+    for (let i = 1; i <= buttons.length && photoUrls.size < 8; i++) {
       const btn = photoButtons().find((el) => el.getAttribute("aria-label") === `View photo ${i}`);
       if (!btn) continue;
       btn.click();
-      let img = mainPhoto();
+      let url = galleryPhoto();
       const clickStart = Date.now();
-      while (
-        (!img || img.src === photoUrls[photoUrls.length - 1]) &&
-        Date.now() - clickStart < 8000
-      ) {
+      while ((!url || url === previous) && Date.now() - clickStart < 8000) {
         await sleep(250);
-        img = mainPhoto();
+        url = galleryPhoto();
       }
-      if (img && img.src) photoUrls.push(img.src);
+      if (!url && !photoUrls.size) break;
+      if (url) {
+        photoUrls.add(url);
+        previous = url;
+      }
     }
   }
 
@@ -765,7 +774,7 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
     condition: mapCondition(condition),
     sourceSubcategory,
     description,
-    photoUrls: Array.from(new Set(photoUrls)).slice(0, 8),
+    photoUrls: [...photoUrls],
   };
 }
 
