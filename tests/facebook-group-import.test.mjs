@@ -79,7 +79,18 @@ test("one failed group read does not clear Facebook's pause on tomorrow's run", 
 });
 
 test("an undated group card produces a saved listing report once the post date is fetched", async () => {
-  const journal = { last: null, pending: [] };
+  const journal = {
+    last: null,
+    pending: [
+      {
+        requestId: "previous",
+        report: {
+          sourceProfileUrl: "https://www.facebook.com/marketplace/profile/111/",
+          results: [{ sourceUrl: "https://www.facebook.com/marketplace/item/501/" }],
+        },
+      },
+    ],
+  };
   const urls = new Map();
   const scrolled = new Set();
   const day = "2026-12-04T16:00:00Z";
@@ -158,6 +169,8 @@ test("an undated group card produces a saved listing report once the post date i
   assert.equal(journal.last.unread, 0);
   assert.equal(journal.last.retryListings.length, 0);
   assert.equal(journal.pending.length, 1);
+  assert.equal(journal.pending[0].vehicleFilterApplied, true);
+  assert.equal(journal.pending[0].requestId, "fixture");
   assert.equal(journal.pending[0].report.results[0].title, "Blanket");
   assert.equal(journal.pending[0].report.results[0].priceCents, 6500);
 });
@@ -216,6 +229,91 @@ test("a group scan waits for slow pages and continues past 150 scrolls to the cu
   assert.equal(result.posts.length, 200);
   assert.equal(result.posts.at(-1).listings[0], "5199");
   assert.equal(moved, 200);
+});
+
+test("a small set of dated group permalinks verifies hundreds of undated feed cards", async () => {
+  const now = Date.parse("2026-12-04T16:00:00Z");
+  const recentCount = 263;
+  const posts = Array.from({ length: 361 }, (_, index) => ({
+    postId: String(index + 1000),
+    label: index === 0 ? "3m" : index === 360 ? "25h" : "",
+    listings: [String(index + 5000)],
+    author: "111",
+  }));
+  let datesRead = 0;
+  const worker = {
+    Date: class extends Date {
+      static now() {
+        return now;
+      }
+    },
+    chrome: {
+      tabs: {
+        update: async () => {},
+        get: async () => ({ url: "https://www.facebook.com/groups/123/" }),
+      },
+    },
+    waitForPage: async () => true,
+    sleep: async () => {},
+    readerAccessRestriction: () => {},
+    isBotCheckPage: () => {},
+    exec: async (_id, fn, [, action, postId] = []) => {
+      if (fn.name !== "readFacebookGroupPage") return false;
+      if (action === "post-date") {
+        datesRead++;
+        return Number(postId) - 1000 < recentCount ? "23h" : "25h";
+      }
+      return { sorted: true, y: 0, height: 1000, posts };
+    },
+  };
+  const result = await runInNewContext(
+    `${workerScript}\nscanFacebookGroup(1, 2, "123", Date.now() - 24 * GROUP_HOUR_MS);`,
+    worker,
+  );
+  assert.equal(result.complete, true);
+  assert.equal(result.posts.length, recentCount);
+  assert.equal(result.unverifiedDates, 0);
+  assert.ok(datesRead <= 9, `used ${datesRead} direct post reads`);
+});
+
+test("a saved report without the vehicle check stays stored but is not offered for staging", async () => {
+  const sourceProfileUrl = "https://www.facebook.com/marketplace/profile/111/";
+  const older = { requestId: "older", report: { sourceProfileUrl, results: [] } };
+  const fresh = {
+    requestId: "fresh",
+    report: { sourceProfileUrl, results: [] },
+    vehicleFilterApplied: true,
+  };
+  const pending = [older, fresh];
+  const worker = {
+    chrome: { storage: { local: { get: async () => ({}) } } },
+    refreshJournalStatus: async () => ({
+      last: null,
+      pending: pending.map((entry) => ({
+        requestId: entry.requestId,
+        sourceProfileUrl,
+        vehicleFilterApplied: entry.vehicleFilterApplied,
+      })),
+    }),
+    refreshJournal: async () => ({ pending }),
+    importRunStatus: () => null,
+  };
+  const load = (command) =>
+    runInNewContext(
+      `${workerScript}\ngroupImportCommand("https://onbluebird.com", 1, ${JSON.stringify(command)});`,
+      { ...worker },
+    );
+  const status = await load({ command: "status" });
+  assert.equal(status.priorBatches, 1);
+  assert.deepEqual(
+    Array.from(status.pending, (entry) => entry.requestId),
+    ["fresh"],
+  );
+  const pendingOld = await load({ command: "report", requestId: "older", sourceProfileUrl });
+  const pendingFresh = await load({ command: "report", requestId: "fresh", sourceProfileUrl });
+  assert.equal(pendingOld.report, null);
+  assert.equal(pendingFresh.report, fresh.report);
+  assert.deepEqual(pending, [older, fresh]);
 });
 
 test("cross-posts become one read with verified poster candidates and opt-outs excluded", () => {

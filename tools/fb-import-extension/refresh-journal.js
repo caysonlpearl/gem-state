@@ -31,9 +31,10 @@ function refreshJournal(origin, change, summaryOnly = false) {
             store.put(
               {
                 last: value.last,
-                pending: value.pending.map(({ requestId, report }) => ({
+                pending: value.pending.map(({ requestId, report, vehicleFilterApplied }) => ({
                   requestId,
                   sourceProfileUrl: report.sourceProfileUrl,
+                  vehicleFilterApplied,
                 })),
               },
               summaryKey,

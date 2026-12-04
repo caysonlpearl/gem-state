@@ -259,16 +259,16 @@ async function readFacebookGroupPostDate(tabId, groupId, postId) {
     600,
     true,
   );
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const issue = await facebookGroupAccessIssue(tabId);
-    if (issue || !ready) return { issue };
-    const label = await exec(tabId, readFacebookGroupPage, [groupId, "post-date", postId]).catch(
+  let label;
+  for (let attempt = 0; ready && attempt < 16; attempt++) {
+    label = await exec(tabId, readFacebookGroupPage, [groupId, "post-date", postId]).catch(
       () => "",
     );
-    if (groupPostDateRange(label, Date.now()) !== null) return { label };
-    await sleep(600);
+    if (groupPostDateRange(label ?? "", Date.now())) break;
+    await sleep(650);
   }
-  return {};
+  const issue = await facebookGroupAccessIssue(tabId);
+  return issue ? { issue } : { label: groupPostDateRange(label ?? "", Date.now()) ? label : "" };
 }
 
 async function scanFacebookGroup(tabId, dateTabId, groupId, since) {
@@ -300,7 +300,6 @@ async function scanFacebookGroup(tabId, dateTabId, groupId, since) {
   const dateReads = new Map();
   let previous;
   let confirmedSort = false;
-  let reachedDate = false;
   let issue = "feed_incomplete";
   const scanStarted = Date.now();
   let lastProgress = scanStarted;
@@ -341,44 +340,40 @@ async function scanFacebookGroup(tabId, dateTabId, groupId, since) {
     const stalledFor = Date.now() - lastProgress;
     const currentPosts = [...posts.values()];
     const window = selectGroupPosts(currentPosts, since, scanStarted);
-    if (window.metDateBoundary && !window.unverified.length) {
-      reachedDate = true;
-      break;
-    }
-    // A group card can display a placeholder for its timestamp. Check the
-    // individual post through its normal permalink, starting with the oldest
-    // unverified sale card so a confirmed date can cover the cards ahead of it.
-    const canVerifyDate = (post) => post.postId && !dateReads.has(post.postId);
-    const verifyPost =
-      window.unverified.findLast(canVerifyDate) ||
-      currentPosts.findLast(
-        (post) => canVerifyDate(post) && !groupPostDateRange(post.label, scanStarted),
-      );
-    if (
-      verifyPost &&
-      dateReads.size < GROUP_POST_DATE_READ_LIMIT &&
-      (window.metDateBoundary || stalledFor >= 6_000)
-    ) {
-      const date = await readFacebookGroupPostDate(dateTabId, groupId, verifyPost.postId);
-      if (date.issue) {
-        issue = date.issue;
-        break;
-      }
-      dateReads.set(verifyPost.postId, date.label || "");
-      if (date.label) verifyPost.label = date.label;
-      continue;
-    }
-    if (stalledFor >= GROUP_FEED_STALL_TIMEOUT_MS) break;
+    if (window.metDateBoundary || stalledFor >= GROUP_FEED_STALL_TIMEOUT_MS) break;
     await exec(tabId, readFacebookGroupPage, [groupId, "scroll"]);
     await sleep(650);
   }
   const collected = [...posts.values()];
-  const { eligible, unverified } = selectGroupPosts(collected, since, scanStarted);
+  // Marketplace cards can omit every visible date. Check a small number of
+  // their ordinary post permalinks after collecting the feed. An older date
+  // narrows the interval to check; a recent date confirms the cards above it
+  // in the verified newest-first feed.
+  while (issue === "feed_incomplete" && dateReads.size < GROUP_POST_DATE_READ_LIMIT) {
+    const window = selectGroupPosts(collected, since, scanStarted);
+    const canVerify = (post) => post.postId && !dateReads.has(post.postId);
+    const undated = window.unverified.filter(canVerify);
+    const verifyPost = window.metDateBoundary
+      ? undated[Math.floor(undated.length / 2)]
+      : (undated.at(-1) ??
+        collected.findLast(
+          (post) => canVerify(post) && !groupPostDateRange(post.label, scanStarted),
+        ));
+    if (!verifyPost) break;
+    const date = await readFacebookGroupPostDate(dateTabId, groupId, verifyPost.postId);
+    if (date.issue) {
+      issue = date.issue;
+      break;
+    }
+    dateReads.set(verifyPost.postId, date.label || "");
+    if (date.label) verifyPost.label = date.label;
+  }
+  const { eligible, unverified, metDateBoundary } = selectGroupPosts(collected, since, scanStarted);
   const anchor = eligible
     .map((post) => groupPostDateRange(post.label, scanStarted)?.earliest)
     .findLast((earliest) => earliest >= since && earliest <= scanStarted);
   const unverifiedDates = unverified.length;
-  const complete = reachedDate && unverifiedDates === 0;
+  const complete = issue === "feed_incomplete" && metDateBoundary && unverifiedDates === 0;
   return {
     complete,
     issue: complete
@@ -622,7 +617,15 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
       }
       await refreshJournal(journalKey, (journal) => {
         for (const report of reports.values()) {
-          journal.pending.push({ requestId, report });
+          const freshUrls = new Set(report.results.map((item) => item.sourceUrl));
+          journal.pending = journal.pending.filter((entry) => {
+            if (entry.report.sourceProfileUrl !== report.sourceProfileUrl) return true;
+            entry.report.results = entry.report.results.filter(
+              (item) => !freshUrls.has(item.sourceUrl),
+            );
+            return entry.report.results.length > 0;
+          });
+          journal.pending.push({ requestId, report, vehicleFilterApplied: true });
         }
       });
       run.retryListings = run.retryListings.flatMap((listing) => {
@@ -704,6 +707,8 @@ async function groupImportCommand(origin, tabId, message) {
     const journal = await refreshJournalStatus(key);
     return {
       ...journal,
+      pending: journal.pending.filter((entry) => entry.vehicleFilterApplied),
+      priorBatches: journal.pending.filter((entry) => !entry.vehicleFilterApplied).length,
       run: importRunStatus(),
       enabled: await groupImportEnabled(origin),
       due: await groupDailyDue(origin, journal.last),
@@ -715,6 +720,7 @@ async function groupImportCommand(origin, tabId, message) {
       report:
         journal.pending.find(
           (entry) =>
+            entry.vehicleFilterApplied &&
             entry.requestId === message.requestId &&
             entry.report.sourceProfileUrl === message.sourceProfileUrl,
         )?.report ?? null,
@@ -741,8 +747,6 @@ async function groupImportCommand(origin, tabId, message) {
   if (message.command !== "start") throw new Error("Unknown group scan request.");
   if (importInProgress) throw new Error("A scan is already running.");
   const journal = await refreshJournalStatus(key);
-  if (journal.pending.length)
-    throw new Error("Save the previous group scan before starting another.");
   if (message.daily && !(await groupDailyDue(origin, journal.last))) return { ignored: true };
   if (importInProgress) throw new Error("A scan is already running.");
   if (typeof message.requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(message.requestId))

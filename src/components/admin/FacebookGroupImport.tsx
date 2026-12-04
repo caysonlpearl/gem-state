@@ -29,6 +29,7 @@ type GroupImportStatus = {
   due: boolean;
   run: ImportRunStatus | null;
   pending: PendingImportReport[];
+  priorBatches?: number;
   last: {
     requestId: string;
     phase: "running" | "completed" | "partial" | "failed" | "interrupted";
@@ -216,7 +217,7 @@ export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: s
 
   useEffect(() => {
     if (!connected || !status || status.run) return;
-    const saveKey = pending[0]?.requestId;
+    const saveKey = [...new Set(pending.map((entry) => entry.requestId))].join("|");
     if (saveKey && triedSave.current !== saveKey) {
       triedSave.current = saveKey;
       save.mutate(pending);
@@ -275,13 +276,7 @@ export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: s
             <Button
               size="sm"
               variant="outline"
-              disabled={
-                !status ||
-                Boolean(status.run) ||
-                !!pending.length ||
-                start.isPending ||
-                save.isPending
-              }
+              disabled={!status || Boolean(status.run) || start.isPending || save.isPending}
               onClick={() => start.mutate(false)}
             >
               Scan groups now
@@ -349,6 +344,12 @@ export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: s
                 ))}
               </ul>
             </details>
+          )}
+          {Boolean(status?.priorBatches) && (
+            <p className="text-xs text-muted-foreground">
+              Some earlier results are saved in Chrome. A new scan checks them with the vehicle
+              filter.
+            </p>
           )}
           {!!pending.length && (
             <Button
