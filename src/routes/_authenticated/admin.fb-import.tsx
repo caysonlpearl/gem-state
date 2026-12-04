@@ -1691,6 +1691,15 @@ function FbImportPage() {
       .map((profile) => queueProfileKey(profile.sourceProfileUrl)),
   );
   const queueApproval = planQueueApproval(queueItems, dirtyIds, pausedProfiles);
+  const approvalCount = queueApproval.itemIds.length;
+  const approvalLabel = `Approve ${approvalCount} ${approvalCount === 1 ? "listing" : "listings"}`;
+  const approvalActions = [
+    queueApproval.newCount > 0 && `publish ${queueApproval.newCount} new`,
+    queueApproval.updateCount > 0 &&
+      `apply ${queueApproval.updateCount} ${queueApproval.updateCount === 1 ? "update" : "updates"}`,
+  ]
+    .filter(Boolean)
+    .join(" and ");
   const selectedSellerKeys = selectedProfiles(queueItems, selectedIds);
   const blocker = publishBlocker({
     items: queueItems,
@@ -1883,25 +1892,19 @@ function FbImportPage() {
               }}
             >
               <AlertDialogTrigger asChild>
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={queueBusy || !queueApproval.itemIds.length}
-                >
+                <Button type="button" size="sm" disabled={queueBusy || !approvalCount}>
                   Approve all
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent className="w-[calc(100%-2rem)] rounded-lg">
                 <AlertDialogHeader className="text-left">
-                  <AlertDialogTitle>
-                    Approve {queueApproval.itemIds.length} listings?
-                  </AlertDialogTitle>
+                  <AlertDialogTitle>{approvalLabel}?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    Bluebird will publish {queueApproval.newCount} new and apply{" "}
-                    {queueApproval.updateCount} updates across {queueApproval.sellerCount} sellers.
-                    Each listing goes to its own seller account.
+                    {approvalCount > 0
+                      ? `Bluebird will ${approvalActions} across ${queueApproval.sellerCount} ${queueApproval.sellerCount === 1 ? "seller" : "sellers"}. Each listing goes to its own seller account.`
+                      : "There are no listings ready for approval."}
                     {queueApproval.skippedCount > 0 &&
-                      ` ${queueApproval.skippedCount} need separate review and will stay in the queue.`}
+                      ` ${queueApproval.skippedCount} ${queueApproval.skippedCount === 1 ? "needs" : "need"} separate review and will stay in the queue.`}
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <label className="flex items-start gap-2 text-sm">
@@ -1917,7 +1920,7 @@ function FbImportPage() {
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
                   <AlertDialogAction
-                    disabled={!approveAllAuthorized || !queueApproval.itemIds.length || queueBusy}
+                    disabled={!approveAllAuthorized || !approvalCount || queueBusy}
                     onClick={() =>
                       publishMutation.mutate({
                         itemIds: queueApproval.itemIds,
@@ -1926,7 +1929,7 @@ function FbImportPage() {
                       })
                     }
                   >
-                    Approve {queueApproval.itemIds.length} listings
+                    {approvalLabel}
                   </AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
