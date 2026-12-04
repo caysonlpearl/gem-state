@@ -42,7 +42,10 @@ test("the latest 50 are selected in each group after vehicles and opt-outs are f
     Date,
     chrome: {
       windows: {
-        create: async () => ({ id: 1, tabs: [{ id: 1 }] }),
+        create: async (options) => {
+          assert.equal(options.focused, true);
+          return { id: 1, tabs: [{ id: 1 }] };
+        },
         remove: async () => {},
       },
       tabs: {
@@ -79,6 +82,11 @@ test("the latest 50 are selected in each group after vehicles and opt-outs are f
     listingIdFromUrl: (url) => url.split("/").at(-2),
     inferCategory: () => "furniture",
     readListingJobs: async (jobs) => {
+      assert.equal(
+        opened.length,
+        3,
+        "all group feeds are collected before opening listing readers",
+      );
       for (const { item } of jobs) {
         const id = item.sourceUrl.split("/").at(-2);
         read.push(id);
@@ -121,6 +129,35 @@ test("the latest 50 are selected in each group after vehicles and opt-outs are f
   assert.equal(journal.pending[0].report.results[0].title, "Listing 100");
 });
 
+test("the document scrolls through the window while an inner scrolling column scrolls itself", () => {
+  const calls = [];
+  const window = {
+    scrollBy: (options) => calls.push(["window", options.top]),
+  };
+  const root = { clientHeight: 1000, scrollHeight: 2000 };
+  const feed = {
+    parentElement: root,
+    clientHeight: 500,
+    scrollHeight: 500,
+    querySelectorAll: () => [],
+    scrollBy: (options) => calls.push(["feed", options.top]),
+  };
+  const scope = {
+    window,
+    innerHeight: 1000,
+    location: { hostname: "www.facebook.com", pathname: "/groups/123/" },
+    document: { querySelector: () => feed, scrollingElement: root },
+    getComputedStyle: () => ({ overflowY: "auto" }),
+  };
+  runInNewContext(`${workerScript}\nreadFacebookGroupPage("123", "scroll");`, { ...scope });
+  feed.scrollHeight = 1000;
+  runInNewContext(`${workerScript}\nreadFacebookGroupPage("123", "scroll");`, { ...scope });
+  assert.deepEqual(calls, [
+    ["window", 800],
+    ["feed", 400],
+  ]);
+});
+
 test("a group scan waits for a slow page and keeps the confirmed sort after its control disappears", async () => {
   let now = Date.parse("2026-12-04T16:00:00Z");
   let moved = 0;
@@ -146,7 +183,7 @@ test("a group scan waits for a slow page and keeps the confirmed sort after its 
     exec: async (_id, fn, [, action] = []) => {
       if (fn.name !== "readFacebookGroupPage") return false;
       if (action === "scroll") {
-        if (moved === 6 && stalls++ < 16) return true;
+        if (moved === 6 && stalls++ < 43) return true;
         moved++;
         return true;
       }
@@ -159,14 +196,12 @@ test("a group scan waits for a slow page and keeps the confirmed sort after its 
     },
   };
   const result = await runInNewContext(
-    `${workerScript}\nscanFacebookGroup(1, "123", new Set(), async (batch) => ({
-      accepted: [...batch.keys()],
-    }));`,
+    `${workerScript}\ncollectFacebookGroupLinks(1, "123", new Set(), new Set(), () => {});`,
     worker,
   );
-  assert.equal(result.complete, true);
-  assert.equal(result.listingCount, 50);
-  assert.equal(moved, 49);
+  assert.equal(result.issue, null);
+  assert.equal(result.candidates.length, 80);
+  assert.equal(moved, 79);
 });
 
 test("a group scan records a short feed when Facebook stops loading before 50", async () => {
@@ -202,14 +237,11 @@ test("a group scan records a short feed when Facebook stops loading before 50", 
             },
   };
   const result = await runInNewContext(
-    `${workerScript}\nscanFacebookGroup(1, "123", new Set(), async (batch) => ({
-      accepted: [...batch.keys()],
-    }));`,
+    `${workerScript}\ncollectFacebookGroupLinks(1, "123", new Set(), new Set(), () => {});`,
     worker,
   );
-  assert.equal(result.complete, false);
   assert.equal(result.issue, "feed_short");
-  assert.equal(result.listingCount, 1);
+  assert.equal(result.candidates.length, 1);
 });
 
 test("a saved report without the vehicle check stays stored but is not offered for staging", async () => {
