@@ -191,7 +191,7 @@ test("Facebook group imports use the listing's heading instead of the Notificati
   assert.equal(missing.unreadableReason, "listing_title_missing");
 });
 
-test("Facebook vehicle layouts are readable in group scans and seller refreshes", async () => {
+test("Facebook group scans skip vehicles and seller refreshes still read them", async () => {
   const title = { innerText: "2027 Honda crf 110f", getClientRects: () => [{}] };
   const description = "Brand new Honda dirt bike.";
   const block = {
@@ -231,13 +231,8 @@ test("Facebook vehicle layouts are readable in group scans and seller refreshes"
     c,
   );
   const group = await c.extractListingDetailsInPage(true, ["111"]);
-  assert.equal(group.title, title.innerText);
-  assert.equal(group.priceCents, 309900);
-  assert.equal(group.description, description);
-  assert.equal(group.city, "Rupert");
-  assert.equal(group.state, "ID");
-  assert.equal(group.photoUrls[0], "https://example.test/honda.jpg");
-  assert.equal((await c.extractListingDetailsInPage(true, ["222"])).sellerMismatch, true);
+  assert.equal(group.vehicleExcluded, true);
+  assert.equal(group.photoUrls, undefined);
 
   block.innerText = block.innerText.replace("Seller’s description", "Seller's description");
   const refresh = await c.extractListingDetailsInPage(false);
@@ -246,6 +241,46 @@ test("Facebook vehicle layouts are readable in group scans and seller refreshes"
   assert.equal(refresh.description, description);
   block.innerText = `Sold\n${block.innerText}`;
   assert.equal((await c.extractListingDetailsInPage(false)).sold, true);
+});
+
+test("Facebook vehicles identified by a breadcrumb are skipped but vehicle parts are read", async () => {
+  const title = { innerText: "Marketplace listing", getClientRects: () => [{}] };
+  const block = {
+    innerText: `${title.innerText}\n$40\nDetails\nCondition\nUsed\nSource description\nBoise, ID · Location is approximate`,
+    querySelectorAll: () => [title],
+  };
+  const price = { children: [], textContent: "$40", parentElement: block };
+  const categories = [{ textContent: "Vehicles" }];
+  const seller = {
+    innerText: "Seller details",
+    href: "https://www.facebook.com/marketplace/profile/111/",
+    getClientRects: () => [{}],
+  };
+  const document = {
+    body: { innerText: block.innerText },
+    querySelector: (selector) =>
+      selector.includes("Breadcrumb")
+        ? { querySelectorAll: () => categories }
+        : selector.includes("Product photo")
+          ? { src: "https://example.test/listing.jpg" }
+          : null,
+    querySelectorAll: (selector) =>
+      selector === "*" ? [price] : selector.includes("/marketplace/profile/") ? [seller] : [],
+  };
+  const c = vm.createContext({ document, URL, setTimeout, Date });
+  const src = load("background.js");
+  vm.runInContext(
+    src.slice(
+      src.indexOf("async function extractListingDetailsInPage"),
+      src.indexOf("\nfunction listingIdFromUrl"),
+    ),
+    c,
+  );
+  assert.equal((await c.extractListingDetailsInPage(true, ["111"])).vehicleExcluded, true);
+  categories.push({ textContent: "Vehicle parts & accessories" });
+  const parts = await c.extractListingDetailsInPage(true, ["111"]);
+  assert.equal(parts.title, title.innerText);
+  assert.equal(parts.vehicleExcluded, undefined);
 });
 
 test("a matching interactive document is readable even if ads keep the Chrome tab loading", async () => {

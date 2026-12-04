@@ -46,6 +46,7 @@ type GroupImportStatus = {
     unmatched?: number;
     withoutSeller?: number;
     unavailable?: number;
+    vehicles?: number;
     otherPosts?: number;
     skipped?: number;
     staged: number;
@@ -261,8 +262,8 @@ export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: s
         })}
       </ul>
       <p className="text-xs text-muted-foreground">
-        Marketplace listings shared by their sellers go to Pending review. Published listings join
-        the normal seller refresh.
+        Marketplace listings shared by their sellers go to Pending review. Group scans skip
+        vehicles. Published listings join the normal seller refresh.
       </p>
       {!connected ? (
         <p className="text-xs text-muted-foreground">
@@ -319,6 +320,7 @@ export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: s
               {Boolean(last.unread) && ` · ${last.unread} unread`}
               {Boolean((last.unmatched ?? 0) + (last.withoutSeller ?? 0)) &&
                 ` · ${(last.unmatched ?? 0) + (last.withoutSeller ?? 0)} seller unverified`}
+              {Boolean(last.vehicles) && ` · ${last.vehicles} vehicles skipped`}
               {Boolean(last.unavailable) && ` · ${last.unavailable} unavailable`}
               {Boolean(last.otherPosts) && ` · ${last.otherPosts} posts without Marketplace links`}
             </p>

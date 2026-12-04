@@ -530,6 +530,7 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
       unread: 0,
       unmatched: 0,
       unavailable: 0,
+      vehicles: 0,
     });
     const jobs = [...candidates].map(([id, authors]) => {
       const sourceUrl = `https://www.facebook.com/marketplace/item/${id}/`;
@@ -574,7 +575,8 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
       const reports = new Map();
       const retry = new Map();
       for (const { item } of jobs) {
-        if (item.sellerMismatch) run.unmatched++;
+        if (item.vehicleExcluded) run.vehicles++;
+        else if (item.sellerMismatch) run.unmatched++;
         else if (item.unavailable) run.unavailable++;
         else if (item.unreadable || !item.sourceProfileUrl || !item.photoUrls?.length) {
           retry.set(

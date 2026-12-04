@@ -606,15 +606,28 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
   const headerLines = detailsIdx >= 0 ? lines.slice(0, detailsIdx) : lines.slice(0, 6);
   if (headerLines.some((l) => /^sold$/i.test(l))) return { unavailable: true, sold: true };
 
+  const sourceCategories = [
+    ...(document
+      .querySelector('[aria-label="Breadcrumb"]')
+      ?.querySelectorAll('a[href*="/marketplace/category/"]') || []),
+  ];
   const sourceSubcategory =
-    [
-      ...(document
-        .querySelector('[aria-label="Breadcrumb"]')
-        ?.querySelectorAll('a[href*="/marketplace/category/"]') || []),
-    ]
-      .map((a) => a.textContent.trim())
+    sourceCategories
+      .map((link) => link.textContent.trim())
       .filter(Boolean)
       .at(-1) || "";
+  if (
+    groupPosters &&
+    (hasVehicleDetails(block.innerText) ||
+      (!/\b(?:parts|accessories)\b/i.test(sourceSubcategory) &&
+        sourceCategories.some((link) =>
+          /^(?:vehicles|cars(?: (?:and|&) trucks)?|motorcycles?|powersports|atvs? (?:and|&) utvs?|trailers?|boats?(?: (?:and|&) watercraft)?|rvs?(?: (?:and|&) campers)?|campers?(?: (?:and|&) rvs?)?|(?:other|commercial) vehicles)$/i.test(
+            link.textContent.trim(),
+          ),
+        )))
+  ) {
+    return { vehicleExcluded: true };
+  }
   let groupDetails;
   if (groupPosters) {
     const seller = [...document.querySelectorAll('a[href*="/marketplace/profile/"]')].find(

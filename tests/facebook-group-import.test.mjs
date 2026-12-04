@@ -129,14 +129,15 @@ test("an undated group card produces a saved listing report once the post date i
         scrolled.add(id);
         return true;
       }
-      const posts = [{ postId: "202", author: "111", label: "", listings: ["501"] }];
+      const posts = [{ postId: "202", author: "111", label: "", listings: ["501", "502"] }];
       if (scrolled.has(id)) posts.push({ postId: "203", label: "3d", listings: [] });
       return { sorted: true, y: Number(scrolled.has(id)), posts };
     },
     readerForSource: () => ({}),
     inferCategory: () => "home-garden",
     readListingJobs: async (jobs) => {
-      assert.equal(jobs.length, 1);
+      assert.equal(jobs.length, 2);
+      Object.assign(jobs[1].item, { vehicleExcluded: true });
       Object.assign(jobs[0].item, {
         sourceProfileUrl: "https://www.facebook.com/marketplace/profile/111/",
         title: "Blanket",
@@ -153,6 +154,9 @@ test("an undated group card produces a saved listing report once the post date i
   );
   assert.equal(postDatesRead, 3);
   assert.equal(journal.last.phase, "completed");
+  assert.equal(journal.last.vehicles, 1);
+  assert.equal(journal.last.unread, 0);
+  assert.equal(journal.last.retryListings.length, 0);
   assert.equal(journal.pending.length, 1);
   assert.equal(journal.pending[0].report.results[0].title, "Blanket");
   assert.equal(journal.pending[0].report.results[0].priceCents, 6500);
