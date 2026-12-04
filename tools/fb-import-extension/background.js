@@ -618,7 +618,7 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
       .at(-1) || "";
   if (
     groupPosters &&
-    (hasVehicleDetails(block.innerText) ||
+    (vehicleHeading.test(block.innerText) ||
       (!/\b(?:parts|accessories)\b/i.test(sourceSubcategory) &&
         sourceCategories.some((link) =>
           /^(?:vehicles|cars(?: (?:and|&) trucks)?|motorcycles?|powersports|atvs? (?:and|&) utvs?|trailers?|boats?(?: (?:and|&) watercraft)?|rvs?(?: (?:and|&) campers)?|campers?(?: (?:and|&) rvs?)?|(?:other|commercial) vehicles)$/i.test(

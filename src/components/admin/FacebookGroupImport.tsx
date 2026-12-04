@@ -34,12 +34,14 @@ type GroupImportStatus = {
     requestId: string;
     phase: "running" | "completed" | "partial" | "failed" | "interrupted";
     startedAt: number;
+    targetPerGroup?: number;
     groups: {
       groupId: string;
       complete: boolean;
       issue: string | null;
-      postCount: number;
-      unverifiedDates: number;
+      postCount?: number;
+      unverifiedDates?: number;
+      listingCount?: number;
     }[];
     found?: number;
     unread?: number;
@@ -62,6 +64,7 @@ const groupIssues: Record<string, string> = {
   date_unverified: "Facebook did not show dates for some sale posts",
   access: "Could not open the group feed",
   feed_incomplete: "Could not confirm the full 24-hour window",
+  feed_short: "Facebook stopped loading posts before 50 listings were selected",
   feed_sort_unconfirmed: "Could not confirm the group was sorted by newest post",
   verification: "Check your Facebook login or verification",
   rate_limited: "Facebook paused access",
@@ -97,7 +100,7 @@ function groupImportRequest<T>(command: string, fields: object = {}): Promise<T>
 }
 
 export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: string }) {
-  const connected = Boolean(extensionVersion && supportsImportRunStatus(extensionVersion, 19));
+  const connected = Boolean(extensionVersion && supportsImportRunStatus(extensionVersion, 26));
   const queryClient = useQueryClient();
   const fetchExclusions = useServerFn(getFacebookGroupImportExclusions);
   const archive = useServerFn(setFacebookImportSourceArchived);
@@ -249,11 +252,19 @@ export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: s
               {result && (
                 <span className="text-muted-foreground">
                   {" · "}
-                  {result.complete
-                    ? `${result.postCount} recent posts checked`
-                    : (groupIssues[result.issue ?? ""] ?? "Scan incomplete")}
+                  {result.listingCount != null
+                    ? `${result.listingCount} of ${last?.targetPerGroup ?? 50} selected`
+                    : result.complete
+                      ? `${result.postCount ?? 0} recent posts checked`
+                      : null}
+                  {!result.complete && (
+                    <>
+                      {result.listingCount != null && " · "}
+                      {groupIssues[result.issue ?? ""] ?? "Scan incomplete"}
+                    </>
+                  )}
                   {!result.complete &&
-                    result.postCount > 0 &&
+                    Boolean(result.postCount) &&
                     ` · ${result.postCount} recent posts checked`}
                   {!!result.unverifiedDates && ` (${result.unverifiedDates})`}
                 </span>
@@ -263,12 +274,12 @@ export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: s
         })}
       </ul>
       <p className="text-xs text-muted-foreground">
-        Marketplace listings shared by their sellers go to Pending review. Group scans skip
-        vehicles. Published listings join the normal seller refresh.
+        Scans select the newest 50 Marketplace listings per group, skipping vehicles. Listings go to
+        Pending review and join the normal seller refresh once published.
       </p>
       {!connected ? (
         <p className="text-xs text-muted-foreground">
-          Connect Bluebird Listing Import 1.5.19 or newer to scan these groups.
+          Connect Bluebird Listing Import 1.5.26 or newer to scan these groups.
         </p>
       ) : (
         <>
@@ -310,7 +321,8 @@ export function FacebookGroupImport({ extensionVersion }: { extensionVersion?: s
           {last && last.phase !== "running" && (
             <p className="text-xs" role="status">
               {last.phase === "completed" ? "Scan finished." : (last.message ?? "Scan incomplete.")}{" "}
-              {last.found != null && `${last.found} Marketplace listings found · `}
+              {last.found != null &&
+                `${last.found} Marketplace links ${last.targetPerGroup ? "checked" : "found"} · `}
               {last.staged} new · {last.updated} updates queued
               {Boolean(last.unread) && ` · ${last.unread} unread`}
               {Boolean((last.unmatched ?? 0) + (last.withoutSeller ?? 0)) &&
