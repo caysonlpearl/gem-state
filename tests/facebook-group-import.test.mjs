@@ -27,7 +27,7 @@ test("one failed group read does not clear Facebook's pause on tomorrow's run", 
   assert.equal(groupAccessPause({ accessIssue: null, groups: [{ issue: null }] }), null);
 });
 
-test("the latest 50 are selected in each group after vehicles and opt-outs are filtered", async () => {
+test("the latest 50 are selected in each group even when Chrome interrupts the listing reads", async () => {
   const common = "100";
   const journal = { last: null, pending: [] };
   const urls = new Map();
@@ -38,6 +38,7 @@ test("the latest 50 are selected in each group after vehicles and opt-outs are f
   ]);
   const opened = [];
   const read = [];
+  let batches = 0;
   const worker = {
     Date,
     chrome: {
@@ -58,7 +59,10 @@ test("the latest 50 are selected in each group after vehicles and opt-outs are f
     },
     trackImportReader: () => {},
     updateImportRun: () => {},
-    refreshJournal: async (_key, change) => change(journal),
+    refreshJournal: async (_key, change) => {
+      if (change) change(journal);
+      return structuredClone(journal);
+    },
     waitForPage: async () => true,
     sleep: async () => {},
     readerAccessRestriction: () => {},
@@ -87,6 +91,7 @@ test("the latest 50 are selected in each group after vehicles and opt-outs are f
         3,
         "all group feeds are collected before opening listing readers",
       );
+      if (++batches === 2) throw new Error("Simulated Chrome interruption");
       for (const { item } of jobs) {
         const id = item.sourceUrl.split("/").at(-2);
         read.push(id);
@@ -107,9 +112,17 @@ test("the latest 50 are selected in each group after vehicles and opt-outs are f
     `${workerScript}\nrunFacebookGroupImport("https://onbluebird.com", "fixture", ["222"], {
       retryListings: [{ id: "9999", authors: ["111"], expiresAt: Date.now() + 5000 }],
     });`,
-    worker,
+    { ...worker },
+  );
+  assert.equal(journal.last.phase, "failed");
+  assert.ok(journal.groupCheckpoint.plans[0].selected.length > 0);
+  assert.ok(journal.pending[0].report.results.length > 0);
+  await runInNewContext(
+    `${workerScript}\nrunFacebookGroupImport("https://onbluebird.com", "resumed", ["222"], previous);`,
+    { ...worker, previous: structuredClone(journal.last) },
   );
   assert.equal(journal.last.phase, "completed");
+  assert.equal(journal.groupCheckpoint, undefined);
   assert.deepEqual(
     Array.from(journal.last.groups, (group) => group.listingCount),
     [50, 50, 50],
@@ -125,6 +138,7 @@ test("the latest 50 are selected in each group after vehicles and opt-outs are f
   assert.equal(read.includes("1050"), false);
   assert.equal(journal.pending.length, 1);
   assert.equal(journal.pending[0].vehicleFilterApplied, true);
+  assert.equal(journal.pending[0].requestId, "resumed");
   assert.equal(journal.pending[0].report.results.length, 148);
   assert.equal(journal.pending[0].report.results[0].title, "Listing 100");
 });

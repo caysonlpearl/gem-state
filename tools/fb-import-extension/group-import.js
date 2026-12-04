@@ -5,6 +5,7 @@ const GROUP_LISTING_LIMIT = 50;
 const GROUP_FEED_SCAN_TIMEOUT_MS = 5 * 60_000;
 const GROUP_FEED_STALL_TIMEOUT_MS = 45_000;
 const GROUP_CANDIDATES_PER_PASS = 80;
+const GROUP_DETAIL_BATCH_SIZE = 10;
 
 function groupImportClock(now = new Date()) {
   const parts = Object.fromEntries(
@@ -141,7 +142,14 @@ async function facebookGroupAccessIssue(tabId) {
   return null;
 }
 
-async function collectFacebookGroupLinks(tabId, groupId, excluded, seenShares, onProgress) {
+async function collectFacebookGroupLinks(
+  tabId,
+  groupId,
+  excluded,
+  seenShares,
+  onProgress,
+  limit = GROUP_CANDIDATES_PER_PASS,
+) {
   const url = `https://www.facebook.com/groups/${groupId}/`;
   await chrome.tabs.update(tabId, { url });
   const ready = await waitForPage(
@@ -197,12 +205,12 @@ async function collectFacebookGroupLinks(tabId, groupId, excluded, seenShares, o
         candidates.push({ id, author });
       }
     }
-    if (candidates.length !== size) onProgress(candidates.length);
+    if (candidates.length !== size) await onProgress(candidates.slice(size));
     if (previous?.y !== page.y || previous?.height !== page.height || candidates.length !== size)
       lastProgress = Date.now();
     previous = page;
     if (page.end) return outcome(null, true);
-    if (candidates.length >= GROUP_CANDIDATES_PER_PASS) return outcome();
+    if (candidates.length >= limit) return outcome();
     if (Date.now() - lastProgress >= GROUP_FEED_STALL_TIMEOUT_MS) return outcome("feed_short");
     await exec(tabId, readFacebookGroupPage, [groupId, "scroll"]);
     await sleep(650);
@@ -238,14 +246,90 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
     accessIssue: groupAccessPause(last),
   };
   const excluded = new Set(exclusions);
-  const details = new Map();
+  const mayResume =
+    last?.day === run.day &&
+    !groupAccessPause(last) &&
+    (["interrupted", "failed"].includes(last.phase) ||
+      (last.phase === "partial" &&
+        last.groups?.some((group) => group.listingCount < GROUP_LISTING_LIMIT)));
+  const stored = mayResume ? (await refreshJournal(journalKey)).groupCheckpoint : null;
+  const resume = stored?.requestId === last?.requestId ? stored : null;
+  const plans = BLUEBIRD_IMPORT_GROUPS.map((groupId) => {
+    const prior = resume?.plans.find((plan) => plan.groupId === groupId);
+    const reopen = prior?.selected.length < GROUP_LISTING_LIMIT && last?.phase === "partial";
+    return {
+      groupId,
+      seenShares: new Set(prior?.seenShares),
+      candidates: prior?.candidates ?? [],
+      selected: new Set(prior?.selected),
+      discovered: prior?.discovered ?? false,
+      issue: reopen ? null : prior?.issue,
+      end: reopen ? false : prior?.end,
+    };
+  });
+  const details = new Map(resume?.details);
   const blockedSites = new Map();
-  const saveStatus = () =>
-    refreshJournal(journalKey, (journal) => {
-      journal.last = run;
-    });
+  if (resume) {
+    run.groups = last.groups.filter((group) => group.complete);
+    run.staged = last.staged;
+    run.updated = last.updated;
+    run.skipped = last.skipped;
+  }
+  function updateCounts() {
+    const checked = [...details];
+    run.found = checked.length;
+    run.vehicles = checked.filter(([, item]) => item.vehicleExcluded).length;
+    run.unavailable = checked.filter(([, item]) => item.unavailable).length;
+    run.unmatched = checked.filter(([, item]) => item.sellerMismatch).length;
+    run.retryListings = checked
+      .filter(([, item]) => item.unreadable)
+      .map(([id, item]) => ({ id, reason: item.unreadableReason }));
+    run.unread = run.retryListings.length;
+  }
+  function checkpoint(journal) {
+    journal.last = run;
+    if (
+      run.phase !== "running" &&
+      plans.every((plan) => plan.selected.size === GROUP_LISTING_LIMIT)
+    ) {
+      delete journal.groupCheckpoint;
+      return;
+    }
+    journal.groupCheckpoint = {
+      requestId,
+      plans: plans.map((plan) => ({
+        ...plan,
+        seenShares: [...plan.seenShares],
+        selected: [...plan.selected],
+      })),
+      details: [...details].map(
+        ([
+          id,
+          {
+            sourceProfileUrl,
+            vehicleExcluded,
+            unavailable,
+            sellerMismatch,
+            unreadable,
+            unreadableReason,
+          },
+        ]) => [
+          id,
+          {
+            sourceProfileUrl,
+            vehicleExcluded,
+            unavailable,
+            sellerMismatch,
+            unreadable,
+            unreadableReason,
+          },
+        ],
+      ),
+    };
+  }
+  const saveStatus = () => refreshJournal(journalKey, checkpoint);
 
-  async function inspectListings(candidates, groupIndex, selected) {
+  async function inspectListings(candidates, groupIndex, plan, taken) {
     const jobs = [];
     for (const [id, authors] of candidates) {
       const prior = details.get(id);
@@ -265,8 +349,8 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
       });
     }
     updateImportRun({
-      message: `Checking Marketplace listings for group ${groupIndex + 1} of 3…`,
-      done: selected,
+      message: `Checking Marketplace listings for group ${groupIndex + 1} of 3… ${plan.selected.size} of ${GROUP_LISTING_LIMIT} eligible so far.`,
+      done: plan.selected.size,
       total: GROUP_LISTING_LIMIT,
     });
 
@@ -323,17 +407,15 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
       });
       reports.set(sourceProfileUrl, report);
     }
-    const checked = [...details];
-    run.found = checked.length;
-    run.vehicles = checked.filter(([, item]) => item.vehicleExcluded).length;
-    run.unavailable = checked.filter(([, item]) => item.unavailable).length;
-    run.unmatched = checked.filter(([, item]) => item.sellerMismatch).length;
-    run.retryListings = checked
-      .filter(([, item]) => item.unreadable)
-      .map(([id, item]) => ({ id, reason: item.unreadableReason }));
-    run.unread = run.retryListings.length;
+    for (const [id, authors] of candidates) {
+      const item = details.get(id);
+      const sellerId = item?.sourceProfileUrl?.split("/").at(-2);
+      if (item && !item.unreadable && authors.has(sellerId)) plan.selected.add(id);
+    }
+    plan.candidates.splice(0, taken);
+    updateCounts();
     await refreshJournal(journalKey, (journal) => {
-      journal.last = run;
+      checkpoint(journal);
       for (const report of reports.values()) {
         const freshUrls = new Set(report.results.map((item) => item.sourceUrl));
         let current;
@@ -356,15 +438,18 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
         }
       }
     });
-    const accepted = [...candidates].flatMap(([id, authors]) => {
-      const item = details.get(id);
-      const sellerId = item?.sourceProfileUrl?.split("/").at(-2);
-      return item && !item.unreadable && authors.has(sellerId) ? [id] : [];
-    });
-    return { accepted, issue: blockedSites.get("Facebook") };
+    return blockedSites.get("Facebook");
   }
 
-  await saveStatus();
+  updateCounts();
+  await refreshJournal(journalKey, (journal) => {
+    if (resume) {
+      for (const entry of journal.pending) {
+        if (entry.requestId === resume.requestId) entry.requestId = requestId;
+      }
+    }
+    checkpoint(journal);
+  });
   let reader;
   try {
     reader = await chrome.windows.create({
@@ -377,33 +462,42 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
     const tabId = reader.tabs[0].id;
     trackImportReader(tabId, true);
     let blocked;
-    const plans = [];
     const accessStopped = (issue) => ["rate_limited", "verification"].includes(issue);
 
     async function collect(plan, index) {
       const message = `Finding Marketplace links in Facebook group ${index + 1} of 3…`;
       updateImportRun({ message, done: 0, total: undefined });
+      const limit = Math.max(1, GROUP_CANDIDATES_PER_PASS - plan.candidates.length);
+      let sinceCheckpoint = 0;
       const result = await collectFacebookGroupLinks(
         tabId,
         plan.groupId,
         excluded,
         plan.seenShares,
-        (done) => updateImportRun({ message: `${message} ${done} links found` }),
+        async (links) => {
+          plan.candidates.push(...links);
+          updateImportRun({ message: `${message} ${plan.candidates.length} links found` });
+          sinceCheckpoint += links.length;
+          if (sinceCheckpoint >= 5) {
+            await saveStatus();
+            sinceCheckpoint = 0;
+          }
+        },
+        limit,
       );
-      plan.candidates.push(...result.candidates);
       plan.issue = result.issue;
       plan.end = result.end;
+      plan.discovered = true;
       if (accessStopped(result.issue)) blocked = result.issue;
+      await saveStatus();
       return result.candidates.length;
     }
 
-    // Collect every group's rendered feed before opening Marketplace detail
-    // readers. The feed gets a visible tab while its pages load.
-    for (const [index, groupId] of BLUEBIRD_IMPORT_GROUPS.entries()) {
-      const plan = { groupId, seenShares: new Set(), candidates: [], selected: new Set() };
-      plans.push(plan);
+    // Collect the rendered feeds before opening individual Marketplace
+    // readers. A resumed run keeps all queues already discovered.
+    for (const [index, plan] of plans.entries()) {
       if (blocked) plan.issue = blocked;
-      else await collect(plan, index);
+      else if (!plan.discovered) await collect(plan, index);
     }
 
     for (const [index, plan] of plans.entries()) {
@@ -418,27 +512,31 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
           await chrome.windows.update(reader.id, { focused: true });
           if (!(await collect(plan, index)) || blocked) break;
         }
-        const remaining = GROUP_LISTING_LIMIT - plan.selected.size;
+        const remaining = Math.min(
+          GROUP_DETAIL_BATCH_SIZE,
+          GROUP_LISTING_LIMIT - plan.selected.size,
+        );
         const batch = new Map();
-        while (batch.size < remaining && plan.candidates.length) {
-          const { id, author } = plan.candidates.shift();
+        let taken = 0;
+        for (const { id, author } of plan.candidates) {
+          if (batch.size >= remaining) break;
+          taken++;
           if (plan.selected.has(id)) continue;
           if (!batch.has(id)) batch.set(id, new Set());
           batch.get(id).add(author);
         }
-        if (!batch.size) continue;
-        const result = await inspectListings(batch, index, plan.selected.size);
-        for (const id of result.accepted) plan.selected.add(id);
-        blocked = result.issue;
+        blocked = await inspectListings(batch, index, plan, taken);
       }
       const listingCount = plan.selected.size;
       const complete = listingCount === GROUP_LISTING_LIMIT;
-      run.groups.push({
+      const result = {
         groupId: plan.groupId,
         listingCount,
         complete,
         issue: complete ? null : blocked || plan.issue || "feed_short",
-      });
+      };
+      run.groups = run.groups.filter((group) => group.groupId !== plan.groupId);
+      run.groups.push(result);
       await saveStatus();
     }
     if (blocked) run.accessIssue = blocked;

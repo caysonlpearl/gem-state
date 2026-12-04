@@ -191,6 +191,67 @@ test("Facebook group imports use the listing's heading instead of the Notificati
   assert.equal(missing.unreadableReason, "listing_title_missing");
 });
 
+test("Facebook carousels keep the listing photos when a recommendation is larger", async () => {
+  const title = {
+    innerText: "Holiday portrait session",
+    getClientRects: () => [{}],
+  };
+  const block = {
+    innerText: `${title.innerText}\n$50\nDetails\nCondition\nNew\nIdaho Falls, ID · Location is approximate`,
+    querySelectorAll: () => [title],
+  };
+  const price = { children: [], textContent: "$50", parentElement: block };
+  const seller = {
+    innerText: "Seller details",
+    href: "https://www.facebook.com/marketplace/profile/111/",
+    getClientRects: () => [{}],
+  };
+  const body = { innerText: block.innerText };
+  const clicks = [];
+  const image = (url, width, height) => ({
+    src: url,
+    getBoundingClientRect: () => ({ width, height }),
+  });
+  const listingPhoto = () => image(`https://example.test/listing-${clicks.at(-1)}.jpg`, 353, 627);
+  const recommendation = image("https://example.test/recommendation.jpg", 658, 658);
+  const carousel = {
+    querySelector: () => null,
+    querySelectorAll: () => [listingPhoto()],
+    contains: () => false,
+    parentElement: body,
+  };
+  const buttons = Array.from({ length: 10 }, (_, n) => ({
+    getAttribute: () => `View photo ${n + 1}`,
+    click: () => clicks.push(n + 1),
+    parentElement: carousel,
+  }));
+  const document = {
+    body,
+    querySelector: () => null,
+    querySelectorAll: (selector) => {
+      if (selector === "*") return [price];
+      if (selector === "img") return [recommendation, listingPhoto()];
+      if (selector === "[aria-label]") return buttons;
+      return selector.includes("/marketplace/profile/") ? [seller] : [];
+    },
+  };
+  const c = vm.createContext({ document, URL, setTimeout, Date });
+  const src = load("background.js");
+  vm.runInContext(
+    src.slice(
+      src.indexOf("async function extractListingDetailsInPage"),
+      src.indexOf("\nfunction listingIdFromUrl"),
+    ),
+    c,
+  );
+  const result = await c.extractListingDetailsInPage(true, ["111"]);
+  assert.deepEqual(clicks, [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(
+    Array.from(result.photoUrls),
+    clicks.map((n) => `https://example.test/listing-${n}.jpg`),
+  );
+});
+
 test("Facebook group scans skip vehicles and seller refreshes still read them", async () => {
   const title = { innerText: "2027 Honda crf 110f", getClientRects: () => [{}] };
   const description = "Brand new Honda dirt bike.";
