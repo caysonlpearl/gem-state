@@ -40,7 +40,7 @@ import {
 import { normalizePetSpecies, normalizePetSubcategory } from "@/config/pets";
 import { normalizeClassifiedItemDetails } from "@/config/classified-item-fields";
 import { regionOfListing } from "@/lib/market-stats";
-import { formatUsd } from "@/config/fees";
+import { formatClassifiedPrice } from "@/lib/classifieds-display";
 import {
   mockClassifiedListings,
   mockVehicleListings,
@@ -1073,24 +1073,21 @@ function serviceOf(
   const subcategory = (details["service_subcategory"] as string | null) ?? null;
   const serviceArea = (details["service_area"] as string | null) ?? null;
   if (!subcategory || !serviceArea) return null;
+  const pricingType =
+    (details["service_pricing_type"] as ClassifiedServiceDetails["pricingType"]) ??
+    (priceCents > 0 ? "flat" : "quote");
+  const priceMaxCents =
+    details["service_price_max_cents"] == null ? null : Number(details["service_price_max_cents"]);
   return {
     subcategory,
-    pricingType:
-      (details["service_pricing_type"] as ClassifiedServiceDetails["pricingType"]) ??
-      (priceCents > 0 ? "flat" : "quote"),
-    priceMaxCents:
-      details["service_price_max_cents"] == null
-        ? null
-        : Number(details["service_price_max_cents"]),
+    pricingType,
+    priceMaxCents,
     pricing:
-      details["service_pricing_type"] === "quote"
+      pricingType === "quote"
         ? "Call for quote"
-        : details["service_price_max_cents"] != null &&
-            Number(details["service_price_max_cents"]) > priceCents
-          ? `From ${formatUsd(priceCents)} to ${formatUsd(Number(details["service_price_max_cents"]))}`
-          : priceCents > 0
-            ? formatUsd(priceCents)
-            : "Call for quote",
+        : priceMaxCents != null && priceMaxCents > priceCents
+          ? `From ${priceCents === 0 ? "$0" : formatClassifiedPrice(priceCents)} to ${formatClassifiedPrice(priceMaxCents)}`
+          : formatClassifiedPrice(priceCents),
     serviceArea,
     availability: (details["service_availability"] as string | null) ?? "",
     serviceSummary: description,

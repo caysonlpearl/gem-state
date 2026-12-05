@@ -2398,7 +2398,7 @@ function HomeListingDetail({
               <div className="home-price-summary flex flex-wrap items-end gap-x-7 gap-y-3">
                 <p className="home-main-price numeric text-[36px] font-extrabold tracking-[-0.035em] leading-none sm:text-[42px]">
                   {price}
-                  {details.isRental ? (
+                  {details.isRental && listing.priceCents > 0 ? (
                     <span className="text-[18px] font-semibold text-muted-foreground">/mo</span>
                   ) : null}
                 </p>

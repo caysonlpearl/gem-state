@@ -323,14 +323,13 @@ test("pets have KSL-style taxonomy, structured listing fields, and searchable fi
   assert.match(petMigrationSource, /VALUES \('pets', 'Pets'/);
 });
 
-test("free pet, wanted, and lost/found listings are allowed without weakening other categories", () => {
-  assert.match(listingFormSource, /required=\{!isPet\}/);
-  assert.match(
-    listingFormPayloadSource,
-    /isPetCategory\(form\.category\) && !form\.price\.trim\(\)/,
-  );
+test("classified listings can be free and pet listings still allow an omitted price", () => {
+  assert.match(listingFormSource, /required=\{!isPet && !serviceIsQuote\}/);
+  assert.match(listingFormSource, /set\("price", event\.target\.checked \? "0\.00" : ""\)/);
+  assert.match(listingFormPayloadSource, /!form\.price\.trim\(\) &&\s*\(isPetCategory/);
   assert.match(contractsSource, /priceCents: z\.number\(\)\.int\(\)\.min\(0\)/);
-  assert.match(contractsSource, /listing\.priceCents === 0 && listing\.category !== "pets"/);
+  assert.match(contractsSource, /listing\.priceCents > 0 && listing\.priceCents < 100/);
+  assert.match(displaySource, /if \(cents === 0\) return "Free"/);
   assert.match(classifiedsFunctionsSource, /create_free_pet_listing/);
   assert.match(classifiedsFunctionsSource, /update_free_pet_listing/);
   assert.match(

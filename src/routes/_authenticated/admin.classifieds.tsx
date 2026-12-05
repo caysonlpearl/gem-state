@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
-import { formatUsd } from "@/config/fees";
+import { formatClassifiedPrice } from "@/lib/classifieds-display";
 import {
   getAdminClassifiedQueue,
   getAdminClassifiedReports,
@@ -113,7 +113,9 @@ function ClassifiedModerationRow({ listing }: { listing: AdminClassifiedRow }) {
                 {listing.categoryName} · {listing.city}, {listing.state} · {listing.region}
               </p>
             </div>
-            <p className="numeric text-[14px] font-semibold">{formatUsd(listing.priceCents)}</p>
+            <p className="numeric text-[14px] font-semibold">
+              {formatClassifiedPrice(listing.priceCents)}
+            </p>
           </div>
           <p className="mt-2 text-[11.5px] text-muted-foreground">
             {conditionLabels[listing.condition] ?? listing.condition} ·{" "}
@@ -322,7 +324,13 @@ function ClassifiedReportRow({ report }: { report: AdminClassifiedReport }) {
     <li className="border-b border-border p-4 last:border-b-0">
       <p className="text-[12.5px] font-semibold">{report.reason}</p>
       <p className="mt-1 text-[11.5px] text-muted-foreground">
-        {report.listingId.startsWith("avantlink-") ? "Retailer merchandise" : isDirectory ? "Directory business" : isPartnerJob ? "Adzuna job" : "Listing"}{" "}
+        {report.listingId.startsWith("avantlink-")
+          ? "Retailer merchandise"
+          : isDirectory
+            ? "Directory business"
+            : isPartnerJob
+              ? "Adzuna job"
+              : "Listing"}{" "}
         {report.listingId} · {new Date(report.createdAt).toLocaleString()}
       </p>
       <Link

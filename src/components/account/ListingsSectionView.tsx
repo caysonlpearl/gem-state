@@ -1,7 +1,7 @@
 import { useState, type ComponentType, type ReactNode } from "react";
 import { ArrowRight, Eye, MagnifyingGlass, PencilSimple, Plus } from "@phosphor-icons/react";
 import { Button } from "../ui/button";
-import { formatUsd } from "../../config/fees";
+import { formatClassifiedPrice } from "../../lib/classifieds-display";
 import { sellerListingState } from "../../lib/seller-listing-state";
 import type { MyListing } from "../../lib/market.functions";
 import type { ListingMetric } from "../../lib/mobile-account-listings.server";
@@ -272,7 +272,9 @@ function SellerListingCard({
             )}
           </div>
         </div>
-        <p className="numeric mt-3 text-[18px] font-bold">{formatUsd(item.priceCents)}</p>
+        <p className="numeric mt-3 text-[18px] font-bold">
+          {formatClassifiedPrice(item.priceCents)}
+        </p>
         <p className="mt-1 text-[11.5px] text-muted-foreground">
           Created {new Date(item.createdAt).toLocaleDateString()} · Expires{" "}
           {new Date(item.expiresAt).toLocaleDateString()}

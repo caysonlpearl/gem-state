@@ -305,6 +305,7 @@ function restoreDraft(ownerId: string, duplicateFrom?: ClassifiedListingEditor):
         safe.itemDetails = Object.fromEntries(
           Object.entries(migrated.itemDetails).filter(([, value]) => typeof value === "string"),
         );
+      if (!base.price.trim()) safe.price = "";
       if (!mobileCategoryAllowed(safe.category)) safe.category = "";
       return safe;
     }

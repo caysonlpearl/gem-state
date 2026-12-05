@@ -1,4 +1,5 @@
 import type { ListingCardSummary } from "./listing-card-summary";
+import { dealerContactPriceLabel } from "./vehicle-shopping.ts";
 export type ComparisonItem = {
   id: string;
   title: string;
@@ -23,7 +24,7 @@ export function comparisonItem(card: ListingCardSummary): ComparisonItem | null 
           currency: card.currency || "USD",
           maximumFractionDigits: 0,
         }).format(card.priceCents / 100)
-      : "Contact for price";
+      : (dealerContactPriceLabel(card) ?? "Free");
   return {
     id: card.id,
     title: card.title,

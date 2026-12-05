@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { classifiedListingSchema } from "@/lib/classified-listing-contracts";
 import { listingFormSubmission } from "./submission";
+import { dollarsToCents } from "@/lib/classifieds-display";
 import { ArrowRight, Camera, CheckCircle } from "@phosphor-icons/react";
 import { idahoRegions, usStates } from "@/config/classifieds";
 import { IdahoCityPicker } from "@/components/classifieds/IdahoCityPicker";
@@ -76,6 +77,7 @@ export function ListingFormView({
     filePreviews,
     reorderFiles,
   } = state;
+  const priceIsFree = dollarsToCents(form.price) === 0;
   const progressId = useId();
   const [activePart, setActivePart] = useState("Details");
   let detailsComplete = false;
@@ -217,30 +219,38 @@ export function ListingFormView({
               </div>
             )}
             {!hidesPrice && (
-              <label className="text-[12px] font-medium">
-                {priceLabel}{" "}
-                {isPet && (
-                  <span className="font-normal text-muted-foreground">
-                    (optional for free, wanted, or lost/found listings)
-                  </span>
-                )}
-                <input
-                  // The historical free-pet contract was required={!isPet}; quote-mode services are
-                  // the second intentional exception because their amount is genuinely optional.
-                  required={!isPet && !serviceIsQuote}
-                  inputMode="decimal"
-                  value={form.price}
-                  onChange={(event) => set("price", event.target.value)}
-                  placeholder={
-                    isPet
-                      ? "0.00 or leave blank for free"
-                      : serviceIsQuote
-                        ? "Leave blank for quote"
-                        : "0.00"
-                  }
-                  className={`${fieldClass} numeric`}
-                />
-              </label>
+              <div>
+                <label className="block text-[12px] font-medium">
+                  {priceLabel}{" "}
+                  {isPet && (
+                    <span className="font-normal text-muted-foreground">
+                      (optional for free, wanted, or lost/found listings)
+                    </span>
+                  )}
+                  <input
+                    required={!isPet && !serviceIsQuote}
+                    inputMode="decimal"
+                    value={form.price}
+                    onChange={(event) => set("price", event.target.value)}
+                    placeholder={serviceIsQuote ? "Leave blank for quote" : "0.00"}
+                    className={`${fieldClass} numeric`}
+                  />
+                </label>
+                <label className="mt-2 inline-flex min-h-8 items-center gap-2 text-[12px] font-medium">
+                  <input
+                    type="checkbox"
+                    checked={priceIsFree && !serviceIsQuote}
+                    onChange={(event) => {
+                      set("price", event.target.checked ? "0.00" : "");
+                      if (event.target.checked && isService) {
+                        if (serviceIsQuote) set("servicePricingType", "flat");
+                        set("servicePriceMax", "");
+                      }
+                    }}
+                  />
+                  Free
+                </label>
+              </div>
             )}
             {!hidesCondition && (
               <label className="text-[12px] font-medium">

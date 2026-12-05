@@ -25,11 +25,20 @@ export function formatFulfillmentLabel(mode: string | null | undefined, isVehicl
   return fulfillmentLabels[mode ?? ""] ?? "Contact seller";
 }
 
+export function dollarsToCents(value: string) {
+  const amount = value.trim();
+  if (!/^\$?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{0,2})?|\.\d{1,2})$/.test(amount)) {
+    return NaN;
+  }
+  return Math.round(Number(amount.replace(/[$,]/g, "")) * 100);
+}
+
 /** Category-aware price copy for cards and listing headers, including rental cadence. */
 export function formatClassifiedPrice(
   cents: number,
   options: { wholeDollars?: boolean; monthly?: boolean } = {},
 ) {
+  if (cents === 0) return "Free";
   const value = options.wholeDollars
     ? new Intl.NumberFormat("en-US", {
         style: "currency",

@@ -1,6 +1,6 @@
 import type { trackSellerContact as SellerContactHandler } from "@/lib/analytics";
 import { gunsComProfile } from "@/config/retailers";
-import { hasApprovedDealer } from "@/lib/vehicle-shopping";
+import { dealerContactPriceLabel, hasApprovedDealer } from "@/lib/vehicle-shopping";
 import { DeviceMobile, Phone } from "@phosphor-icons/react";
 import { useEffect, useRef } from "react";
 
@@ -90,12 +90,13 @@ export function MobileContactBarView({
   if (hidden) return null;
 
   const price =
-    listing.priceCents > 0
-      ? formatClassifiedPrice(listing.priceCents, {
-          wholeDollars: Boolean(listing.vehicle || listing.home),
-          monthly: listing.home?.mode === "rent",
-        })
-      : adoptionPriceLabel(listing);
+    dealerContactPriceLabel(listing) ??
+    adoptionPriceLabel(listing) ??
+    (listing.priceCents === 0 ? listing.service?.pricing : undefined) ??
+    formatClassifiedPrice(listing.priceCents, {
+      wholeDollars: Boolean(listing.vehicle || listing.home),
+      monthly: listing.home?.mode === "rent",
+    });
   const iconButton =
     "flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-input bg-background text-foreground";
   const primaryButton =
