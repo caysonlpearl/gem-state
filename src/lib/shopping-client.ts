@@ -1,3 +1,4 @@
+import { clearHomepageActivity } from "./homepage-for-you";
 import { isInternalAnalyticsBrowser } from "./analytics-browser";
 import { isKnownAutomatedAgent } from "./analytics-policy";
 import { loadSupabase } from "@/integrations/supabase/lazy-client";
@@ -17,7 +18,7 @@ const PRIVACY = "bb.shopping.privacy.v1",
   SESSION = "bb.shopping.session.v1";
 let memoryPrivacy: ShoppingPrivacy | null = null;
 let actor: string | null = null,
-  flushing = false,
+  flushing: Promise<void> | undefined,
   timer: ReturnType<typeof setTimeout> | undefined;
 let memoryVisit: { id: string; at: number } | null = null;
 let queue: (ShoppingEvent & { owner: string | null })[] = [];
@@ -67,6 +68,7 @@ export async function setShoppingPrivacy(value: Omit<ShoppingPrivacy, "version">
   if (!value.advertising)
     void import("./shopping-advertising-client").then((m) => m.revokeShoppingAdvertising());
   if (!value.personalization) {
+    clearHomepageActivity();
     queue = [];
     try {
       localStorage.removeItem(EVENTS);
@@ -209,27 +211,27 @@ export function shoppingTrack(
     }, 2000);
 }
 export async function flushShopping() {
-  if (
-    flushing ||
-    !(shoppingPrivacy().personalization || shoppingPrivacy().advertising) ||
-    !queue.length
-  )
-    return;
-  flushing = true;
+  if (flushing) return flushing;
+  const personalization = shoppingPrivacy().personalization;
+  if (!(personalization || shoppingPrivacy().advertising) || !queue.length) return;
   const batch = queue.filter((e) => e.owner === actor).slice(0, 50);
-  try {
-    await shoppingFetch("events", {
-      personalization: shoppingPrivacy().personalization,
-      events: batch.map(({ owner: _owner, ...event }) => event),
-    });
-    const sent = new Set(batch.map((e) => e.id));
-    queue = queue.filter((e) => !sent.has(e.id) && e.owner === actor);
-    localStorage.setItem(EVENTS, JSON.stringify({ at: Date.now(), events: queue }));
-  } catch {
-    /* Retain ids for retry; server deduplicates. */
-  } finally {
-    flushing = false;
-  }
+  if (!batch.length) return;
+  flushing = (async () => {
+    try {
+      await shoppingFetch("events", {
+        personalization,
+        events: batch.map(({ owner: _owner, ...event }) => event),
+      });
+      const sent = new Set(batch.map((e) => e.id));
+      queue = queue.filter((e) => !sent.has(e.id) && e.owner === actor);
+      localStorage.setItem(EVENTS, JSON.stringify({ at: Date.now(), events: queue }));
+    } catch {
+      /* Retain ids for retry; server deduplicates. */
+    } finally {
+      flushing = undefined;
+    }
+  })();
+  return flushing;
 }
 export function shoppingAnalytics(name: string, props: Record<string, unknown>) {
   const mapping: Record<string, ShoppingEvent["kind"]> = {
@@ -275,6 +277,7 @@ export function startShopping() {
     const result = supabase.auth.onAuthStateChange((_event, session) => {
       const next = session?.user.id ?? null;
       if (next !== actor) {
+        clearHomepageActivity();
         queue = [];
         actor = next;
         try {
@@ -330,7 +333,7 @@ export function observeShoppingCard(
     if (timeout) clearTimeout(timeout);
   };
 }
-export function trackActiveListing(id: string) {
+export function trackActiveListing(id: string, onActiveTime?: (seconds: number) => void) {
   let seconds = 0,
     lastInteraction = Date.now();
   const interact = () => {
@@ -346,6 +349,9 @@ export function trackActiveListing(id: string) {
     clearInterval(timer);
     for (const name of ["pointerdown", "scroll", "keydown"])
       window.removeEventListener(name, interact);
-    if (seconds) shoppingTrack("active", id, { seconds: Math.min(seconds, 3600) });
+    if (seconds) {
+      onActiveTime?.(seconds);
+      shoppingTrack("active", id, { seconds: Math.min(seconds, 3600) });
+    }
   };
 }

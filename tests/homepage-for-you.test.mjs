@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { contextualHomepageForYou } from "../src/lib/homepage-for-you.ts";
+import {
+  clearHomepageActivity,
+  contextualHomepageForYou,
+  mergeHomepagePicks,
+  readHomepageActivity,
+  rememberHomepageListing,
+  rememberHomepageSearch,
+} from "../src/lib/homepage-for-you.ts";
 
 const card = (id, attributes = {}) => ({
   id,
@@ -72,4 +79,65 @@ test("structured vehicle types match even when absent from the listing title", (
     contextualHomepageForYou(fallback, [atv], { term: "Honda ATV", category: "" })[0],
     atv,
   );
+});
+
+test("a submitted search guides Home after navigation, and an active query takes priority", () => {
+  const couch = card("Green sofa");
+  const chair = card("Oak chair");
+  const savedHistoryCard = card("Antique table");
+  const publicCards = [couch, chair, ...fallback];
+  const base = mergeHomepagePicks([savedHistoryCard], fallback);
+  const activity = { search: { term: "green sofa", category: "furniture" }, views: [] };
+
+  assert.deepEqual(
+    contextualHomepageForYou(base, publicCards, { term: "", category: "" }, activity).slice(0, 2),
+    [couch, savedHistoryCard],
+  );
+  assert.deepEqual(
+    contextualHomepageForYou(base, publicCards, { term: "chair", category: "" }, activity).slice(
+      0,
+      2,
+    ),
+    [chair, savedHistoryCard],
+  );
+});
+
+test("similar listings surface after a detail view and active time affects their order", (t) => {
+  t.mock.method(Date, "now", () => 100_000);
+  const edge = card("Viewed Ford Edge", {
+    categorySlug: "cars-trucks",
+    vehicle: { make: "Ford", model: "Edge", bodyStyle: "SUV" },
+  });
+  const accord = card("Viewed Honda Accord", {
+    categorySlug: "cars-trucks",
+    vehicle: { make: "Honda", model: "Accord", bodyStyle: "Sedan" },
+  });
+  const similarEdge = { ...edge, id: "other-edge", title: "Another Ford Edge" };
+  const similarAccord = { ...accord, id: "other-accord", title: "Another Honda Accord" };
+  const candidates = [edge, accord, similarAccord, similarEdge];
+  const controls = { term: "", category: "" };
+  const picks = () =>
+    contextualHomepageForYou(fallback, candidates, controls, readHomepageActivity());
+  globalThis.window = {};
+  try {
+    rememberHomepageListing(edge);
+    assert.equal(picks()[0], similarEdge);
+    rememberHomepageListing(accord);
+    assert.equal(picks()[0], similarAccord);
+    rememberHomepageListing(edge, 45);
+    assert.equal(picks()[0], similarEdge);
+    assert.ok(!picks().includes(edge));
+    rememberHomepageSearch({ term: "Honda", category: "cars-trucks" });
+    assert.equal(picks()[0], similarAccord);
+    assert.deepEqual(readHomepageActivity(Date.now() + 30 * 60_000), {
+      search: undefined,
+      views: [],
+    });
+    clearHomepageActivity();
+    rememberHomepageListing(edge, 45);
+    assert.equal(picks(), fallback);
+  } finally {
+    clearHomepageActivity();
+    delete globalThis.window;
+  }
 });

@@ -4,7 +4,6 @@ import { parseLocationSearch } from "@/lib/location-search";
 import { headlineOptions } from "@/config/homepage-headlines";
 import { MarketplaceListingSection } from "@/components/classifieds/MarketplaceListingSection";
 import { MarketplaceHero } from "@/components/classifieds/MarketplaceHero";
-import { contextualHomepageForYou } from "@/lib/homepage-for-you";
 import { homepageOnlineRows } from "@/lib/homepage-listing-rows";
 import { selectDiscoveryCards } from "@/lib/discovery-ranking";
 import { listingCardImageUrl } from "@/lib/listing-card-image";
@@ -312,19 +311,6 @@ function Home() {
     () => homeLocation(location, mapPoint, radiusMiles),
     [location, mapPoint, radiusMiles],
   );
-  const forYou = useMemo(
-    () =>
-      contextualHomepageForYou(
-        home?.forYouFallback ?? [],
-        [...(home?.recent ?? []), ...(home?.motors ?? [])],
-        {
-          term,
-          category,
-          matchesArea: location || mapPoint ? shoppingArea.matchesLocation : undefined,
-        },
-      ),
-    [home, term, category, location, mapPoint, shoppingArea],
-  );
   const submitSearch = (q: string, selectedCategory = category) => {
     const locationSearch = parseLocationSearch(location);
     void navigate({
@@ -432,7 +418,15 @@ function Home() {
           setRadiusMiles(selection.radiusMiles);
         }}
       />
-      <HomepageForYouRow fallback={forYou} />
+      <HomepageForYouRow
+        fallback={forYouFallback}
+        candidates={[...forYouFallback, ...(home?.recent ?? []), ...(home?.motors ?? [])]}
+        context={{
+          term,
+          category,
+          matchesArea: location || mapPoint ? shoppingArea.matchesLocation : undefined,
+        }}
+      />
 
       {/* All initial rows are ready before rendering; photos below the first
           row remain lazy-loaded so they do not compete with its main image. */}

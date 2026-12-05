@@ -52,6 +52,7 @@ import {
 import { selectDiscoveryCards } from "@/lib/discovery-ranking";
 import { homeRowFilters } from "@/lib/landing-home-filters";
 import { mixPetSpecies } from "@/lib/pet-mix";
+import { rememberHomepageSearch } from "@/lib/homepage-for-you";
 import { shoppingTrack } from "@/lib/shopping-client";
 import {
   ArrowRight,
@@ -552,6 +553,7 @@ function Browse() {
   }, []);
 
   useEffect(() => {
+    rememberHomepageSearch({ term: search.q ?? "", category: search.category ?? "" });
     shoppingTrack("search", undefined, {}, search as unknown as Record<string, unknown>);
     if (!search.q) return;
     void trackEvent(result.total === 0 ? "search_no_results" : "search_performed", {

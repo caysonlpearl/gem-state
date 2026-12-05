@@ -13,6 +13,7 @@ import {
 } from "@/components/listings/ListingDetailView";
 import type { DetailLinkProps } from "@/components/listings/listing-detail-runtime";
 import { gunsComProfile } from "@/config/retailers";
+import { rememberHomepageListing } from "@/lib/homepage-for-you";
 import { shoppingTrack, trackActiveListing } from "@/lib/shopping-client";
 import { dealerContactPriceLabel } from "@/lib/vehicle-shopping";
 import { ArrowLeft, ArrowRight, CaretRight } from "@phosphor-icons/react";
@@ -258,6 +259,7 @@ function ListingDetail() {
     if (!listing || trackedListing.current === listing.id) return;
     trackedListing.current = listing.id;
     rememberListingBusiness(listing);
+    if (!listing.isMock && !listing.ended) rememberHomepageListing(listing);
     void trackEvent(
       "listing_viewed",
       {
@@ -270,7 +272,9 @@ function ListingDetail() {
   }, [listing?.id]);
   useEffect(
     () =>
-      listing && !listing.isMock && !listing.ended ? trackActiveListing(listing.id) : undefined,
+      listing && !listing.isMock && !listing.ended
+        ? trackActiveListing(listing.id, (seconds) => rememberHomepageListing(listing, seconds))
+        : undefined,
     [listing?.id],
   );
   // Related suggestions must not suspend the primary listing during hydration.
