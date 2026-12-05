@@ -203,7 +203,14 @@ test("shared preview metadata uses same listing photo in Open Graph and Twitter"
     "https://onbluebird.com/media/listings/listing/0",
   );
   assert.equal(meta.find((x) => x.property === "og:image:alt").content, "Sterling silver ring");
-  assert.match(socialImageMeta("https://onbluebird.com")[0].content, /marketplace-share\.jpg$/);
+  const defaultMeta = socialImageMeta("https://onbluebird.com");
+  const defaultImage = "https://onbluebird.com/images/share/marketplace-share.jpg?v=good-things";
+  assert.equal(defaultMeta.find((x) => x.property === "og:image").content, defaultImage);
+  assert.equal(defaultMeta.find((x) => x.name === "twitter:image").content, defaultImage);
+  assert.equal(
+    defaultMeta.find((x) => x.property === "og:image:alt").content,
+    "Bluebird Marketplace — Good things are closer than you think.",
+  );
 });
 
 const event = (name, visit, extra = {}, user_id = null) => ({
