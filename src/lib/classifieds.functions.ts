@@ -1647,6 +1647,21 @@ export const browseClassifieds = createServerFn({ method: "GET" })
   .validator(normalizeClassifiedBrowseInput)
   .handler(async ({ data }): Promise<ClassifiedBrowseResult> => runBrowseClassifieds(data));
 
+/** The homepage label describes the same unfiltered results as Browse.
+ * Count cached inventory without building cards or refreshing providers. */
+export const getClassifiedsSearchTotal = createServerFn({ method: "GET" }).handler(
+  async (): Promise<number | null> => {
+    const { shortCache, PUBLIC_PAGE_CACHE_MS } = await import("./short-cache.server");
+    return shortCache("classifieds-search-total", PUBLIC_PAGE_CACHE_MS, async () => {
+      const result = await runBrowseClassifieds(
+        { page: 1, sort: "newest" },
+        { unfilteredCountOnly: true, readOnlyProviders: true },
+      );
+      return result.incomplete ? null : result.total;
+    });
+  },
+);
+
 /** Internal public SEO sample: one merged read, never a provider fetch or an impression write. */
 export async function loadSeoBrowseInventory(data: ClassifiedBrowseInput) {
   return runBrowseClassifieds(
@@ -1684,6 +1699,7 @@ async function runBrowseClassifieds(
     preferredIds?: readonly string[];
     pageSize?: number;
     includeExactCount?: boolean;
+    unfilteredCountOnly?: boolean;
     timingsMs?: Record<string, number>;
     timingOriginMs?: number;
   } = {},
@@ -1763,10 +1779,12 @@ async function runBrowseClassifieds(
       ? LISTING_SELECT.replace("categories(slug, name)", "categories!inner(slug, name)")
       : LISTING_SELECT;
     // The empty embeds allow a single, paginatable OR while returning the ordinary listing data.
-    const selection = industrialVehicles
-      ? scopedSelection +
-        ", industrial_category:products(categories!inner()), industrial_details:classified_listing_details(), industrial_title:products(), commercial_details:classified_listing_details()"
-      : scopedSelection;
+    const selection = options.unfilteredCountOnly
+      ? "id,products!inner(name,status),classified_listing_details!inner(listing_id)"
+      : industrialVehicles
+        ? scopedSelection +
+          ", industrial_category:products(categories!inner()), industrial_details:classified_listing_details(), industrial_title:products(), commercial_details:classified_listing_details()"
+        : scopedSelection;
 
     let query = client
       .from("asks")
@@ -2181,7 +2199,9 @@ async function runBrowseClassifieds(
             (status) => {
               jobsUnavailable = status !== "ok";
             },
-            { cacheOnly: options.readOnlyProviders },
+            options.unfilteredCountOnly
+              ? { searchCacheOnly: true }
+              : { cacheOnly: options.readOnlyProviders },
           )
         : [],
       openWebNinjaEnabled
@@ -2224,6 +2244,26 @@ async function runBrowseClassifieds(
     const visibleRows = (rows ?? []).filter(
       (row) => !isReleaseQaListing(row as unknown as Record<string, unknown>),
     );
+    const externalListings = [
+      ...externalJobs,
+      ...externalHomes,
+      ...externalVehicles.filter(matchesRegion),
+      ...externalPets,
+      ...merchandiseResult.cards.filter(matchesRegion),
+    ];
+    const incomplete = Boolean(error) || jobsUnavailable;
+    const limitedResults =
+      merchandiseResult.limited || (mergeBeforePaging && (count ?? 0) > (rows?.length ?? 0));
+    if (options.unfilteredCountOnly) {
+      return {
+        ...empty,
+        total:
+          (mergeBeforePaging ? visibleRows.length : (count ?? visibleRows.length)) +
+          externalListings.length,
+        incomplete,
+        limitedResults,
+      };
+    }
     // Photos are signed after filtering and paging, for the returned cards
     // only (distance and region searches read up to 5,000 rows).
     const coverPathById = new Map(
@@ -2298,11 +2338,7 @@ async function runBrowseClassifieds(
     const standardListings = [
       ...listings.filter((listing) => !listing.isFeatured),
       ...mockListings,
-      ...externalJobs,
-      ...externalHomes,
-      ...externalVehicles.filter(matchesRegion),
-      ...externalPets,
-      ...merchandiseResult.cards.filter(matchesRegion),
+      ...externalListings,
     ].sort(compareListings);
     // Mixed pet searches (no species picked, newest first) alternate species so
     // the newest cats can't crowd dogs and other pets off the first page.
@@ -2387,7 +2423,7 @@ async function runBrowseClassifieds(
             ),
           )
         : combinedListings,
-      incomplete: Boolean(error) || jobsUnavailable,
+      incomplete,
       // Only advertise cards that can actually be reached. In-memory filters
       // and merged ranking cannot page native rows outside the fixed window.
       // The directory remains independently database-paged after that window.
@@ -2399,8 +2435,7 @@ async function runBrowseClassifieds(
           : (count ?? listings.length) + mockListings.length) + directory.total,
       page,
       pageSize: pageSize,
-      limitedResults:
-        merchandiseResult.limited || (mergeBeforePaging && (count ?? 0) > (rows?.length ?? 0)),
+      limitedResults,
     };
   }
 }

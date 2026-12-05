@@ -71,7 +71,7 @@ test("both place and vehicle gates reject unreliable thin inventory and browse r
   const place = read("../src/lib/place-pages.functions.ts");
   assert.equal((place.match(/requireReliableIndexing\(indexable, main\.incomplete\)/g) ?? []).length, 2);
   const browse = read("../src/lib/classifieds.functions.ts");
-  assert.match(browse, /incomplete: Boolean\(error\) \|\| jobsUnavailable/);
+  assert.match(browse, /const incomplete = Boolean\(error\) \|\| jobsUnavailable/);
   assert.match(browse, /jobsUnavailable = status !== "ok"/);
   assert.doesNotMatch(browse, /failed; showing preview fixtures/);
 });

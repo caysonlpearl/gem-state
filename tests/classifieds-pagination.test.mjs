@@ -764,6 +764,28 @@ test("internal homepage count omission preserves merged cards while public brows
   assert.deepEqual(internal.adapterCalls, publicBrowse.adapterCalls);
 });
 
+test("the homepage count matches unfiltered browse while skipping card and photo work", async () => {
+  const settings = {
+    enabled: ["adzuna", "dealerfeed", "avantlink"],
+    external: [{ id: "provider-listing", createdAt: "2026-10-20T00:00:00Z" }],
+  };
+  const expected = await harness(settings).browse(1);
+  const h = harness(settings);
+  const timingsMs = {};
+  const count = await h.internal({
+    unfilteredCountOnly: true,
+    readOnlyProviders: true,
+    timingsMs,
+  });
+  assert.equal(count.total, expected.total);
+  assert.equal(count.listings.length, 0);
+  assert.match(h.nativeSelections[0], /products!inner\(name,status\)/);
+  assert.equal(
+    h.adapterArguments.find(({ name }) => name === "adzuna").args[2].searchCacheOnly,
+    true,
+  );
+  assert.equal("thumbnailLinks" in timingsMs, false);
+});
 
 test("internal lead diagnostics contain only allowlisted finite nonnegative stage timings", async () => {
   const h = harness({ enabled: ["marketcheck"], filters: { category: "cars-trucks" } });
