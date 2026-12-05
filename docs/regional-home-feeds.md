@@ -32,7 +32,7 @@ Apply `20261112030000_home_backup_account_budget.sql` and `20261112040000_fill_h
 
 ## Freshness and publication
 
-Prices and availability refresh weekly; regional source caches expire after eight days. Once a regional source has been seeded, legacy searches cannot resurrect its inventory after expiry. Full photos/descriptions/specifications refresh every 31 days, and expired full records are hidden until renewed. Overdue detail renewals run before new acquisitions. Public pages and SSR only read saved data, never spend provider calls.
+Prices and availability refresh weekly; regional source caches expire after eight days. Once a regional source has been seeded, legacy searches cannot resurrect its inventory after expiry. Full photos/descriptions/specifications refresh every 31 days, and expired full records are hidden until renewed. Available detail calls refill an empty regional Buy or Rent tab first, then prioritize overdue detail renewals. Public pages and SSR only read saved data, never spend provider calls.
 
 A public home requires at least two unique photos, a description, and two numeric property facts. Cards use a saved gallery photo rather than requiring the search result to supply a thumbnail. Redfin's documented detail endpoint returns the first 30 photo URLs; Bluebird uses the supplied URLs and does not invent image paths or source facts.
 
