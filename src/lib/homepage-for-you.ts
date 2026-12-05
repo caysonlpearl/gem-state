@@ -16,9 +16,83 @@ type ViewedListing = {
   at: number;
 };
 
+type HomepageActivity = {
+  search?: SearchContext & { at: number };
+  views: ViewedListing[];
+};
+
 const CONTEXT_LIFETIME = 30 * 60_000;
-let recentSearch: (SearchContext & { at: number }) | undefined;
-let recentViews: ViewedListing[] = [];
+const ACTIVITY_KEY = "bb.home-for-you.activity.v1";
+const DISCOVERY_KEY = "bb.home-for-you.discovery.v1";
+let tabActivity: HomepageActivity | undefined;
+let discoveryVisit: number | undefined;
+
+function loadHomepageActivity(): HomepageActivity {
+  try {
+    const stored: HomepageActivity = JSON.parse(
+      window.sessionStorage.getItem(ACTIVITY_KEY) ?? "null",
+    );
+    const search = stored?.search;
+    return {
+      search:
+        search && typeof search.term === "string" && typeof search.category === "string"
+          ? search
+          : undefined,
+      views: Array.isArray(stored?.views)
+        ? stored.views
+            .slice(0, 8)
+            .filter(
+              (view) =>
+                view &&
+                typeof view.id === "string" &&
+                typeof view.category === "string" &&
+                Number.isFinite(view.seconds),
+            )
+        : [],
+    };
+  } catch {
+    return { views: [] };
+  }
+}
+
+function storeHomepageActivity(activity: HomepageActivity) {
+  tabActivity = activity;
+  try {
+    window.sessionStorage.setItem(ACTIVITY_KEY, JSON.stringify(activity));
+  } catch {
+    // The current document still works when browser storage is blocked.
+  }
+}
+
+export function homepageDiscoveryVisit() {
+  if (typeof window === "undefined") return 0;
+  if (discoveryVisit !== undefined) return discoveryVisit;
+  try {
+    const stored = window.sessionStorage.getItem(DISCOVERY_KEY);
+    const previous = Number(stored);
+    discoveryVisit =
+      stored !== null && Number.isSafeInteger(previous) && previous >= 0
+        ? (previous + 1) % 1_000_000
+        : 0;
+    window.sessionStorage.setItem(DISCOVERY_KEY, String(discoveryVisit));
+  } catch {
+    discoveryVisit = Math.floor(Math.random() * 100);
+  }
+  return discoveryVisit;
+}
+
+export function rotateHomepageDiscovery<T>(
+  cards: readonly T[],
+  visit: number,
+  limit = cards.length,
+) {
+  const length = Math.min(cards.length, limit);
+  if (length < 2) return cards;
+  const offset = (visit * (length > 3 ? 3 : 1)) % length;
+  return offset
+    ? [...cards.slice(offset, length), ...cards.slice(0, offset), ...cards.slice(length)]
+    : cards;
+}
 
 function searchWords(term: string) {
   return term.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -40,36 +114,50 @@ function listingType(card: ListingCardSummary) {
 
 export function rememberHomepageSearch(context: SearchContext) {
   if (typeof window === "undefined" || !hasSearch(context)) return;
-  recentSearch = { term: context.term.slice(0, 160), category: context.category, at: Date.now() };
+  storeHomepageActivity({
+    ...readHomepageActivity(),
+    search: { term: context.term.slice(0, 160), category: context.category, at: Date.now() },
+  });
 }
 
 export function rememberHomepageListing(listing: ListingCardSummary, seconds = 0) {
   if (typeof window === "undefined" || !listing.categorySlug || !mobileSaleItem(listing)) return;
-  const previous = recentViews.find((view) => view.id === listing.id);
-  if (seconds && (!previous || Date.now() - previous.at >= CONTEXT_LIFETIME)) return;
-  recentViews = [
-    {
-      id: listing.id,
-      category: listing.categorySlug,
-      type: listingType(listing),
-      make: listing.vehicle?.make?.toLowerCase() ?? "",
-      model: listing.vehicle?.model?.toLowerCase() ?? "",
-      seconds: Math.min(120, Math.max(seconds, previous?.seconds ?? 0)),
-      at: Date.now(),
-    },
-    ...recentViews.filter((view) => view.id !== listing.id),
-  ].slice(0, 8);
+  const activity = readHomepageActivity();
+  const previous = activity.views.find((view) => view.id === listing.id);
+  if (seconds && !previous) return;
+  storeHomepageActivity({
+    ...activity,
+    views: [
+      {
+        id: listing.id,
+        category: listing.categorySlug,
+        type: listingType(listing),
+        make: listing.vehicle?.make?.toLowerCase() ?? "",
+        model: listing.vehicle?.model?.toLowerCase() ?? "",
+        seconds: Math.min(120, Math.max(seconds, previous?.seconds ?? 0)),
+        at: Date.now(),
+      },
+      ...activity.views.filter((view) => view.id !== listing.id),
+    ].slice(0, 8),
+  });
 }
 
 export function clearHomepageActivity() {
-  recentSearch = undefined;
-  recentViews = [];
+  tabActivity = { views: [] };
+  try {
+    window.sessionStorage.removeItem(ACTIVITY_KEY);
+  } catch {
+    // No tab storage to clear.
+  }
 }
 
-export function readHomepageActivity(now = Date.now()) {
+export function readHomepageActivity(now = Date.now()): HomepageActivity {
+  if (typeof window === "undefined") return { views: [] };
+  const { search, views } = (tabActivity ??= loadHomepageActivity());
+  const recent = (at: number) => Number.isFinite(at) && now >= at && now - at < CONTEXT_LIFETIME;
   return {
-    search: recentSearch && now - recentSearch.at < CONTEXT_LIFETIME ? recentSearch : undefined,
-    views: recentViews.filter(({ at }) => now - at < CONTEXT_LIFETIME),
+    search: search && recent(search.at) ? search : undefined,
+    views: views.filter(({ at }) => recent(at)),
   };
 }
 
@@ -94,7 +182,7 @@ function matchingSearch(cards: readonly ListingCardSummary[], { category, term }
   });
 }
 
-/** Rank public cards in the browser. The open tab's context is never sent or persisted here. */
+/** Rank public cards in the browser. The open tab's context never leaves the browser here. */
 function homepageContextPicks(
   candidates: readonly ListingCardSummary[],
   context: Context,

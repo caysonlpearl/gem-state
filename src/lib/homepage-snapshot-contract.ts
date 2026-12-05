@@ -1,3 +1,4 @@
+import { isHomepageVehicleListing } from "./homepage-listing-rows.ts";
 import { businessForListing } from "./business-performance.ts";
 import { selectDiscoveryCards } from "./discovery-ranking.ts";
 import type { ClassifiedCard, ClassifiedsHome, ClassifiedsHomeLead } from "./classifieds.functions";
@@ -217,7 +218,7 @@ export function homepagePayload(
         ? { inventoryUnavailable: true }
         : {}),
       motors: selectDiscoveryCards(
-        motors.filter((c) => c.categorySlug === "cars-trucks"),
+        motors.filter((c) => c.categorySlug === "cars-trucks" && isHomepageVehicleListing(c)),
         24,
       ),
     },

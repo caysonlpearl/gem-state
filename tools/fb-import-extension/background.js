@@ -302,6 +302,14 @@ function collectListingsFromPage() {
 // Runs inside each listing's own detail tab. Returns null if the page
 // never settles (caller keeps whatever card-level data it already had).
 function inferCategory(title, description) {
+  const fitness = /\b(?:treadmills?|nordic[ -]?track?|elliptical(?: trainer)?|exercise bike|rowing machine)\b/i;
+  if (fitness.test(title ?? ""))
+    return "outdoor-sporting";
+  if (
+    /\b(?:roof (?:cargo )?(?:box|rack)|truck(?: bed)? tool ?box|tool ?box for (?:a )?truck|(?:truck|car|suv|snow|trailer) tires?|tires?|tyres?|rims?)\b/i.test(title ?? "") &&
+    !/\b(?:with|includes)\b.{0,45}\b(?:tires?|tyres?|rims?)\b/i.test(title ?? "")
+  )
+    return "auto-parts";
   if (title && description) {
     const primary = inferCategory(title, "");
     if (primary !== "general") return primary;

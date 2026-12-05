@@ -306,6 +306,12 @@ test("vehicle rows reject cheap parts and unknown prices without removing parts 
     card("Cable Winch", "auto-parts", { priceCents: 70000 }),
     card("Truck toolbox", "auto-parts", { priceCents: 10000, vehicle: { bodyStyle: "Truck" } }),
   ];
+  const mistagged = [
+    "Thule Roof Box",
+    "Nordic Trac Elite900",
+    "Tool box for Truck Bed",
+    "New 22.5 TRUCK TIRES",
+  ].map((title) => card(title, "cars-trucks", { priceCents: 45000 }));
   const cars = Array.from({ length: 24 }, (_, i) =>
     card(`car-${i}`, "cars-trucks", {
       priceCents: (i + 1) * 100000,
@@ -314,15 +320,15 @@ test("vehicle rows reject cheap parts and unknown prices without removing parts 
   );
   const unpriced = card("dealerfeed-unpriced", "cars-trucks", { priceCents: 0 });
   const home = {
-    motors: [...parts, ...cars, unpriced],
+    motors: [...mistagged, ...parts, ...cars, unpriced],
     recent: parts,
     onlineMerchandise: [],
     totalActive: 30,
   };
-  const rows = allocateHomepageRows(home, { motors: cars.slice(0, 4) });
+  const rows = allocateHomepageRows(home, { motors: [...mistagged, ...cars.slice(0, 4)] });
   for (const row of [rows.vehicleListings, rows.truckListings, rows.valueVehicleListings]) {
     assert.equal(row.length, 4);
-    assert.ok(row.every((c) => c.categorySlug !== "auto-parts"));
+    assert.ok(row.every((c) => c.categorySlug !== "auto-parts" && !mistagged.includes(c)));
   }
   assert.ok(rows.valueVehicleListings.every((c) => c.priceCents > 0));
   const alreadyShown = new Set(
