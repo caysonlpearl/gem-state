@@ -1,7 +1,6 @@
 import { canonicalSellerSourceProfile } from "./seller-claims.ts";
 
-/** Ready-to-publish queue helpers. Publishing is one seller at a time because
- * the server binds every selected row to a single seller identity/claim. */
+/** Ready-to-publish queue helpers. Each publish request resolves one seller. */
 export type QueueItem = {
   id: string;
   sourceProfileUrl: string;
@@ -77,6 +76,40 @@ export function selectedProfiles(items: QueueItem[], selectedIds: Set<string>): 
       items.filter((i) => selectedIds.has(i.id)).map((i) => queueProfileKey(i.sourceProfileUrl)),
     ),
   ];
+}
+
+/** Plan the full queue independently of the currently visible or selected rows. */
+export function planQueueApproval(
+  items: (QueueItem & { city: string })[],
+  dirtyIds: ReadonlySet<string>,
+  pausedProfiles: ReadonlySet<string>,
+) {
+  const itemIds: string[] = [];
+  const sellers = new Set<string>();
+  let newCount = 0;
+  let updateCount = 0;
+  for (const item of items) {
+    const seller = queueProfileKey(item.sourceProfileUrl);
+    if (
+      (item.status !== "draft" && item.status !== "needs_update") ||
+      !item.city.trim() ||
+      item.syncConflict ||
+      dirtyIds.has(item.id) ||
+      pausedProfiles.has(seller)
+    )
+      continue;
+    itemIds.push(item.id);
+    sellers.add(seller);
+    if (item.status === "draft") newCount++;
+    else updateCount++;
+  }
+  return {
+    itemIds,
+    sellerCount: sellers.size,
+    newCount,
+    updateCount,
+    skippedCount: items.length - itemIds.length,
+  };
 }
 
 /** Why the publish button is disabled, or null when it can run. Order matches

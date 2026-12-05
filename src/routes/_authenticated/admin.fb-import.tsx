@@ -34,6 +34,17 @@ import { classifiedCategories } from "@/config/classifieds";
 import { findIdahoPlace } from "@/config/idaho-places";
 import { IdahoCityPicker } from "@/components/classifieds/IdahoCityPicker";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import {
   discardAllFacebookImportItems,
   setFacebookImportItemsCategory,
   setFacebookImportItemsCity,
@@ -54,6 +65,7 @@ import {
   describeAction,
   groupQueueBySeller,
   groupUnreadable,
+  planQueueApproval,
   publishBlocker,
   queueProfileKey,
   selectedProfiles,
@@ -1648,6 +1660,8 @@ function FbImportPage() {
   const [dirtyIds, setDirtyIds] = useState<Set<string>>(new Set());
   const [applyProgress, setApplyProgress] = useState<{ done: number; total: number } | null>(null);
   const [publishErrors, setPublishErrors] = useState<Record<string, string>>({});
+  const [approveAllOpen, setApproveAllOpen] = useState(false);
+  const [approveAllAuthorized, setApproveAllAuthorized] = useState(false);
   const onDirtyChange = useCallback((id: string, dirty: boolean) => {
     setDirtyIds((current) => {
       if (current.has(id) === dirty) return current;
@@ -1671,6 +1685,21 @@ function FbImportPage() {
   const [visibleRows, setVisibleRows] = useState(50);
   const queueItems = data ?? [];
   const sellerGroups = groupQueueBySeller(queueItems, profileNames);
+  const pausedProfiles = new Set(
+    (profileRows ?? [])
+      .filter((profile) => profile.syncPaused || profile.archivedAt)
+      .map((profile) => queueProfileKey(profile.sourceProfileUrl)),
+  );
+  const queueApproval = planQueueApproval(queueItems, dirtyIds, pausedProfiles);
+  const approvalCount = queueApproval.itemIds.length;
+  const approvalLabel = `Approve ${approvalCount} ${approvalCount === 1 ? "listing" : "listings"}`;
+  const approvalActions = [
+    queueApproval.newCount > 0 && `publish ${queueApproval.newCount} new`,
+    queueApproval.updateCount > 0 &&
+      `apply ${queueApproval.updateCount} ${queueApproval.updateCount === 1 ? "update" : "updates"}`,
+  ]
+    .filter(Boolean)
+    .join(" and ");
   const selectedSellerKeys = selectedProfiles(queueItems, selectedIds);
   const blocker = publishBlocker({
     items: queueItems,
@@ -1683,8 +1712,7 @@ function FbImportPage() {
   const selectSeller = (profile: string) =>
     setSelectedIds(new Set(sellerGroups.find((g) => g.profile === profile)?.itemIds ?? []));
 
-  // Nothing is preselected: publishing is one seller at a time. Items that
-  // have been discarded or published drop out of the selection.
+  // Items that have been discarded or published drop out of the selection.
   useEffect(() => {
     if (!data) return;
     setSelectedIds((current) => {
@@ -1706,20 +1734,22 @@ function FbImportPage() {
   };
 
   const publishMutation = useMutation({
-    mutationFn: async () => {
-      if (blocker) throw new Error(blocker);
-      setApplyProgress({ done: 0, total: selectedIds.size });
+    mutationFn: async ({
+      itemIds,
+      ...destination
+    }: {
+      itemIds: string[];
+      mode: "managed" | "linked";
+      authorized: boolean;
+      sellerEmail?: string;
+      sellerDisplayName?: string;
+    }) => {
+      setApplyProgress({ done: 0, total: itemIds.length });
       const { results, failures } = await runImportRows(
-        [...selectedIds],
+        itemIds,
         (id) =>
           publish({
-            data: {
-              itemIds: [id],
-              sellerEmail,
-              mode: publishMode,
-              authorized,
-              sellerDisplayName: sellerDisplayName || undefined,
-            },
+            data: { ...destination, itemIds: [id] },
           }),
         (done, total) => setApplyProgress({ done, total }),
       );
@@ -1745,7 +1775,7 @@ function FbImportPage() {
       const applied = result.created + result.updated + result.removed;
       if (result.errors)
         toast.error(
-          `${result.errors} listing(s) could not publish. Errors appear beside each listing.`,
+          `${result.errors} listing(s) need attention. See the errors in Pending review.`,
         );
       if (applied)
         toast.success(
@@ -1753,7 +1783,7 @@ function FbImportPage() {
         );
     },
     onError: (error) =>
-      toast.error(error instanceof Error ? error.message : "Could not publish selected items."),
+      toast.error(error instanceof Error ? error.message : "Could not apply the listings."),
   });
 
   const setCategory = useServerFn(setFacebookImportItemsCategory);
@@ -1816,6 +1846,11 @@ function FbImportPage() {
     onError: (error) =>
       toast.error(error instanceof Error ? error.message : "Could not clear the list."),
   });
+  const queueBusy =
+    publishMutation.isPending ||
+    clearAllMutation.isPending ||
+    bulkCategoryMutation.isPending ||
+    bulkCityMutation.isPending;
 
   return (
     <main className="mx-auto max-w-[1000px] space-y-6 px-4 py-10 sm:px-6">
@@ -1838,12 +1873,68 @@ function FbImportPage() {
       {claimUrl && <ClaimLinkResult url={claimUrl} onClose={() => setClaimUrl("")} />}
       <ManagedSellerOperations />
 
-      <section className="rounded-lg border border-border bg-card">
+      <fieldset
+        aria-labelledby="pending-imports"
+        disabled={publishMutation.isPending}
+        className="min-w-0 rounded-lg border border-border bg-card"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
-          <h2 className="text-[13px] font-semibold">
-            Pending review{" "}
-            <span className="numeric text-muted-foreground">{data?.length ?? 0}</span>
-          </h2>
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <h2 id="pending-imports" className="text-[13px] font-semibold">
+              Pending review{" "}
+              <span className="numeric text-muted-foreground">{queueItems.length}</span>
+            </h2>
+            <AlertDialog
+              open={approveAllOpen}
+              onOpenChange={(open) => {
+                setApproveAllOpen(open);
+                if (!open) setApproveAllAuthorized(false);
+              }}
+            >
+              <AlertDialogTrigger asChild>
+                <Button type="button" size="sm" disabled={queueBusy || !approvalCount}>
+                  Approve all
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent className="w-[calc(100%-2rem)] rounded-lg">
+                <AlertDialogHeader className="text-left">
+                  <AlertDialogTitle>{approvalLabel}?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {approvalCount > 0
+                      ? `Bluebird will ${approvalActions} across ${queueApproval.sellerCount} ${queueApproval.sellerCount === 1 ? "seller" : "sellers"}. Each listing goes to its own seller account.`
+                      : "There are no listings ready for approval."}
+                    {queueApproval.skippedCount > 0 &&
+                      ` ${queueApproval.skippedCount} ${queueApproval.skippedCount === 1 ? "needs" : "need"} separate review and will stay in the queue.`}
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={approveAllAuthorized}
+                    onChange={(event) => setApproveAllAuthorized(event.target.checked)}
+                  />
+                  I confirm that these sellers authorized Bluebird to import and manage their
+                  listings.
+                </label>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    disabled={!approveAllAuthorized || !approvalCount || queueBusy}
+                    onClick={() =>
+                      publishMutation.mutate({
+                        itemIds: queueApproval.itemIds,
+                        mode: "managed",
+                        authorized: approveAllAuthorized,
+                      })
+                    }
+                  >
+                    {approvalLabel}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Publishing destination"
@@ -1880,14 +1971,20 @@ function FbImportPage() {
             </label>
             <button
               type="button"
-              onClick={() => publishMutation.mutate()}
-              disabled={publishMutation.isPending || blocker !== null}
+              onClick={() =>
+                publishMutation.mutate({
+                  itemIds: [...selectedIds],
+                  sellerEmail,
+                  mode: publishMode,
+                  authorized,
+                  sellerDisplayName: sellerDisplayName || undefined,
+                })
+              }
+              disabled={queueBusy || blocker !== null}
               aria-describedby="publish-blocker"
               className="h-9 rounded-md bg-primary px-3 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
             >
-              {publishMutation.isPending
-                ? `Applying ${applyProgress?.done ?? 0}/${applyProgress?.total ?? selectedIds.size}…`
-                : "Apply selected listings"}
+              Apply selected listings
             </button>
             <button
               type="button"
@@ -1913,8 +2010,11 @@ function FbImportPage() {
           role="status"
           className={`px-4 pt-3 text-xs ${blocker ? "text-primary" : "text-muted-foreground"}`}
         >
-          {blocker ??
-            `${actionSummary}. New listings go live immediately; updates apply to existing Bluebird listings. Import refresh never takes listings offline.`}
+          {publishMutation.isPending
+            ? `Applying ${applyProgress?.done ?? 0} of ${applyProgress?.total ?? 0} listings. Keep this tab open.`
+            : selectedIds.size
+              ? (blocker ?? `${actionSummary}.`)
+              : null}
         </p>
         {data?.some((item) => publishErrors[item.id] || item.syncConflict) && (
           <details
@@ -1941,7 +2041,7 @@ function FbImportPage() {
         {sellerGroups.length > 0 && (
           <div className="px-4 pt-3">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[12px] font-medium">Choose one seller to apply</p>
+              <p className="text-[12px] font-medium">Approve by seller</p>
               <button
                 type="button"
                 className="text-[12px] underline disabled:opacity-50"
@@ -2077,7 +2177,7 @@ function FbImportPage() {
             )}
           </ul>
         )}
-      </section>
+      </fieldset>
     </main>
   );
 }
