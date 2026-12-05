@@ -233,7 +233,7 @@ async function advanceHomeFeedFor(
     };
   const budget = available[0];
 
-  // 2. Renew monthly details first, then acquire complete new homes.
+  // 2. Refill an empty sale or rental tab, then prioritize monthly renewals.
   const allHomes = await ninja.cachedHomes();
   const completeAddresses = new Set(
     allHomes.filter((home) => have.has(home.id)).map(homeAddressIdentity),
@@ -247,6 +247,12 @@ async function advanceHomeFeedFor(
       (home.propertyType !== "Land" ||
         [home.beds, home.baths, home.sqft].some((value) => typeof value === "number" && value > 0)),
   );
+  const completeModes = new Set(
+    homes.filter((home) => have.has(home.id) && homeInRegionalFeed(home)).map((home) => home.mode),
+  );
+  const emptyModeIds = new Set(
+    homes.filter((home) => !completeModes.has(home.mode)).map((home) => home.id),
+  );
   const ids = [
     ...new Set(
       homes
@@ -254,7 +260,11 @@ async function advanceHomeFeedFor(
         .map((home) => home.id),
     ),
   ];
-  ids.sort((a, b) => Number(dueDetails.has(b)) - Number(dueDetails.has(a)));
+  ids.sort(
+    (a, b) =>
+      Number(emptyModeIds.has(b)) - Number(emptyModeIds.has(a)) ||
+      Number(dueDetails.has(b)) - Number(dueDetails.has(a)),
+  );
   const next = ids.find((id) => !have.has(id) && !attempted.has(id) && !sweep.attempted.has(id));
   if (!next)
     return {
