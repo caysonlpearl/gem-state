@@ -19,6 +19,11 @@ function Privacy() {
       </p>
       <h2>How Bluebird learns your shopping interests</h2>
       <p>
+        For You can use your current search, selected area, and recent listing activity in the open
+        Bluebird tab. This short-term context stays in memory on that page session and is cleared
+        when you reload or close the tab.
+      </p>
+      <p>
         If you enable personalization, we use your activity within Bluebird: listings visibly shown
         and their positions, searches and filters, detail views, active viewing time, photos
         explored, saves, repeat visits, and seller-contact actions. We combine these with public

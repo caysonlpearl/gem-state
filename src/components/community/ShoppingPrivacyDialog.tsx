@@ -36,7 +36,7 @@ export function ShoppingPrivacyDialog({
     >
       <h2 className="text-sm font-semibold">Cookies & preferences</h2>
       <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
-        Personalization learns from your Bluebird views, searches, saves, and seller contacts.
+        Optional personalization saves your Bluebird shopping activity for future visits.
         Advertising is a separate choice. You can use Bluebird with essential storage only.
       </p>
       {customize && (

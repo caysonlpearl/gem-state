@@ -19,7 +19,12 @@ import { SHOPPING_POLICY_VERSION, type ShoppingCard } from "@/lib/shopping-contr
 import { ListingCard } from "@/components/classifieds/ListingCard";
 import { ListingPreviewRail } from "@/components/classifieds/ListingPreviewRail";
 import { MarketplaceListingSection } from "@/components/classifieds/MarketplaceListingSection";
-import { LISTING_PREVIEW_LIMIT } from "@/lib/listing-preview";
+import {
+  clearHomepageActivity,
+  contextualHomepageForYou,
+  mergeHomepagePicks,
+  readHomepageActivity,
+} from "@/lib/homepage-for-you";
 import { mobileSaleItem } from "@/lib/mobile-sale-feed";
 import type { ListingCardSummary } from "@/lib/listing-card-summary";
 
@@ -117,6 +122,7 @@ export function ShoppingExperience() {
             setPrivacyOpen(false);
           }}
           onClearHistory={async () => {
+            clearHomepageActivity();
             await shoppingFetch("clear", {});
             window.dispatchEvent(new Event("shopping-privacy-changed"));
           }}
@@ -233,20 +239,46 @@ function useShoppingRecommendations(scope?: "home") {
       return shoppingFetch("recommendations", undefined, scope ? { scope } : {}, signal);
     },
     enabled,
-    staleTime: 60000,
+    staleTime: scope === "home" ? 0 : 60000,
     retry: false,
   });
   return { enabled, result };
 }
 
-export function HomepageForYouRow({ fallback }: { fallback: readonly ListingCardSummary[] }) {
+export function HomepageForYouRow({
+  fallback,
+  candidates,
+  context,
+}: {
+  fallback: readonly ListingCardSummary[];
+  candidates: readonly ListingCardSummary[];
+  context: Parameters<typeof contextualHomepageForYou>[2];
+}) {
   const { enabled, result } = useShoppingRecommendations("home");
+  const [activity, setActivity] = useState<ReturnType<typeof readHomepageActivity>>();
+  useEffect(() => {
+    const update = () => setActivity(readHomepageActivity());
+    update();
+    window.addEventListener("shopping-privacy-changed", update);
+    window.addEventListener("shopping-account-changed", update);
+    window.addEventListener("pageshow", update);
+    return () => {
+      window.removeEventListener("shopping-privacy-changed", update);
+      window.removeEventListener("shopping-account-changed", update);
+      window.removeEventListener("pageshow", update);
+    };
+  }, []);
   const ranked: (ListingCardSummary & { shoppingFeatures?: Record<string, number | string> })[] =
     enabled && Array.isArray(result.data?.recommended)
-      ? result.data.recommended.filter(mobileSaleItem).slice(0, LISTING_PREVIEW_LIMIT)
+      ? result.data.recommended.filter(mobileSaleItem)
       : [];
-  const personalized = ranked.length > 0;
-  const items = personalized ? ranked : fallback;
+  const rankedById = new Map(ranked.map((card) => [card.id, card]));
+  const items = contextualHomepageForYou(
+    mergeHomepagePicks(ranked, fallback),
+    [...ranked, ...candidates],
+    context,
+    activity,
+  );
   if (!items.length) return null;
   return (
     <MarketplaceListingSection eyebrow="" title="For You" className="mt-6 sm:mt-10" action={null}>
@@ -254,33 +286,34 @@ export function HomepageForYouRow({ fallback }: { fallback: readonly ListingCard
         label="For You"
         items={items}
         className="mt-3 sm:mt-5"
-        onCardClick={
-          personalized
-            ? (card, position) =>
-                shoppingTrack("recommendation_click", card.id, {
-                  placement: "recommended",
-                  position,
-                  model: result.data.model,
-                })
-            : undefined
-        }
-        renderCard={(listing, position) => (
-          <ListingCard
-            listing={listing}
-            priority={position === 0}
-            shoppingContext={
-              personalized
-                ? {
-                    ...ranked[position]?.shoppingFeatures,
-                    placement: "recommended",
-                    position,
-                    model: result.data.model,
-                    source: "recommendation",
-                  }
-                : undefined
-            }
-          />
-        )}
+        onCardClick={(card, position) => {
+          if (rankedById.has(card.id))
+            shoppingTrack("recommendation_click", card.id, {
+              placement: "recommended",
+              position,
+              model: result.data.model,
+            });
+        }}
+        renderCard={(listing, position) => {
+          const recommendation = rankedById.get(listing.id);
+          return (
+            <ListingCard
+              listing={listing}
+              priority={position === 0}
+              shoppingContext={
+                recommendation
+                  ? {
+                      ...recommendation.shoppingFeatures,
+                      placement: "recommended",
+                      position,
+                      model: result.data.model,
+                      source: "recommendation",
+                    }
+                  : undefined
+              }
+            />
+          );
+        }}
       />
     </MarketplaceListingSection>
   );
