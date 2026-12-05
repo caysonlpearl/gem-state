@@ -42,6 +42,7 @@ export type MobileListing = {
   display?: Pick<
     ListingCardSummary,
     | "discoverySellerKey"
+    | "priceVaries"
     | "productSlug"
     | "region"
     | "condition"

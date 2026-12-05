@@ -34,6 +34,9 @@ export function accountListingModel(
       } | null,
     ),
     priceCents: row["price_cents"] as number,
+    ...((row["classified_listing_details"] as { price_varies?: boolean } | null)?.price_varies
+      ? { priceVaries: true }
+      : {}),
     currency: row["currency"] as string,
     status: row["status"] as string,
     approvedAt: (row["approved_at"] as string | null) ?? null,

@@ -59,6 +59,7 @@ export type PublicListing = {
   productName?: string;
   variantLabel?: string;
   priceCents: number;
+  priceVaries?: boolean;
   currency: string;
   condition: string;
   note: string | null;
@@ -880,7 +881,7 @@ export const getPublicSeller = createServerFn({ method: "GET" })
       admin
         .from("asks")
         .select(
-          "id,seller_id,status,approved_at,expires_at,is_demo,product_id,variant_id,price_cents,currency,item_condition,seller_note,created_at,ship_by_days,products(slug,name,description,status,categories(slug)),product_variants(size,color,edition),listing_media(storage_path,position)",
+          "id,seller_id,status,approved_at,expires_at,is_demo,product_id,variant_id,price_cents,currency,item_condition,seller_note,created_at,ship_by_days,products(slug,name,description,status,categories(slug)),product_variants(size,color,edition),listing_media(storage_path,position),classified_listing_details(price_varies)",
         )
         .eq("seller_id", seller.user_id)
         .eq("status", "active")
@@ -951,6 +952,7 @@ export const getPublicSeller = createServerFn({ method: "GET" })
         productName: row.products?.name ?? "Unknown product",
         variantLabel: variantLabel(row.product_variants),
         priceCents: Number(row.price_cents),
+        priceVaries: row.classified_listing_details?.price_varies === true,
         currency: row.currency,
         condition: row.item_condition,
         note: row.seller_note,

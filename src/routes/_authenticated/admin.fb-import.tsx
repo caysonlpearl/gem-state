@@ -28,7 +28,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
-import { dollarsToCents, formatClassifiedPrice } from "@/lib/classifieds-display";
+import {
+  allowsVariablePrice,
+  dollarsToCents,
+  formatClassifiedPrice,
+  variablePriceLabel,
+} from "@/lib/classifieds-display";
 import { importedSubcategory, importSubcategoryField } from "@/lib/import-subcategories";
 import { fieldsForClassifiedItem } from "@/config/classified-item-fields";
 import { classifiedCategories } from "@/config/classifieds";
@@ -1317,8 +1322,9 @@ function ReviewRow({
 
   const [title, setTitle] = useState(item.title);
   const [description, setDescription] = useState(item.description ?? "");
-  const [price, setPrice] = useState((item.priceCents / 100).toFixed(2));
-  const priceCents = dollarsToCents(price);
+  const [price, setPrice] = useState(item.priceVaries ? "" : (item.priceCents / 100).toFixed(2));
+  const [priceVaries, setPriceVaries] = useState(item.priceVaries === true);
+  const priceCents = priceVaries ? 0 : dollarsToCents(price);
   const priceHintId = useId();
   const [condition, setCondition] = useState(item.condition ?? "used_good");
   const [categorySlug, setCategorySlug] = useState(item.categorySlug);
@@ -1348,6 +1354,7 @@ function ReviewRow({
           title,
           description,
           priceCents,
+          priceVaries,
           condition,
           categorySlug,
           subcategory,
@@ -1450,7 +1457,8 @@ function ReviewRow({
               <label className="block text-[11px] font-medium">
                 Price (USD)
                 <input
-                  value={price}
+                  value={priceVaries ? "" : price}
+                  disabled={priceVaries}
                   onChange={(e) => {
                     setPrice(e.target.value);
                     setDirty(true);
@@ -1461,8 +1469,25 @@ function ReviewRow({
                 />
               </label>
               <p id={priceHintId} className="mt-1 text-[11px] text-muted-foreground">
-                {priceCents === 0 ? "Free" : "Enter 0 for Free"}
+                {priceVaries
+                  ? "List each item’s price in the description."
+                  : priceCents === 0
+                    ? "Free"
+                    : "Enter 0 for Free"}
               </p>
+              {(priceVaries || allowsVariablePrice(categorySlug)) && (
+                <label className="mt-2 inline-flex items-center gap-2 text-[11px] font-medium">
+                  <input
+                    type="checkbox"
+                    checked={priceVaries}
+                    onChange={(e) => {
+                      setPriceVaries(e.target.checked);
+                      setDirty(true);
+                    }}
+                  />
+                  {variablePriceLabel}
+                </label>
+              )}
             </div>
             <label className="text-[11px] font-medium">
               Category
@@ -1626,7 +1651,8 @@ function ReviewRow({
                 onClick={() => {
                   setTitle(item.title);
                   setDescription(item.description ?? "");
-                  setPrice((item.priceCents / 100).toFixed(2));
+                  setPrice(item.priceVaries ? "" : (item.priceCents / 100).toFixed(2));
+                  setPriceVaries(item.priceVaries === true);
                   setCondition(item.condition ?? "used_good");
                   setCategorySlug(item.categorySlug);
                   setSubcategory(importedSubcategory(item.categorySlug, item.itemDetails));

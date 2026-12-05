@@ -163,6 +163,7 @@ export type ClassifiedCard = {
   productId: string;
   productSlug: string;
   priceCents: number;
+  priceVaries?: boolean;
   currency: string;
   city: string;
   state: string;
@@ -491,6 +492,7 @@ export type AdminClassifiedRow = {
   title: string;
   description: string;
   priceCents: number;
+  priceVaries?: boolean;
   condition: string;
   categoryName: string;
   city: string;
@@ -544,7 +546,7 @@ export const getAdminClassifiedQueue = createServerFn({ method: "GET" })
     const { data: detailRows, error: detailsError } = await client
       .from("classified_listing_details")
       .select(
-        "listing_id,region,city,state,fulfillment_mode,item_details,vehicle_make,vehicle_model,vehicle_year,vehicle_trim,vehicle_mileage,vehicle_body_style,vehicle_transmission,vehicle_drivetrain,vehicle_fuel_type,vehicle_exterior_color,vehicle_title_status,vin,pet_subcategory,pet_species,pet_breed,pet_name,pet_age,pet_sex,pet_placement_type,pet_offered_by,pet_hypoallergenic,pet_vaccinated,pet_spayed_neutered,pet_microchipped,pet_records_available,pet_good_with_kids,pet_good_with_dogs,pet_good_with_cats,pet_indoor_outdoor,pet_special_needs,pet_breeding_terms,asks!inner(products!inner(categories(name,slug)))",
+        "listing_id,region,city,state,fulfillment_mode,item_details,price_varies,vehicle_make,vehicle_model,vehicle_year,vehicle_trim,vehicle_mileage,vehicle_body_style,vehicle_transmission,vehicle_drivetrain,vehicle_fuel_type,vehicle_exterior_color,vehicle_title_status,vin,pet_subcategory,pet_species,pet_breed,pet_name,pet_age,pet_sex,pet_placement_type,pet_offered_by,pet_hypoallergenic,pet_vaccinated,pet_spayed_neutered,pet_microchipped,pet_records_available,pet_good_with_kids,pet_good_with_dogs,pet_good_with_cats,pet_indoor_outdoor,pet_special_needs,pet_breeding_terms,asks!inner(products!inner(categories(name,slug)))",
       )
       .in("listing_id", listingIds);
     if (detailsError) throw new Error(detailsError.message);
@@ -577,6 +579,7 @@ export const getAdminClassifiedQueue = createServerFn({ method: "GET" })
           title: row.product_name,
           description: descriptionByListing.get(row.ask_id) ?? "",
           priceCents: Number(row.price_cents),
+          priceVaries: details["price_varies"] === true,
           condition: row.item_condition,
           categoryName: category?.products?.categories?.name ?? "Classified",
           city: String(details["city"] ?? ""),
@@ -699,7 +702,12 @@ export const createClassifiedListing = createServerFn({ method: "POST" })
     const itemDetails = normalizeClassifiedItemDetails(data.category, data.itemDetails);
     const { error: itemDetailsError } = await client
       .from("classified_listing_details")
-      .update({ item_details: itemDetails })
+      .update({
+        item_details: itemDetails,
+        ...(data.priceVaries !== undefined || data.priceCents !== 0
+          ? { price_varies: data.priceVaries === true }
+          : {}),
+      })
       .eq("listing_id", listingId);
     if (itemDetailsError) throw new Error(itemDetailsError.message);
     return { listingId: listingId as string };
@@ -711,6 +719,7 @@ export type ClassifiedListingEditor = {
   description: string;
   category: string;
   priceCents: number;
+  priceVaries?: boolean;
   condition: string;
   sellerNote: string;
   itemDetails: Record<string, string>;
@@ -734,7 +743,7 @@ export type ClassifiedListingEditor = {
 };
 
 const EDITOR_DETAILS_SELECT =
-  "state,region,city,postal_code,fulfillment_mode,item_details,vehicle_make,vehicle_model,vehicle_year,vehicle_trim,vehicle_mileage,vehicle_body_style,vehicle_transmission,vehicle_drivetrain,vehicle_fuel_type,vehicle_exterior_color,vehicle_title_status,vin," +
+  "state,region,city,postal_code,fulfillment_mode,item_details,price_varies,vehicle_make,vehicle_model,vehicle_year,vehicle_trim,vehicle_mileage,vehicle_body_style,vehicle_transmission,vehicle_drivetrain,vehicle_fuel_type,vehicle_exterior_color,vehicle_title_status,vin," +
   "home_mode,home_property_type,home_bedrooms,home_bathrooms,home_square_feet,home_year_built,home_acreage,home_heating,home_cooling,home_garage_parking,home_yard,home_appliances_included,home_floor_coverings,home_basement_type,home_exterior_material,home_special_features,home_hoa_fees,home_school_district,home_lease_length,home_available,home_pets_policy,home_smoking_policy,home_open_house," +
   "job_category,job_employer_name,job_employer_address,job_pay_type,job_pay_min,job_pay_max,job_employment_type,job_experience_required,job_education_level,job_responsibilities,job_qualifications,job_application_method,job_application_external_contact," +
   "service_subcategory,service_area,service_availability,service_business_address,service_license_number,service_license_lookup_url,service_offerings,service_pricing_type,service_price_max_cents," +
@@ -786,6 +795,7 @@ export function classifiedListingEditorFromRecord(
     description,
     category,
     priceCents: Number(record.price_cents),
+    priceVaries: details["price_varies"] === true,
     condition: record.item_condition,
     sellerNote: record.seller_note ?? "",
     itemDetails: normalizeClassifiedItemDetails(
@@ -818,6 +828,7 @@ export type UpdateClassifiedListingInput = {
   description: string;
   category: string;
   priceCents: number;
+  priceVaries?: boolean;
   condition: string;
   sellerNote?: string | undefined;
   state: string;
@@ -893,7 +904,12 @@ export const updateClassifiedListing = createServerFn({ method: "POST" })
     const itemDetails = normalizeClassifiedItemDetails(data.category, data.itemDetails);
     const { error: itemDetailsError } = await client
       .from("classified_listing_details")
-      .update({ item_details: itemDetails })
+      .update({
+        item_details: itemDetails,
+        ...(data.priceVaries !== undefined || data.priceCents !== 0
+          ? { price_varies: data.priceVaries === true }
+          : {}),
+      })
       .eq("listing_id", data.listingId);
     if (itemDetailsError) throw new Error(itemDetailsError.message);
     if (data.publicMediaPaths && data.publicMediaPaths.length > 0) {
@@ -912,7 +928,7 @@ const LISTING_SELECT =
   "id, product_id, variant_id, seller_id, dealer_id, price_cents, currency, item_condition, seller_note, created_at, expires_at, featured_until, promoted_at, ranking_at, " +
   "products!inner(id, slug, name, description, status, category_id, brands(name), categories(slug, name)), " +
   "dealer_profiles(display_name, slug, logo_url, city, state, website, address_line1, postal_code), " +
-  "classified_listing_details!inner(region, city, state, postal_code, fulfillment_mode, item_details, vehicle_make, vehicle_model, vehicle_year, vehicle_trim, vehicle_mileage, vehicle_body_style, vehicle_transmission, vehicle_drivetrain, vehicle_fuel_type, vehicle_exterior_color, vehicle_title_status, vin, " +
+  "classified_listing_details!inner(region, city, state, postal_code, fulfillment_mode, item_details, price_varies, vehicle_make, vehicle_model, vehicle_year, vehicle_trim, vehicle_mileage, vehicle_body_style, vehicle_transmission, vehicle_drivetrain, vehicle_fuel_type, vehicle_exterior_color, vehicle_title_status, vin, " +
   "home_mode, home_property_type, home_bedrooms, home_bathrooms, home_square_feet, home_year_built, home_acreage, home_acres, home_heating, home_cooling, home_garage_parking, home_yard, home_appliances_included, home_floor_coverings, home_basement_type, home_exterior_material, home_special_features, home_hoa_fees, home_school_district, home_lease_length, home_available, home_pets_policy, home_smoking_policy, home_open_house, " +
   "job_category, job_employer_name, job_employer_address, job_pay_type, job_pay_min, job_pay_max, job_employment_type, job_experience_required, job_education_level, job_responsibilities, job_qualifications, job_application_method, job_application_external_contact, " +
   "service_subcategory, service_area, service_availability, service_business_address, service_license_number, service_license_lookup_url, service_offerings, service_pricing_type, service_price_max_cents, " +
@@ -1287,6 +1303,7 @@ function toCard(row: Record<string, unknown>, urlByPath: Map<string, string>): C
     productId: product.id,
     productSlug: product.slug,
     priceCents,
+    priceVaries: details["price_varies"] === true,
     currency: (row["currency"] as string) ?? "USD",
     city: details["city"] as string,
     state: ((details["state"] as string | null) ?? "ID").toUpperCase(),
@@ -1861,6 +1878,8 @@ async function runBrowseClassifieds(
     }
     if (data.category === "services" && (data.priceMin != null || data.priceMax != null))
       query = query.gt("price_cents", 0);
+    if (data.priceMin != null || data.priceMax != null)
+      query = query.eq("classified_listing_details.price_varies", false);
     if (data.priceMin != null) query = query.gte("price_cents", Math.round(data.priceMin * 100));
     if (data.priceMax != null) query = query.lte("price_cents", Math.round(data.priceMax * 100));
     if (industrialVehicles) {
@@ -2075,6 +2094,8 @@ async function runBrowseClassifieds(
     // Featured listings always appear before standard results. Within each
     // group, the selected browse sort still applies.
     query = query.order("catalog_is_featured", { ascending: false });
+    if (data.category !== "jobs" && (data.sort === "price_low" || data.sort === "price_high"))
+      query = query.order("classified_listing_details(price_varies)", { ascending: true });
     switch (data.sort) {
       case "price_low":
         query =
@@ -2312,9 +2333,9 @@ async function runBrowseClassifieds(
     const compareListings = (a: ClassifiedCard, b: ClassifiedCard) => {
       if (data.sort === "price_low" || data.sort === "price_high") {
         if (Boolean(a.externalJob) !== Boolean(b.externalJob)) return a.externalJob ? 1 : -1;
-        // Partner cars without a listed price go last, not first as "$0".
+        // Only fixed prices belong in the numeric comparison.
         const unpriced = (listing: ClassifiedCard) =>
-          Boolean(listing.externalVehicle) && listing.priceCents <= 0;
+          Boolean(listing.priceVaries || (listing.externalVehicle && listing.priceCents <= 0));
         if (unpriced(a) !== unpriced(b)) return unpriced(a) ? 1 : -1;
         const aValue = a.job ? comparableJobPay(a.job.payType, a.job.payMin) : a.priceCents;
         const bValue = b.job ? comparableJobPay(b.job.payType, b.job.payMin) : b.priceCents;

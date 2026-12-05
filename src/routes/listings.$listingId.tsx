@@ -147,6 +147,7 @@ export const Route = createFileRoute("/listings/$listingId")({
             formatClassifiedPrice(listing.priceCents, {
               wholeDollars: Boolean(listing.vehicle || listing.home),
               monthly: listing.home?.mode === "rent",
+              varies: listing.priceVaries,
             })),
       city: listing.city,
       state: listing.state,
