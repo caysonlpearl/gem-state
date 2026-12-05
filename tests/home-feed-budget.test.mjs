@@ -68,9 +68,9 @@ function fixture({
     propertyDetailRefreshIds: async () => new Set(due),
     cachedHomes: async () => [
       ...extraHomes,
-      { id: "1", address: "1 Main St", city: "Boise", state: "ID" },
-      { id: "2", address: "2 Main St", city: "Idaho Falls", state: "ID" },
-      { id: "3", address: "3 Main St", city: "Boise", state: "ID" },
+      { id: "1", address: "1 Main St", city: "Boise", state: "ID", mode: "buy" },
+      { id: "2", address: "2 Main St", city: "Idaho Falls", state: "ID", mode: "buy" },
+      { id: "3", address: "3 Main St", city: "Boise", state: "ID", mode: "buy" },
     ],
     searchHomesArea: async (...args) => {
       calls.push({
@@ -208,6 +208,24 @@ test("monthly detail renewals take priority over new acquisitions in each region
   const f = fixture({ due: ["3"] });
   await f.api.advanceHomeFeed();
   assert.equal(f.calls.find((call) => call.provider === "zillow").id, "3");
+});
+
+test("a region with rentals but no complete sale listings fills the empty tab first", async () => {
+  const f = fixture({
+    complete: ["rent-live"],
+    due: ["rent-renewal"],
+    extraHomes: [
+      { id: "rent-renewal", address: "40 Main St", city: "Boise", state: "ID", mode: "rent" },
+      { id: "rent-live", address: "42 Main St", city: "Boise", state: "ID", mode: "rent" },
+      { id: "sale", address: "44 Main St", city: "Boise", state: "ID", mode: "buy" },
+    ],
+  });
+  await f.api.advanceHomeFeed();
+  assert.equal(f.calls.find((call) => call.provider === "zillow").id, "sale");
+
+  f.saved.add("sale");
+  await f.api.advanceHomeFeed();
+  assert.equal(f.calls.findLast((call) => call.provider === "zillow").id, "rent-renewal");
 });
 
 test("identifiable vacant land does not spend a full-home detail request", async () => {
