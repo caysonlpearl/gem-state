@@ -8,6 +8,7 @@ export function ShoppingListingRowView<T extends { id: string }>({
   renderFooter,
   onCardClick,
   className,
+  limit = 6,
 }: {
   title: string;
   items: readonly T[];
@@ -15,8 +16,9 @@ export function ShoppingListingRowView<T extends { id: string }>({
   renderFooter?: (visible: readonly T[]) => ReactNode;
   onCardClick?: (card: T, position: number) => void;
   className?: string;
+  limit?: number;
 }) {
-  const visible = items.slice(0, 6);
+  const visible = items.slice(0, limit);
   if (!visible.length) return null;
   return (
     <section className={className}>

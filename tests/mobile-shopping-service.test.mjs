@@ -314,6 +314,34 @@ test("For You returns 15 recommendations when available and keeps the app at eig
   assert.equal(app.recommended.length, 8);
 });
 
+test("website visual matches return up to 15 distinct available listings", async () => {
+  const seed = "listing-seed";
+  const removed = "listing-removed";
+  const row = (id, isMock = false) => ({ listing_id: id, card: { id, isMock } });
+  const f = fixture({
+    onVisual: () => ({
+      data: [
+        row(seed),
+        row(removed),
+        row("demo", true),
+        row("match-0"),
+        ...Array.from({ length: 20 }, (_, i) => row(`match-${i}`)),
+      ],
+    }),
+  });
+  f.tables.partner_job_reports.push({ listing_id: removed, status: "reviewed" });
+  websiteDatabase = f.db;
+  const response = await shared.handleShoppingRequest(
+    new Request(`https://onbluebird.com/api/shopping?action=similar&listing=${seed}`),
+  );
+  assert.equal(response.status, 200);
+  const { cards } = await response.json();
+  assert.deepEqual(
+    cards.map(({ id }) => id),
+    Array.from({ length: 15 }, (_, i) => `match-${i}`),
+  );
+});
+
 test("the vehicle recommendation scope learns from eligible vehicle history and excludes other inventory", async () => {
   const f = fixture();
   const desk = {

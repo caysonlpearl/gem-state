@@ -286,7 +286,9 @@ function ListingDetail() {
         listingId,
         listing?.categorySlug,
         listing?.seller?.slug,
+        listing?.dealer?.slug,
         listing?.region,
+        listing?.state,
       ],
       queryFn: () =>
         getRelatedClassifieds({
@@ -306,6 +308,7 @@ function ListingDetail() {
               : {}),
             ...(listing?.categorySlug ? { category: listing.categorySlug } : {}),
             ...(listing?.seller?.slug ? { sellerSlug: listing.seller.slug } : {}),
+            ...(listing?.dealer?.slug ? { dealerSlug: listing.dealer.slug } : {}),
             ...(listing?.region ? { region: listing.region } : {}),
             ...(listing?.state ? { state: listing.state } : {}),
           },
@@ -334,16 +337,18 @@ function ListingDetail() {
   );
 }
 
-function HomeRecommendationRail({
+function DetailRecommendationRail({
   title,
   subtitle,
   items,
   action,
+  home = false,
 }: {
   title: string;
   subtitle: string;
   items: ClassifiedCard[];
   action: ReactNode;
+  home?: boolean;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   return (
@@ -355,32 +360,45 @@ function HomeRecommendationRail({
         </div>
         <div className="flex items-center gap-3">
           {action}
-          <div className="flex gap-2">
-            {([-1, 1] as const).map((direction) => (
-              <button
-                key={direction}
-                type="button"
-                aria-label={`${direction < 0 ? "Previous" : "Next"} ${title.toLowerCase()}`}
-                onClick={() =>
-                  scroller.current?.scrollBy({
-                    left: direction * scroller.current.clientWidth * 0.85,
-                    behavior: "smooth",
-                  })
-                }
-                className="grid size-9 place-items-center rounded-full border border-border bg-card text-primary transition hover:bg-secondary"
-              >
-                {direction < 0 ? <ArrowLeft size={16} /> : <ArrowRight size={16} />}
-              </button>
-            ))}
-          </div>
+          {items.length > 1 && (
+            <div className="flex gap-2">
+              {([-1, 1] as const).map((direction) => (
+                <button
+                  key={direction}
+                  type="button"
+                  aria-label={`${direction < 0 ? "Previous" : "Next"} ${title.toLowerCase()}`}
+                  onClick={() =>
+                    scroller.current?.scrollBy({
+                      left: direction * scroller.current.clientWidth * 0.85,
+                      behavior: "smooth",
+                    })
+                  }
+                  className="grid size-9 place-items-center rounded-full border border-border bg-card text-primary transition hover:bg-secondary"
+                >
+                  {direction < 0 ? <ArrowLeft size={16} /> : <ArrowRight size={16} />}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
       <div
         ref={scroller}
+        role="list"
+        aria-label={title}
+        tabIndex={0}
         className="no-scrollbar mt-5 flex snap-x snap-mandatory gap-4 overflow-x-auto pb-3"
       >
         {items.map((related) => (
-          <div key={related.id} className="w-[245px] shrink-0 snap-start sm:w-[270px]">
+          <div
+            key={related.id}
+            role="listitem"
+            className={
+              home
+                ? "w-[245px] shrink-0 snap-start sm:w-[270px]"
+                : "w-[220px] shrink-0 snap-start sm:w-[260px]"
+            }
+          >
             <ListingCard listing={related} />
           </div>
         ))}
@@ -389,8 +407,6 @@ function HomeRecommendationRail({
   );
 }
 
-// Two rails under every listing type, so a shopper who isn't sold on this
-// item has an obvious next step instead of a dead end.
 function RelatedRails({
   listing,
   fromSeller,
@@ -402,41 +418,36 @@ function RelatedRails({
   similar: ClassifiedCard[];
   moreHomes: ClassifiedCard[];
 }) {
-  if (!fromSeller.length && !similar.length && !moreHomes.length) return null;
-  const sellerName = listing.seller?.displayName;
-  const rail = (title: string, subtitle: string, items: ClassifiedCard[], href: ReactNode) =>
-    listing.home ? (
-      <HomeRecommendationRail title={title} subtitle={subtitle} items={items} action={href} />
-    ) : (
-      <section className="border-t border-border/70 pt-9">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="text-[23px] font-bold tracking-tight">{title}</h2>
-            <p className="mt-1 text-[13px] text-muted-foreground">{subtitle}</p>
-          </div>
-          {href}
-        </div>
-        <div className="no-scrollbar mt-5 flex snap-x gap-4 overflow-x-auto pb-2">
-          {items.map((related) => (
-            <div key={related.id} className="w-[220px] shrink-0 snap-start sm:w-[260px]">
-              <ListingCard listing={related} />
-            </div>
-          ))}
-        </div>
-      </section>
-    );
+  const dealer = listing.dealer?.slug ? listing.dealer : null;
+  const seller = listing.seller?.slug ? listing.seller : null;
+  const sellerName = dealer?.displayName ?? seller?.displayName;
+  const rail = (title: string, subtitle: string, items: ClassifiedCard[], action: ReactNode) => (
+    <DetailRecommendationRail
+      title={title}
+      subtitle={subtitle}
+      items={items}
+      action={action}
+      home={Boolean(listing.home)}
+    />
+  );
   const seeAll =
     "inline-flex min-h-11 items-center gap-1 text-[12.5px] font-semibold text-primary hover:underline";
   return (
-    <div className="mx-auto max-w-[1360px] space-y-10 px-4 pb-14 sm:px-7 lg:px-10">
-      {fromSeller.length > 0 && listing.seller
+    <div className="mx-auto max-w-[1360px] space-y-10 px-4 pb-14 empty:hidden sm:px-7 lg:px-10">
+      {fromSeller.length > 0 && (dealer || seller)
         ? rail(
             `More from ${sellerName ?? "this seller"}`,
             "Other listings from the same seller",
             fromSeller,
-            <Link to="/sellers/$slug" params={{ slug: listing.seller.slug }} className={seeAll}>
-              View all <CaretRight size={15} />
-            </Link>,
+            dealer ? (
+              <Link to="/dealers/$slug" params={{ slug: dealer.slug }} className={seeAll}>
+                View all <CaretRight size={15} />
+              </Link>
+            ) : seller ? (
+              <Link to="/sellers/$slug" params={{ slug: seller.slug }} className={seeAll}>
+                View all <CaretRight size={15} />
+              </Link>
+            ) : null,
           )
         : null}
       <VisualSimilarShopping listingId={listing.id} />

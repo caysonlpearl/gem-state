@@ -1,3 +1,4 @@
+import { listingPreviewCards } from "./listing-preview.ts";
 import { withCatalogReadDeadline } from "./catalog-read-deadline.ts";
 /* eslint-disable @typescript-eslint/no-explicit-any -- provider cache migration */
 import type {
@@ -269,5 +270,5 @@ export async function merchandiseRelatedCards(excludeId: string, category?: stri
     db,
     64,
   );
-  return cards.filter((c) => c.id !== excludeId).slice(0, 8);
+  return listingPreviewCards(cards, [excludeId]);
 }

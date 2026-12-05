@@ -2,6 +2,20 @@ import type { ListingCardSummary } from "./listing-card-summary";
 
 export const LISTING_PREVIEW_LIMIT = 15;
 
+export function listingPreviewCards<T extends { id: string; isMock?: boolean }>(
+  cards: readonly T[],
+  excludedIds: readonly string[],
+) {
+  const seen = new Set(excludedIds);
+  return cards
+    .filter((card) => {
+      if (card.isMock || seen.has(card.id)) return false;
+      seen.add(card.id);
+      return true;
+    })
+    .slice(0, LISTING_PREVIEW_LIMIT);
+}
+
 const plain = (text: string) =>
   text
     .toLowerCase()
