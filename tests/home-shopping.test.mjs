@@ -69,7 +69,7 @@ test("home recommendations preserve sale/rental mode, local priority, similarity
     make("mansion", { priceCents: 400000000 }),
     make("other-state", { state: "UT" }),
     make("rent", { home: { ...current.home, mode: "rent" } }),
-    ...Array.from({ length: 18 }, (_, i) =>
+    ...Array.from({ length: 34 }, (_, i) =>
       make(`id-${i}`, { city: "Boise", priceCents: 45000000 + i * 100000 }),
     ),
   ];
@@ -77,7 +77,8 @@ test("home recommendations preserve sale/rental mode, local priority, similarity
   const { similar, moreHomes } = homeRecommendationRows(current, pool);
   assert.equal(similar[0].id, "near");
   const all = [...similar, ...moreHomes];
-  assert.equal(all.length, 16);
-  assert.equal(new Set(all.map((x) => x.id)).size, 16);
+  assert.equal(similar.length, 15);
+  assert.equal(moreHomes.length, 15);
+  assert.equal(new Set(all.map((x) => x.id)).size, 30);
   assert.ok(!all.some((x) => ["current", "rent", "other-state", "same-address"].includes(x.id)));
 });

@@ -521,7 +521,7 @@ test("a failed bulk read rejects so the builder retains last-good previews", asy
 });
 
 test("related merchandise uses saved current products, excludes the current/removed items and never adds geography", async () => {
-  const products = Array.from({ length: 12 }, (_, i) =>
+  const products = Array.from({ length: 22 }, (_, i) =>
     normalizeMerchandise({
       ...row,
       lngProductId: String(1067506 + i),
@@ -536,7 +536,7 @@ test("related merchandise uses saved current products, excludes the current/remo
     error: null,
   }));
   const related = await merchandiseRelatedCards("avantlink-1067506", "apparel-accessories", db);
-  assert.equal(related.length, 8);
+  assert.equal(related.length, 15);
   assert.ok(related.every((c) => !["avantlink-1067506", "avantlink-1067507"].includes(c.id)));
   assert.ok(
     db.calls.some((c) =>

@@ -25,6 +25,7 @@ import {
   mergeHomepagePicks,
   readHomepageActivity,
 } from "@/lib/homepage-for-you";
+import { LISTING_PREVIEW_LIMIT } from "@/lib/listing-preview";
 import { mobileSaleItem } from "@/lib/mobile-sale-feed";
 import type { ListingCardSummary } from "@/lib/listing-card-summary";
 
@@ -374,6 +375,7 @@ export function VisualSimilarShopping({ listingId }: { listingId: string }) {
     <ShoppingListingRowView
       className="mt-8"
       title="More like this"
+      limit={LISTING_PREVIEW_LIMIT}
       items={query.data.cards as ShoppingCard[]}
       renderCard={(card, index) => (
         <ListingCard

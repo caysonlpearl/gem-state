@@ -23,6 +23,7 @@ import { nativeListingCoverUrl } from "./listing-card-image";
 import { listingCoverRevision } from "./listing-cover-revision.server";
 import { selectLandingCoverage } from "./landing-coverage";
 import { withCatalogReadDeadline } from "./catalog-read-deadline";
+import { LISTING_PREVIEW_LIMIT, listingPreviewCards } from "./listing-preview.ts";
 import { listingCardSummary, type ListingCardSummary } from "./listing-card-summary";
 /* eslint-disable @typescript-eslint/no-explicit-any -- the generated client types lag the classified listing RPC additions */
 import { originalListingFor, type OriginalListing } from "./import-original-listing";
@@ -2781,9 +2782,8 @@ export type ClassifiedRelated = {
 };
 
 /**
- * Two rails under a listing: the same seller's other listings, and similar
- * listings nearby from other sellers (same category, same region, widening
- * to the whole state when the region is thin).
+ * Public inventory for seller and related rails. Nearby matches lead and the
+ * same category across the state fills the remaining slots.
  */
 export const getRelatedClassifieds = createServerFn({ method: "GET" })
   .validator(
@@ -2792,6 +2792,7 @@ export const getRelatedClassifieds = createServerFn({ method: "GET" })
       region?: string;
       state?: string;
       sellerSlug?: string;
+      dealerSlug?: string;
       excludeId: string;
       homeReference?: {
         title: string;
@@ -2824,8 +2825,9 @@ export const getRelatedClassifieds = createServerFn({ method: "GET" })
       category: text(input?.category, 60),
       region: text(input?.region),
       state: text(input?.state, 2),
-      sellerSlug: text(input?.sellerSlug, 60),
-      excludeId: String(input?.excludeId ?? "").slice(0, 64),
+      sellerSlug: text(input?.sellerSlug, 100),
+      dealerSlug: text(input?.dealerSlug, 100),
+      excludeId: String(input?.excludeId ?? "").slice(0, 200),
     }),
   )
   .handler(async ({ data }): Promise<ClassifiedRelated> => {
@@ -2836,25 +2838,39 @@ export const getRelatedClassifieds = createServerFn({ method: "GET" })
         similar: await merchandiseRelatedCards(data.excludeId, data.category),
       };
     }
-    const fromSellerResult = data.sellerSlug
-      ? await browseClassifieds({ data: { sellerSlug: data.sellerSlug, sort: "newest", page: 1 } })
-      : null;
-    const fromSeller = (fromSellerResult?.listings ?? [])
-      .filter((row) => row.id !== data.excludeId)
-      .slice(0, 8);
+    const readCards = async (filters: ClassifiedBrowseInput, pageSize: number) => {
+      try {
+        const result = await runBrowseClassifieds(
+          { ...filters, sort: "newest", page: 1 },
+          { readOnlyProviders: true, pageSize, includeExactCount: false },
+        );
+        return result.listings;
+      } catch (error) {
+        console.error("Related listing inventory is temporarily unavailable", error);
+        return [];
+      }
+    };
+    const sellerFilter = data.dealerSlug
+      ? { dealerSlug: data.dealerSlug }
+      : data.sellerSlug
+        ? { sellerSlug: data.sellerSlug }
+        : null;
+    const sellerCards = sellerFilter
+      ? readCards(sellerFilter, LISTING_PREVIEW_LIMIT + 1)
+      : Promise.resolve([]);
+    const sellerRail = (cards: ClassifiedCard[]) => listingPreviewCards(cards, [data.excludeId]);
 
     if (data.category === "other-real-estate" && data.homeReference) {
       const reference = data.homeReference;
-      const homes = await runBrowseClassifieds(
-        {
-          category: data.category,
-          state: data.state || "ID",
-          homeTab: reference.mode,
-          sort: "newest",
-          page: 1,
-        },
-        { readOnlyHome: true, pageSize: 192, includeExactCount: false },
-      );
+      const [seller, homes] = await Promise.all([
+        sellerCards,
+        readCards(
+          { category: data.category, state: data.state || "ID", homeTab: reference.mode },
+          192,
+        ),
+      ]);
+      const fromSeller = sellerRail(seller);
+      const excludeSeller = new Set(fromSeller.map(({ id }) => id));
       return {
         fromSeller,
         ...homeRecommendationRows(
@@ -2870,23 +2886,26 @@ export const getRelatedClassifieds = createServerFn({ method: "GET" })
               squareFeet: reference.squareFeet,
             },
           },
-          homes.listings.filter((row) => !fromSeller.some((sellerRow) => sellerRow.id === row.id)),
+          homes.filter((row) => !row.isMock && !excludeSeller.has(row.id)),
         ),
       };
     }
-    if (!data.category) return { fromSeller, similar: [] };
-    const exclude = new Set([
-      data.excludeId,
-      ...(fromSellerResult?.listings ?? []).map((row) => row.id),
+    if (!data.category) return { fromSeller: sellerRail(await sellerCards), similar: [] };
+    const category = data.category;
+    // Room for the current listing and every card already shown in the seller rail.
+    const candidateLimit = LISTING_PREVIEW_LIMIT * 2 + 1;
+    const [seller, nearby] = await Promise.all([
+      sellerCards,
+      readCards({ category, region: data.region, state: data.state }, candidateLimit),
     ]);
-    const similarIn = async (place: { region?: string; state?: string }) => {
-      const result = await browseClassifieds({
-        data: { category: data.category, ...place, sort: "newest", page: 1 },
-      });
-      return result.listings.filter((row) => !exclude.has(row.id)).slice(0, 8);
-    };
-    let similar = data.region ? await similarIn({ region: data.region }) : [];
-    if (similar.length < 4 && data.state) similar = await similarIn({ state: data.state });
+    const fromSeller = sellerRail(seller);
+    const excluded = [data.excludeId, ...fromSeller.map(({ id }) => id)];
+    const local = listingPreviewCards(nearby, excluded);
+    let similar = local;
+    if (local.length < LISTING_PREVIEW_LIMIT && data.region && data.state) {
+      const statewide = await readCards({ category, state: data.state }, candidateLimit);
+      similar = listingPreviewCards([...local, ...statewide], excluded);
+    }
     return { fromSeller, similar };
   });
 

@@ -1,3 +1,4 @@
+import { listingPreviewCards } from "./listing-preview.ts";
 import { assertAccountSession, accountDeletionPending } from "./account-deletion-access.server.ts";
 import { shoppingListingInput } from "./shopping-listing-input.ts";
 /* eslint-disable @typescript-eslint/no-explicit-any -- private migration-backed tables */
@@ -464,10 +465,12 @@ export async function handleShoppingRequest(request: Request) {
         );
         return Response.json(
           {
-            cards: (r.data ?? [])
-              .filter((r: any) => r.listing_id !== id && allowed.has(r.listing_id))
-              .slice(0, 8)
-              .map((r: any) => r.card),
+            cards: listingPreviewCards(
+              (r.data ?? [])
+                .filter((r: any) => r.listing_id !== id && allowed.has(r.listing_id))
+                .map((r: any) => r.card as ShoppingCard),
+              [id],
+            ),
             model: SHOPPING_MODEL,
           },
           { headers },

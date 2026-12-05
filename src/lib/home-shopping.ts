@@ -1,3 +1,5 @@
+import { LISTING_PREVIEW_LIMIT } from "./listing-preview.ts";
+
 /** Public property addresses are supplied by home feeds; private sellers retain city-only maps. */
 export function homeMapLocation(listing: {
   title: string;
@@ -118,5 +120,8 @@ export function homeRecommendationRows<T extends HomeCard>(current: HomeCard, ca
         a.row.id.localeCompare(b.row.id),
     )
     .map((x) => x.row);
-  return { similar: scored.slice(0, 8), moreHomes: scored.slice(8, 16) };
+  return {
+    similar: scored.slice(0, LISTING_PREVIEW_LIMIT),
+    moreHomes: scored.slice(LISTING_PREVIEW_LIMIT, LISTING_PREVIEW_LIMIT * 2),
+  };
 }
