@@ -44,6 +44,15 @@ async function fixture() {
       "utf8",
     ),
   );
+  await db.exec(
+    readFileSync(
+      new URL(
+        "../supabase/migrations/20261205211500_pace_home_detail_requests.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
   const reserve = async (key, provider = "zillow") =>
     (
       await db.query("select public.reserve_openwebninja_provider_call($1,$2) as result", [
@@ -177,6 +186,69 @@ test("backup shares cache hits and retry locks while using its full monthly allo
     await db.close();
   }
 });
+
+test("rolling detail pacing shares usage across accounts and leaves search calls available", async () => {
+  const { db, reserve } = await fixture();
+  const key = (id) => JSON.stringify({ v: 4, kind: "property", id });
+  const detail = async (id, provider, account, accounts) =>
+    (
+      await db.query("select public.reserve_openwebninja_home_call($1,$2,$3,$4,12) as result", [
+        key(id),
+        provider,
+        account,
+        accounts,
+      ])
+    ).rows[0].result;
+  try {
+    const accounts = ["primary", "backup"];
+    for (let i = 0; i < 11; i++) {
+      const account = accounts[i % accounts.length];
+      assert.equal((await detail(String(i), "zillow", account, accounts)).allowed, true);
+    }
+    assert.deepEqual(await detail("12", "zillow", "primary", accounts), {
+      allowed: false,
+      reason: "rolling detail allowance reached",
+    });
+    assert.equal((await reserve("weekly-search")).allowed, true);
+    assert.equal((await detail("13", "realestate", "primary", ["primary"])).allowed, true);
+    await db.query(
+      "insert into public.openwebninja_cache values ($1,'{\"complete\":true}',now()+interval '1 day')",
+      [key("cached")],
+    );
+    assert.equal((await detail("cached", "zillow", "backup", accounts)).cached, true);
+    assert.equal(
+      (await db.query("select count(*)::int as n from public.openwebninja_api_requests")).rows[0].n,
+      13,
+    );
+
+    await db.query(
+      "update public.openwebninja_api_requests set created_at=now()-interval '49 hours' where cache_key=$1",
+      [key("0")],
+    );
+    assert.equal((await detail("12", "zillow", "backup", accounts)).allowed, true);
+    assert.equal((await detail("14", "zillow", "primary", accounts)).allowed, false);
+  } finally {
+    await db.close();
+  }
+});
+
+test("one active account has a smaller rolling budget even if the backup has unused credits", async () => {
+  const { db } = await fixture();
+  try {
+    const detail = async (id) =>
+      (
+        await db.query(
+          "select public.reserve_openwebninja_home_call($1,'zillow','primary',array['primary'],15) as result",
+          [JSON.stringify({ v: 4, kind: "property", id })],
+        )
+      ).rows[0].result;
+    for (let i = 0; i < 5; i++) assert.equal((await detail(String(i))).allowed, true);
+    assert.equal((await detail("sixth")).reason, "rolling detail allowance reached");
+  } finally {
+    await db.close();
+  }
+});
+
 test("the final ten free requests are usable and request 101 is denied", async () => {
   const { db, reserve } = await fixture();
   try {
@@ -198,7 +270,7 @@ test("the final ten free requests are usable and request 101 is denied", async (
     await db.close();
   }
 });
-test("all 100 monthly requests may be used on the same day", async () => {
+test("the base reservation keeps the monthly hard cap for calls outside home detail pacing", async () => {
   const { db, reserve } = await fixture();
   try {
     for (let i = 1; i <= 100; i++) assert.equal((await reserve("daily-" + i)).allowed, true);
