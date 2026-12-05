@@ -1,5 +1,5 @@
 import { isPowersportsCategory, normalizePowersportsType } from "@/config/powersports";
-import { isMotorsCategory } from "@/lib/classifieds-display";
+import { dollarsToCents, isMotorsCategory } from "@/lib/classifieds-display";
 import { isPetSubcategory, normalizePetSpecies, normalizePetSubcategory } from "@/config/pets";
 import type { ClassifiedListingInput } from "@/lib/classified-listing-contracts";
 import type { ClassifiedListingEditor } from "@/lib/classifieds.functions";
@@ -33,17 +33,19 @@ export function kindForCategory(category: string): ListingKind {
   return "item";
 }
 
-export function dollarsToCents(value: string) {
-  return Math.round(Number(value.replace(/[^0-9.]/g, "")) * 100);
-}
-
 /** Jobs don't collect a standalone price; derive one from pay minimum so the
  * shared price/sort columns still have a sensible value. */
 export function priceCentsFor(form: ListingFormState): number {
   if (isJobCategory(form.category)) {
     return Math.max(100, Math.round((Number(form.payMin) || 0) * 100));
   }
-  if (isPetCategory(form.category) && !form.price.trim()) return 0;
+  if (
+    !form.price.trim() &&
+    (isPetCategory(form.category) ||
+      (isServiceCategory(form.category) && form.servicePricingType === "quote"))
+  ) {
+    return 0;
+  }
   return dollarsToCents(form.price);
 }
 

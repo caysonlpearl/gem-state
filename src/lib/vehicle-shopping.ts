@@ -1,6 +1,6 @@
 /** An absent dealer asking price is an inquiry, never a free vehicle. */
 export function dealerContactPriceLabel(listing: { id?: string; priceCents: number }) {
-  return listing.id?.startsWith("dealerfeed-") && listing.priceCents <= 0
+  return /^(dealerfeed|marketcheck)-/.test(listing.id ?? "") && listing.priceCents <= 0
     ? "Contact For Price"
     : null;
 }

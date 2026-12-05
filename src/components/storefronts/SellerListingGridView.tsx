@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 import { CheckCircle, Images } from "@phosphor-icons/react";
-import { formatUsd } from "@/config/fees";
+import { formatClassifiedPrice } from "@/lib/classifieds-display";
 import { formatShippingOrigin } from "@/config/shipping";
 import type { PublicListing } from "@/lib/seller.functions";
 import { BluebirdEmptyState } from "@/components/layout/BluebirdEmptyState";
@@ -88,7 +88,7 @@ export function SellerListingGridView({
                   )}
                 </span>
                 <span className="numeric mt-1 block text-[16px] font-semibold">
-                  {formatUsd(listing.priceCents)}
+                  {formatClassifiedPrice(listing.priceCents)}
                 </span>
                 <span className="mt-1 block text-[10px] font-medium text-primary opacity-80 group-hover:opacity-100">
                   View listing details

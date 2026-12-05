@@ -22,12 +22,13 @@ import {
   SellerClaimControls,
   ClaimLinkResult,
 } from "@/components/seller/ManagedSellerOperations";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
+import { dollarsToCents, formatClassifiedPrice } from "@/lib/classifieds-display";
 import { importedSubcategory, importSubcategoryField } from "@/lib/import-subcategories";
 import { fieldsForClassifiedItem } from "@/config/classified-item-fields";
 import { classifiedCategories } from "@/config/classifieds";
@@ -1317,6 +1318,8 @@ function ReviewRow({
   const [title, setTitle] = useState(item.title);
   const [description, setDescription] = useState(item.description ?? "");
   const [price, setPrice] = useState((item.priceCents / 100).toFixed(2));
+  const priceCents = dollarsToCents(price);
+  const priceHintId = useId();
   const [condition, setCondition] = useState(item.condition ?? "used_good");
   const [categorySlug, setCategorySlug] = useState(item.categorySlug);
   const [subcategory, setSubcategory] = useState(
@@ -1336,13 +1339,15 @@ function ReviewRow({
   }, [dirty, item.id, onDirtyChange]);
 
   const saveMutation = useMutation({
-    mutationFn: () =>
-      updateItem({
+    mutationFn: () => {
+      if (!Number.isFinite(priceCents) || priceCents > 1_000_000_000)
+        throw new Error("Enter a price from $0 to $10,000,000. Use $0 for Free.");
+      return updateItem({
         data: {
           itemId: item.id,
           title,
           description,
-          priceCents: Math.round(Number(price) * 100),
+          priceCents,
           condition,
           categorySlug,
           subcategory,
@@ -1351,7 +1356,8 @@ function ReviewRow({
           state,
           region,
         },
-      }),
+      });
+    },
     onSuccess: async () => {
       setDirty(false);
       await queryClient.invalidateQueries({ queryKey: ["fb-import-items"] });
@@ -1425,7 +1431,7 @@ function ReviewRow({
           </div>
           {item.status === "needs_update" && item.previousPriceCents != null ? (
             <p className="mt-1 text-[11px] text-muted-foreground">
-              Was ${(item.previousPriceCents / 100).toFixed(2)}
+              Previous price {formatClassifiedPrice(item.previousPriceCents)}
             </p>
           ) : null}
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -1440,18 +1446,24 @@ function ReviewRow({
                 className="mt-1 h-9 w-full rounded-md border border-input bg-background px-2 text-[12.5px]"
               />
             </label>
-            <label className="text-[11px] font-medium">
-              Price (USD)
-              <input
-                value={price}
-                onChange={(e) => {
-                  setPrice(e.target.value);
-                  setDirty(true);
-                }}
-                inputMode="decimal"
-                className="mt-1 h-9 w-full rounded-md border border-input bg-background px-2 text-[12.5px]"
-              />
-            </label>
+            <div>
+              <label className="block text-[11px] font-medium">
+                Price (USD)
+                <input
+                  value={price}
+                  onChange={(e) => {
+                    setPrice(e.target.value);
+                    setDirty(true);
+                  }}
+                  inputMode="decimal"
+                  aria-describedby={priceHintId}
+                  className="mt-1 h-9 w-full rounded-md border border-input bg-background px-2 text-[12.5px]"
+                />
+              </label>
+              <p id={priceHintId} className="mt-1 text-[11px] text-muted-foreground">
+                {priceCents === 0 ? "Free" : "Enter 0 for Free"}
+              </p>
+            </div>
             <label className="text-[11px] font-medium">
               Category
               <select

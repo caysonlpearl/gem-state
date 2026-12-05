@@ -909,7 +909,7 @@ export const updateFacebookImportItem = createServerFn({ method: "POST" })
       description: String(input.description ?? "")
         .trim()
         .slice(0, 5000),
-      priceCents: Math.max(0, Math.round(Number(input.priceCents) || 0)),
+      priceCents: z.number().int().min(0).max(1_000_000_000).parse(input.priceCents),
       condition: String(input.condition ?? "used_good"),
       categorySlug: String(input.categorySlug ?? "general"),
       itemDetails: inferImportItemDetails(

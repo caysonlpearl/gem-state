@@ -176,13 +176,11 @@ export const classifiedListingSchema = z
         message: "Choose your city from the list of Idaho cities and towns.",
       });
     }
-    const quoteService =
-      listing.category === "services" && listing.service?.pricingType === "quote";
-    if (listing.priceCents === 0 && listing.category !== "pets" && !quoteService) {
+    if (listing.priceCents > 0 && listing.priceCents < 100) {
       context.addIssue({
         code: "custom",
         path: ["priceCents"],
-        message: "A price is required for this listing category.",
+        message: "Enter $0 for free or a price of at least $1.",
       });
     }
     const automotive = classifiedCategories.some(
