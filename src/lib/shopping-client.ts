@@ -342,15 +342,16 @@ export function trackActiveListing(id: string, onActiveTime?: (seconds: number) 
   for (const name of ["pointerdown", "scroll", "keydown"])
     window.addEventListener(name, interact, { passive: true });
   const timer = setInterval(() => {
-    if (document.visibilityState === "visible" && Date.now() - lastInteraction < 60000)
+    if (document.visibilityState === "visible" && Date.now() - lastInteraction < 60000) {
       seconds += 15;
+      onActiveTime?.(seconds);
+    }
   }, 15000);
   return () => {
     clearInterval(timer);
     for (const name of ["pointerdown", "scroll", "keydown"])
       window.removeEventListener(name, interact);
     if (seconds) {
-      onActiveTime?.(seconds);
       shoppingTrack("active", id, { seconds: Math.min(seconds, 3600) });
     }
   };

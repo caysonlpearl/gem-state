@@ -1,6 +1,21 @@
-import { classifiedCategories } from "@/config/classifieds";
+import { classifiedCategories } from "../config/classifieds.ts";
 
 const knownCategorySlugs = new Set<string>(classifiedCategories.map((category) => category.slug));
+
+const vehicleAccessoryTitle =
+  /\b(?:roof (?:cargo )?(?:box|rack)|truck(?: bed)? tool ?box|tool ?box for (?:a )?truck|(?:truck|car|suv|snow|trailer) tires?|tires?|tyres?|rims?)\b/i;
+const fitnessEquipment =
+  /\b(?:treadmills?|nordic[ -]?track?|elliptical(?: trainer)?|exercise bike|rowing machine)\b/i;
+
+export function obviousNonVehicleCategory(title: string) {
+  if (fitnessEquipment.test(title)) return "outdoor-sporting";
+  if (
+    vehicleAccessoryTitle.test(title) &&
+    !/\b(?:with|includes)\b.{0,45}\b(?:tires?|tyres?|rims?)\b/i.test(title)
+  )
+    return "auto-parts";
+  return null;
+}
 
 export function normalizeFacebookImportCategory(
   suppliedCategory: string | null | undefined,
@@ -41,6 +56,10 @@ export function inferFacebookCategorySlug(
   description: string | null | undefined,
 ): string {
   const supplied = String(suppliedCategory ?? "").trim();
+  if (!supplied || supplied === "general" || supplied === "cars-trucks") {
+    const obvious = obviousNonVehicleCategory(title ?? "");
+    if (obvious) return obvious;
+  }
   if (supplied && supplied !== "general" && knownCategorySlugs.has(supplied)) return supplied;
 
   if (title && description) {

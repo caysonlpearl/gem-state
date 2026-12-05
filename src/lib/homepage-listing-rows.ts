@@ -1,4 +1,5 @@
-import { classifiedCategories } from "../config/classifieds.ts";
+import { obviousNonVehicleCategory } from "./fb-import-normalization.ts";
+import { classifiedCategories, vehicleOptions } from "../config/classifieds.ts";
 import type { ListingCardSummary } from "./listing-card-summary.ts";
 
 const dedicatedCategories = new Set(["jobs", "services", "pets", "other-real-estate"]);
@@ -55,7 +56,22 @@ const completeVehicleCategories = new Set([
   "trailers",
 ]);
 
+const vehicleMakeInTitle = vehicleOptions.makes
+  .map((make) => make.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+  .join("|");
+const completeCarTitle = new RegExp(
+  `\\b(?:19|20)\\d{2}\\s+(?:${vehicleMakeInTitle}|Chevy|VW)\\s+[a-z0-9-]+`,
+  "i",
+);
+
 /** Parts belong in Motors browsing, but never in rows offering whole vehicles. */
 export function isHomepageVehicleListing(listing: ListingCardSummary): boolean {
-  return completeVehicleCategories.has(listing.categorySlug ?? "") && !listing.externalMerchandise;
+  if (!completeVehicleCategories.has(listing.categorySlug ?? "") || listing.externalMerchandise)
+    return false;
+  if (listing.externalVehicle) return true;
+  if (obviousNonVehicleCategory(listing.title ?? "")) return false;
+  if (listing.categorySlug !== "cars-trucks") return true;
+  // A category label alone can come from an import guess. Cars must carry
+  // vehicle facts or an identifiable vehicle title.
+  return Boolean(listing.vehicle || completeCarTitle.test(listing.title ?? ""));
 }

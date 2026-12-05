@@ -379,7 +379,11 @@ test("category lead previews can select older Idaho sellers beyond a refreshed f
 
 test("generic vehicle discovery excludes parts while the dedicated Auto Parts category retains them", () => {
   const part = card("Truck toolbox", { categorySlug: "auto-parts", priceCents: 10000 });
-  const car = card("Whole car", { categorySlug: "cars-trucks", priceCents: 1000000 });
+  const car = card("Whole car", {
+    categorySlug: "cars-trucks",
+    priceCents: 1000000,
+    vehicle: { make: "Ford" },
+  });
   assert.deepEqual(
     landingCards([part, car], { group: "motors", sort: "price_low" }).map((c) => c.id),
     [car.id],

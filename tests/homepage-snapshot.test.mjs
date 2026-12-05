@@ -433,7 +433,8 @@ test("a homes-source outage cannot restore previews from a snapshot before the c
 
 test("the homepage keeps fresh authorized dealership stock when the aggregator cache fails", async () => {
   const now = Date.now();
-  const dealerCar = (id) => card(id, { categorySlug: "cars-trucks" });
+  const dealerCar = (id) =>
+    card(id, { categorySlug: "cars-trucks", externalVehicle: { sourceKind: "dealer" } });
   const sources = Object.fromEntries(
     HOME_SOURCE_KEYS.map((key) => [key, async () => ({ cards: [] })]),
   );

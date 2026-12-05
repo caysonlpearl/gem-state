@@ -5,7 +5,6 @@ import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
-  inferFacebookCategorySlug,
   normalizeFacebookCondition,
   normalizeFacebookImportCategory,
 } from "@/lib/fb-import-normalization";
@@ -701,6 +700,11 @@ export const getFacebookImportItems = createServerFn({ method: "GET" })
     const signedByPath = await signStagedPhotos(admin, allPaths);
     return visibleRows.map((row: any) => {
       const publicPaths: string[] = row.public_paths ?? [];
+      const categorySlug = normalizeFacebookImportCategory(
+        row.category_slug,
+        row.title,
+        categoryHintFrom(row.source_profile_url, row.description),
+      );
       return {
         id: row.id,
         batchId: row.batch_id,
@@ -715,17 +719,8 @@ export const getFacebookImportItems = createServerFn({ method: "GET" })
         // new imports so the review form does not force an admin to repair
         // every row by hand.
         condition: normalizeFacebookCondition(row.condition),
-        categorySlug: inferFacebookCategorySlug(
-          row.category_slug,
-          row.title,
-          categoryHintFrom(row.source_profile_url, row.description),
-        ),
-        itemDetails: inferImportItemDetails(
-          row.category_slug,
-          undefined,
-          row.item_details,
-          row.title,
-        ),
+        categorySlug,
+        itemDetails: inferImportItemDetails(categorySlug, undefined, row.item_details, row.title),
         city: row.city ?? "",
         state: row.state ?? "",
         region: row.region ?? "",

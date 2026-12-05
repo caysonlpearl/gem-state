@@ -87,14 +87,18 @@ test("category signals in titles take priority over incidental description words
 });
 test("pickup instructions do not make Facebook imports vehicles", () => {
   const title = "Smokey Quartz Crystal Candle - Citrine Dream";
-  const description = "Hand-poured crystal candle. Local pickup in Eagle or message me about shipping.";
+  const description =
+    "Hand-poured crystal candle. Local pickup in Eagle or message me about shipping.";
   for (const infer of classify) {
     assert.equal(infer(title, description), "home-garden");
     assert.equal(infer("Original gift set", "Pickup only in Eagle."), "general");
     assert.equal(infer("Toyota Pickup", "Local pickup in Eagle."), "cars-trucks");
     assert.equal(infer("Classic pickup truck", ""), "cars-trucks");
   }
-  assert.equal(ctx.normalizeFacebookImportCategory("cars-trucks", title, description), "home-garden");
+  assert.equal(
+    ctx.normalizeFacebookImportCategory("cars-trucks", title, description),
+    "home-garden",
+  );
   assert.equal(ctx.normalizeFacebookImportCategory("cars-trucks", title, null), "cars-trucks");
   assert.equal(
     ctx.normalizeFacebookImportCategory("cars-trucks", "2022 Ford F-150", description),
@@ -112,4 +116,22 @@ test("explicit valid categories and condition qualifiers survive server normaliz
   assert.equal(ctx.normalizeFacebookCondition("Used - Like New"), "used_excellent");
   assert.equal(ctx.normalizeFacebookCondition("New without tags"), "new_without_tags");
   assert.equal(ctx.normalizeFacebookCondition("New with tags"), "new_with_tags");
+});
+
+test("the vehicle guess cannot override explicit accessory or fitness titles", () => {
+  const cases = [
+    ["Thule Roof Box", "Selling because I moved into a van.", "auto-parts"],
+    ["Tool box for Truck Bed", "A DeeZee brand tool box.", "auto-parts"],
+    ["New 22.5 TRUCK TIRES", "Installation available.", "auto-parts"],
+    ["Nordic Trac Elite900", "Treadmill. Bring a vehicle for pickup.", "outdoor-sporting"],
+    ["2009 Chevrolet Cobalt with new tires", "", "cars-trucks"],
+  ];
+  for (const [title, description, expected] of cases) {
+    for (const infer of classify) assert.equal(infer(title, description), expected, title);
+    assert.equal(
+      ctx.normalizeFacebookImportCategory("cars-trucks", title, description),
+      expected,
+      title,
+    );
+  }
 });

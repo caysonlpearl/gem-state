@@ -141,3 +141,32 @@ test("similar listings surface after a detail view and active time affects their
     delete globalThis.window;
   }
 });
+
+test("a full reload restores recent tab activity and advances discovery once", async () => {
+  const values = new Map();
+  globalThis.window = {
+    sessionStorage: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, value),
+      removeItem: (key) => values.delete(key),
+    },
+  };
+  try {
+    const before = await import("../src/lib/homepage-for-you.ts?document=before");
+    const after = await import("../src/lib/homepage-for-you.ts?document=after");
+    const cleared = await import("../src/lib/homepage-for-you.ts?document=cleared");
+    assert.equal(before.homepageDiscoveryVisit(), 0);
+    assert.equal(before.homepageDiscoveryVisit(), 0);
+    before.rememberHomepageSearch({ term: "brown chair", category: "furniture" });
+    before.rememberHomepageListing(card("chair"));
+    before.rememberHomepageListing(card("chair"), 45);
+    assert.equal(after.homepageDiscoveryVisit(), 1);
+    assert.equal(after.rotateHomepageDiscovery(fallback, 1)[0], fallback[3]);
+    assert.equal(after.readHomepageActivity().search.term, "brown chair");
+    assert.equal(after.readHomepageActivity().views[0].seconds, 45);
+    after.clearHomepageActivity();
+    assert.deepEqual(cleared.readHomepageActivity(), { search: undefined, views: [] });
+  } finally {
+    delete globalThis.window;
+  }
+});

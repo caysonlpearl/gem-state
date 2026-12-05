@@ -22,8 +22,10 @@ import { MarketplaceListingSection } from "@/components/classifieds/MarketplaceL
 import {
   clearHomepageActivity,
   contextualHomepageForYou,
+  homepageDiscoveryVisit,
   mergeHomepagePicks,
   readHomepageActivity,
+  rotateHomepageDiscovery,
 } from "@/lib/homepage-for-you";
 import { LISTING_PREVIEW_LIMIT } from "@/lib/listing-preview";
 import { mobileSaleItem } from "@/lib/mobile-sale-feed";
@@ -257,7 +259,9 @@ export function HomepageForYouRow({
 }) {
   const { enabled, result } = useShoppingRecommendations("home");
   const [activity, setActivity] = useState<ReturnType<typeof readHomepageActivity>>();
+  const [visit, setVisit] = useState(0);
   useEffect(() => {
+    setVisit(homepageDiscoveryVisit());
     const update = () => setActivity(readHomepageActivity());
     update();
     window.addEventListener("shopping-privacy-changed", update);
@@ -274,8 +278,12 @@ export function HomepageForYouRow({
       ? result.data.recommended.filter(mobileSaleItem)
       : [];
   const rankedById = new Map(ranked.map((card) => [card.id, card]));
+  const hasRecentInterest = Boolean(activity?.search || activity?.views.length);
   const items = contextualHomepageForYou(
-    mergeHomepagePicks(ranked, fallback),
+    mergeHomepagePicks(
+      hasRecentInterest ? ranked : rotateHomepageDiscovery(ranked, visit, 9),
+      rotateHomepageDiscovery(fallback, visit),
+    ),
     [...ranked, ...candidates],
     context,
     activity,
