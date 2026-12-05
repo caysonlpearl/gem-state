@@ -25,7 +25,10 @@ export async function cachedJobs(): Promise<AdzunaResult> {
   return { status: "ok", jobs, total: jobs.length };
 }
 
-export async function searchJobs(input: AdzunaSearch): Promise<AdzunaResult> {
+export async function searchJobs(
+  input: AdzunaSearch,
+  options?: { cacheOnly?: boolean },
+): Promise<AdzunaResult> {
   const appId = serverEnv("ADZUNA_APP_ID");
   const appKey = serverEnv("ADZUNA_APP_KEY");
   const dbUrl = serverEnv("GEM_STATE_SUPABASE_URL") || serverEnv("SUPABASE_URL");
@@ -56,6 +59,15 @@ export async function searchJobs(input: AdzunaSearch): Promise<AdzunaResult> {
   };
   const key = JSON.stringify(query);
   try {
+    if (options?.cacheOnly) {
+      const { data, error } = await db
+        .from("adzuna_search_cache")
+        .select("payload")
+        .eq("query_key", key)
+        .gt("expires_at", new Date().toISOString())
+        .maybeSingle();
+      return !error && data?.payload ? (data.payload as AdzunaResult) : empty("unavailable");
+    }
     const { data: reservation, error } = await db.rpc("reserve_adzuna_search", {
       p_query_key: key,
     });

@@ -17,6 +17,7 @@ import { LISTING_PREVIEW_LIMIT } from "../src/lib/listing-preview.ts";
 import { homepageDistanceRow } from "../src/lib/homepage-distance-row.ts";
 import { homepageOnlineRows, isGeneralHomepageListing } from "../src/lib/homepage-listing-rows.ts";
 import { seasonalThemes } from "../src/lib/seasonal-listings.ts";
+import { PUBLIC_PAGE_STALE_MS } from "../src/lib/query-freshness.ts";
 
 const source =
   readFileSync(new URL("../src/routes/index.tsx", import.meta.url), "utf8") +
@@ -48,6 +49,7 @@ function context(extra = {}) {
     allocateHomepageRows,
     contextualHomepageForYou,
     LISTING_PREVIEW_LIMIT,
+    PUBLIC_PAGE_STALE_MS,
     homepageCategoryHighlights: [],
     homeQuery: {},
     homeLeadQuery: {},

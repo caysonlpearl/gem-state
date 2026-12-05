@@ -194,6 +194,7 @@ export const getClassifiedsHomeLead = () =>
     runBrowseClassifieds,
     loadClassifiedsHomeCategoryData: async () => categoryData,
   });
+export const getClassifiedsSearchTotal = async () => 2700;
 // The secondary homepage feeds can be warm while the independent lead query
 // loads or fails. Keep their data synthetic and their wider Motors pool intact.
 const cachedHome = { ...categoryData, motors: cars, recent: cars };
@@ -259,6 +260,7 @@ export const shoppingFetch = async () => ({
   model: "offline-card-layout",
 });
 export const shoppingTrack = () => {};
+export const flushShopping = async () => {};
 export const shoppingAnalytics = () => {};
 export const startShopping = () => () => {};
 export const observeShoppingCard = () => () => {};

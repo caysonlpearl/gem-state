@@ -73,7 +73,7 @@ export function canIncludeAdzuna(data: ClassifiedBrowseInput) {
 export async function adzunaCards(
   data: ClassifiedBrowseInput,
   reportStatus?: (status: AdzunaResult["status"]) => void,
-  options?: { cacheOnly?: boolean },
+  options?: { cacheOnly?: boolean; searchCacheOnly?: boolean },
 ): Promise<ClassifiedCard[]> {
   const selectedCategories = data.jobCategory?.split("||").filter(Boolean) ?? [];
   if (selectedCategories.some((category) => !categories[category])) return [];
@@ -98,13 +98,16 @@ export async function adzunaCards(
   const useCatalog = options?.cacheOnly || Boolean(data.jobEmployer);
   const result = useCatalog
     ? await cachedJobs()
-    : await searchJobs({
-        what: data.q ?? "",
-        where,
-        page: 1,
-        category: selectedCategories.length === 1 ? categories[selectedCategories[0]] : undefined,
-        employment,
-      });
+    : await searchJobs(
+        {
+          what: data.q ?? "",
+          where,
+          page: 1,
+          category: selectedCategories.length === 1 ? categories[selectedCategories[0]] : undefined,
+          employment,
+        },
+        { cacheOnly: options?.searchCacheOnly },
+      );
   reportStatus?.(result.status);
   const ageHours = data.postedWithin
     ? { hour: 1, day: 24, week: 168, month: 720 }[data.postedWithin]
@@ -137,14 +140,13 @@ export async function adzunaCards(
         (!ageHours || Date.parse(job.createdAt) >= Date.now() - ageHours * 3600000),
     )
     .map(adzunaCard);
-  if (!options?.cacheOnly)
+  if (!options?.cacheOnly && !options?.searchCacheOnly)
     await notePartnerEmployers(cards.map((card) => card.job?.employerName ?? ""));
   const removed = await removedPartnerJobIds(cards.map((card) => card.id));
+  const visible = cards.filter((card) => !removed.has(card.id));
+  if (options?.searchCacheOnly) return visible;
   const { withEmployerLogos } = await import("./employer-logos.server");
-  return withEmployerLogos(
-    cards.filter((card) => !removed.has(card.id)),
-    { cacheOnly: options?.cacheOnly },
-  );
+  return withEmployerLogos(visible, { cacheOnly: options?.cacheOnly });
 }
 
 /** An Adzuna job as a Bluebird listing card (id "adzuna-<adzuna id>"). */

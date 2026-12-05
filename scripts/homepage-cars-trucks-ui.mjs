@@ -217,6 +217,17 @@ try {
       await capture("loading");
       await page.evaluate(() => window.__bluebirdHomepageFixture.release());
       await readyCars();
+      const heroSearch = page
+        .locator("form")
+        .filter({ has: page.getByRole("combobox", { name: "Search listings", exact: true }) });
+      const allSearch = heroSearch.getByRole("button", {
+        name: "Search all 2,700 listings",
+        exact: true,
+      });
+      await allSearch.waitFor();
+      assert.match(await allSearch.innerText(), /Search all 2,700/);
+      await noOverflow();
+      check.checks.push("the empty search button shows the formatted full-catalog count");
       const vehicle = lead.locator("article").filter({
         has: page.getByRole("heading", { name: "Synthetic car 1", exact: true }),
       });
