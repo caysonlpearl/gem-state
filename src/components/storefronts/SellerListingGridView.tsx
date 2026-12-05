@@ -88,7 +88,7 @@ export function SellerListingGridView({
                   )}
                 </span>
                 <span className="numeric mt-1 block text-[16px] font-semibold">
-                  {formatClassifiedPrice(listing.priceCents)}
+                  {formatClassifiedPrice(listing.priceCents, { varies: listing.priceVaries })}
                 </span>
                 <span className="mt-1 block text-[10px] font-medium text-primary opacity-80 group-hover:opacity-100">
                   View listing details

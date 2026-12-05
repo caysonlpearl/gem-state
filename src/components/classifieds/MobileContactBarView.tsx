@@ -96,6 +96,7 @@ export function MobileContactBarView({
     formatClassifiedPrice(listing.priceCents, {
       wholeDollars: Boolean(listing.vehicle || listing.home),
       monthly: listing.home?.mode === "rent",
+      varies: listing.priceVaries,
     });
   const iconButton =
     "flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-input bg-background text-foreground";

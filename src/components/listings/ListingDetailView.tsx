@@ -3847,7 +3847,10 @@ function GeneralListingPrice({ listing }: { listing: ClassifiedDetail }) {
         <p className="numeric text-[30px] font-bold leading-none text-primary sm:text-[34px]">
           {dealerContactPriceLabel(listing) ??
             adoptionPriceLabel(listing) ??
-            formatClassifiedPrice(listing.priceCents, { wholeDollars: true })}
+            formatClassifiedPrice(listing.priceCents, {
+              wholeDollars: true,
+              varies: listing.priceVaries,
+            })}
         </p>
         {savings ? (
           <>

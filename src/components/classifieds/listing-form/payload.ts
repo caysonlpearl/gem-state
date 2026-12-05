@@ -1,5 +1,5 @@
 import { isPowersportsCategory, normalizePowersportsType } from "@/config/powersports";
-import { dollarsToCents, isMotorsCategory } from "@/lib/classifieds-display";
+import { dollarsToCents, isMotorsCategory, variablePriceValue } from "@/lib/classifieds-display";
 import { isPetSubcategory, normalizePetSpecies, normalizePetSubcategory } from "@/config/pets";
 import type { ClassifiedListingInput } from "@/lib/classified-listing-contracts";
 import type { ClassifiedListingEditor } from "@/lib/classifieds.functions";
@@ -36,6 +36,7 @@ export function kindForCategory(category: string): ListingKind {
 /** Jobs don't collect a standalone price; derive one from pay minimum so the
  * shared price/sort columns still have a sensible value. */
 export function priceCentsFor(form: ListingFormState): number {
+  if (form.price === variablePriceValue) return 0;
   if (isJobCategory(form.category)) {
     return Math.max(100, Math.round((Number(form.payMin) || 0) * 100));
   }
@@ -183,7 +184,7 @@ export function fromEditor(listing: ClassifiedListingEditor): ListingFormState {
     title: listing.title,
     description: listing.description,
     category: listing.category,
-    price: (listing.priceCents / 100).toFixed(2),
+    price: listing.priceVaries ? variablePriceValue : (listing.priceCents / 100).toFixed(2),
     condition: listing.condition,
     sellerNote: listing.sellerNote,
     state: listing.state,

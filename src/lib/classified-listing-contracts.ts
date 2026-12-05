@@ -9,6 +9,7 @@ import {
   normalizePowersportsType,
 } from "@/config/powersports";
 import { z } from "zod";
+import { allowsVariablePrice } from "@/lib/classifieds-display";
 
 import { classifiedCategories, vehicleModelsByMake, vehicleOptions } from "@/config/classifieds";
 import { petOfferedBy, petPlacementTypes, petSexes } from "@/config/pets";
@@ -46,6 +47,7 @@ export const classifiedListingSchema = z
       "not_applicable",
     ]),
     priceCents: z.number().int().min(0).max(1_000_000_000),
+    priceVaries: z.boolean().optional(),
     state: z
       .string()
       .trim()
@@ -174,6 +176,16 @@ export const classifiedListingSchema = z
         code: "custom",
         path: ["city"],
         message: "Choose your city from the list of Idaho cities and towns.",
+      });
+    }
+    if (
+      listing.priceVaries &&
+      (listing.priceCents !== 0 || !allowsVariablePrice(listing.category))
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["priceVaries"],
+        message: "Choose Price varies for an item or vehicle listing without a single price.",
       });
     }
     if (listing.priceCents > 0 && listing.priceCents < 100) {

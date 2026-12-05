@@ -273,7 +273,7 @@ function SellerListingCard({
           </div>
         </div>
         <p className="numeric mt-3 text-[18px] font-bold">
-          {formatClassifiedPrice(item.priceCents)}
+          {formatClassifiedPrice(item.priceCents, { varies: item.priceVaries })}
         </p>
         <p className="mt-1 text-[11.5px] text-muted-foreground">
           Created {new Date(item.createdAt).toLocaleDateString()} · Expires{" "}

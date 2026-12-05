@@ -244,6 +244,7 @@ function LiveListingActions({
                 formatClassifiedPrice(listing.priceCents, {
                   wholeDollars: Boolean(listing.vehicle || listing.home),
                   monthly: listing.home?.mode === "rent",
+                  varies: listing.priceVaries,
                 })}
             </p>
           )}

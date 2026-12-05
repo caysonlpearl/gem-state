@@ -121,7 +121,9 @@ export function allocateHomepageRows(
       ),
     ),
   );
-  const valueFinds = pick(generalSource.filter((listing) => listing.priceCents <= 10_000));
+  const valueFinds = pick(
+    generalSource.filter((listing) => !listing.priceVaries && listing.priceCents <= 10_000),
+  );
   const localSellerPicks = pick(localRecent);
   const feedStart = allLocalListings.filter((listing) => !shownIds.has(listing.id));
 

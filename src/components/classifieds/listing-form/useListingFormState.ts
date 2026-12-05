@@ -1,7 +1,7 @@
 import { isPowersportsCategory } from "@/config/powersports";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { findIdahoPlace } from "@/config/idaho-places";
-import { isMotorsCategory } from "@/lib/classifieds-display";
+import { isMotorsCategory, variablePriceValue } from "@/lib/classifieds-display";
 import {
   fromEditor,
   kindForCategory,
@@ -106,6 +106,8 @@ export function useListingFormState(
 
   function selectKind(next: ListingKind) {
     setKind(next);
+    if (form.price === variablePriceValue && next !== "item" && next !== "vehicle")
+      set("price", "");
     if (next === "home") set("category", "other-real-estate");
     else if (next === "job") set("category", "jobs");
     else if (next === "service") set("category", "services");

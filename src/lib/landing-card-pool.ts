@@ -129,8 +129,7 @@ export function matchesLandingCard(listing: ListingCardSummary, data: Classified
   )
     return false;
   if (
-    listing.categorySlug === "services" &&
-    listing.priceCents <= 0 &&
+    (listing.priceVaries || (listing.categorySlug === "services" && listing.priceCents <= 0)) &&
     (data.priceMin != null || data.priceMax != null)
   )
     return false;
@@ -327,7 +326,11 @@ export function landingCards(cards: readonly ListingCardSummary[], input: Classi
     if (a.isFeatured !== b.isFeatured) return Number(b.isFeatured) - Number(a.isFeatured);
     if (input.sort === "price_low" || input.sort === "price_high") {
       const unpriced = (c: ListingCardSummary) =>
-        (Boolean(c.externalVehicle) && c.priceCents <= 0) || Boolean(c.job && c.job.payMin == null);
+        Boolean(
+          c.priceVaries ||
+          (c.externalVehicle && c.priceCents <= 0) ||
+          (c.job && c.job.payMin == null),
+        );
       if (unpriced(a) !== unpriced(b)) return unpriced(a) ? 1 : -1;
       const price = (c: ListingCardSummary) =>
         c.job ? comparableJobPay(c.job.payType, c.job.payMin) : c.priceCents;

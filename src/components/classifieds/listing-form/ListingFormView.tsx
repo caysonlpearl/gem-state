@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { classifiedListingSchema } from "@/lib/classified-listing-contracts";
 import { listingFormSubmission } from "./submission";
-import { dollarsToCents } from "@/lib/classifieds-display";
+import { dollarsToCents, variablePriceLabel, variablePriceValue } from "@/lib/classifieds-display";
 import { ArrowRight, Camera, CheckCircle } from "@phosphor-icons/react";
 import { idahoRegions, usStates } from "@/config/classifieds";
 import { IdahoCityPicker } from "@/components/classifieds/IdahoCityPicker";
@@ -78,6 +78,8 @@ export function ListingFormView({
     reorderFiles,
   } = state;
   const priceIsFree = dollarsToCents(form.price) === 0;
+  const priceVaries = form.price === variablePriceValue;
+  const canVaryPrice = kind === "item" || kind === "vehicle";
   const progressId = useId();
   const [activePart, setActivePart] = useState("Details");
   let detailsComplete = false;
@@ -228,28 +230,48 @@ export function ListingFormView({
                     </span>
                   )}
                   <input
-                    required={!isPet && !serviceIsQuote}
+                    required={!isPet && !serviceIsQuote && !priceVaries}
+                    disabled={priceVaries}
                     inputMode="decimal"
-                    value={form.price}
+                    value={priceVaries ? "" : form.price}
                     onChange={(event) => set("price", event.target.value)}
                     placeholder={serviceIsQuote ? "Leave blank for quote" : "0.00"}
                     className={`${fieldClass} numeric`}
                   />
                 </label>
-                <label className="mt-2 inline-flex min-h-8 items-center gap-2 text-[12px] font-medium">
-                  <input
-                    type="checkbox"
-                    checked={priceIsFree && !serviceIsQuote}
-                    onChange={(event) => {
-                      set("price", event.target.checked ? "0.00" : "");
-                      if (event.target.checked && isService) {
-                        if (serviceIsQuote) set("servicePricingType", "flat");
-                        set("servicePriceMax", "");
-                      }
-                    }}
-                  />
-                  Free
-                </label>
+                <div className="mt-2 flex flex-wrap gap-x-4">
+                  <label className="inline-flex min-h-8 items-center gap-2 text-[12px] font-medium">
+                    <input
+                      type="checkbox"
+                      checked={priceIsFree && !serviceIsQuote}
+                      onChange={(event) => {
+                        set("price", event.target.checked ? "0.00" : "");
+                        if (event.target.checked && isService) {
+                          if (serviceIsQuote) set("servicePricingType", "flat");
+                          set("servicePriceMax", "");
+                        }
+                      }}
+                    />
+                    Free
+                  </label>
+                  {canVaryPrice && (
+                    <label className="inline-flex min-h-8 items-center gap-2 text-[12px] font-medium">
+                      <input
+                        type="checkbox"
+                        checked={priceVaries}
+                        onChange={(event) =>
+                          set("price", event.target.checked ? variablePriceValue : "")
+                        }
+                      />
+                      {variablePriceLabel}
+                    </label>
+                  )}
+                </div>
+                {priceVaries && (
+                  <p className="text-[11px] text-muted-foreground">
+                    List each item’s price in the description.
+                  </p>
+                )}
               </div>
             )}
             {!hidesCondition && (

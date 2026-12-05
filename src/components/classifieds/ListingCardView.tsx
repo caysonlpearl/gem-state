@@ -504,6 +504,7 @@ function Price({
           formatClassifiedPrice(listing.priceCents, {
             wholeDollars: Boolean(listing.vehicle || listing.home || savings),
             monthly: listing.home?.mode === "rent",
+            varies: listing.priceVaries,
           }))}
       {savings ? (
         <s className="ml-1.5 text-[0.75em] font-medium text-muted-foreground">

@@ -1,4 +1,5 @@
 import { getPhotoStorageModule } from "./photo-storage-access";
+import { allowsVariablePrice } from "@/lib/classifieds-display";
 import { classifiedCategories } from "@/config/classifieds";
 /* eslint-disable @typescript-eslint/no-explicit-any -- generated Supabase types lag newly applied tables until the next type generation */
 import { createServerFn } from "@tanstack/react-start";
@@ -90,6 +91,7 @@ export type FbImportItem = {
   title: string;
   description: string | null;
   priceCents: number;
+  priceVaries?: boolean;
   condition: string | null;
   categorySlug: string;
   itemDetails: Record<string, string>;
@@ -406,7 +408,7 @@ export const stageFacebookImportBatch = createServerFn({ method: "POST" })
         admin
           .from("fb_marketplace_import_items")
           .select(
-            "id,source_url,status,price_cents,title,description,listing_id,seller_id,category_slug,item_details,city,state,region,listing:asks!listing_id(status)",
+            "id,source_url,status,price_cents,price_varies,title,description,listing_id,seller_id,category_slug,item_details,city,state,region,listing:asks!listing_id(status)",
             { count: "exact" },
           )
           .eq("source_profile_url", data.sourceProfileUrl)
@@ -469,6 +471,7 @@ export const stageFacebookImportBatch = createServerFn({ method: "POST" })
               prior.item_details,
               item.title,
             );
+          if (prior?.price_varies && !recapture) item.priceCents = prior.price_cents;
           if (prior && !recapture && item.description === null && !item.unavailable)
             item.description = prior.description;
           // Source failures/status hints never change marketplace visibility.
@@ -581,6 +584,7 @@ export const stageFacebookImportBatch = createServerFn({ method: "POST" })
               title: item.title,
               description: item.description,
               price_cents: item.priceCents,
+              price_varies: false,
               condition: item.condition,
               category_slug: item.categorySlug,
               item_details: item.itemDetails,
@@ -681,7 +685,7 @@ export const getFacebookImportItems = createServerFn({ method: "GET" })
       admin
         .from("fb_marketplace_import_items")
         .select(
-          "id,batch_id,source_profile_url,source_url,title,description,price_cents,condition,category_slug,city,state,region,public_paths,status,previous_price_cents,previous_description,listing_id,created_at,sync_conflict,item_details,last_applied_snapshot,listing:asks!listing_id(status)",
+          "id,batch_id,source_profile_url,source_url,title,description,price_cents,price_varies,condition,category_slug,city,state,region,public_paths,status,previous_price_cents,previous_description,listing_id,created_at,sync_conflict,item_details,last_applied_snapshot,listing:asks!listing_id(status)",
           { count: "exact" },
         )
         .in("status", ["draft", "needs_update", "possibly_removed"])
@@ -714,6 +718,7 @@ export const getFacebookImportItems = createServerFn({ method: "GET" })
         title: row.title,
         description: row.description,
         priceCents: Number(row.price_cents),
+        priceVaries: row.price_varies === true,
         // Older staged rows were saved before Facebook category/condition
         // normalization existed. Present the same normalized values used by
         // new imports so the review form does not force an admin to repair
@@ -896,6 +901,7 @@ export const updateFacebookImportItem = createServerFn({ method: "POST" })
       title: string;
       description: string;
       priceCents: number;
+      priceVaries?: boolean;
       condition: string;
       categorySlug: string;
       subcategory?: string;
@@ -910,6 +916,7 @@ export const updateFacebookImportItem = createServerFn({ method: "POST" })
         .trim()
         .slice(0, 5000),
       priceCents: z.number().int().min(0).max(1_000_000_000).parse(input.priceCents),
+      priceVaries: z.boolean().optional().parse(input.priceVaries),
       condition: String(input.condition ?? "used_good"),
       categorySlug: String(input.categorySlug ?? "general"),
       itemDetails: inferImportItemDetails(
@@ -931,6 +938,8 @@ export const updateFacebookImportItem = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireAdmin(context);
+    if (data.priceVaries && (data.priceCents !== 0 || !allowsVariablePrice(data.categorySlug)))
+      throw new Error("Choose Price varies for an item or vehicle listing without a single price.");
     // Idaho items use the listed city spelling and that city's region.
     if (data.state.toUpperCase() === "ID") {
       const place = findIdahoPlace(data.city);
@@ -944,6 +953,9 @@ export const updateFacebookImportItem = createServerFn({ method: "POST" })
         title: data.title,
         description: data.description || null,
         price_cents: data.priceCents,
+        ...(data.priceVaries !== undefined || data.priceCents !== 0
+          ? { price_varies: data.priceVaries === true }
+          : {}),
         condition: data.condition,
         category_slug: data.categorySlug,
         item_details: data.itemDetails,

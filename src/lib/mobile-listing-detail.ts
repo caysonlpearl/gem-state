@@ -78,7 +78,7 @@ const marketVehicle: Shape = {
 };
 const summary: Shape = {
   ...fields(
-    "id title discoverySellerKey productId productSlug priceCents currency city state region postalCode categorySlug categoryName condition fulfillmentMode createdAt isFeatured imageUrl listingNumber",
+    "id title discoverySellerKey productId productSlug priceCents priceVaries currency city state region postalCode categorySlug categoryName condition fulfillmentMode createdAt isFeatured imageUrl listingNumber",
   ),
   vehicle,
   home,

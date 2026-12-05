@@ -87,6 +87,7 @@ export function mobilePublicSellerListing(r: PublicListing): PublicListing {
     productName: r.productName,
     variantLabel: r.variantLabel,
     priceCents: r.priceCents,
+    ...(r.priceVaries ? { priceVaries: true } : {}),
     currency: r.currency,
     condition: r.condition,
     note: r.note,

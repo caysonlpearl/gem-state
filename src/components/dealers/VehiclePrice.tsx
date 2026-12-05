@@ -6,7 +6,7 @@ export function VehiclePrice({
   compact = false,
   inlineComparison = false,
 }: {
-  listing: Parameters<typeof vehiclePriceComparison>[0] & { id?: string };
+  listing: Parameters<typeof vehiclePriceComparison>[0] & { id?: string; priceVaries?: boolean };
   compact?: boolean;
   inlineComparison?: boolean;
 }) {
@@ -25,7 +25,11 @@ export function VehiclePrice({
       <p
         className={`numeric font-bold leading-none tracking-tight text-primary ${dealerContactPriceLabel(listing) ? "text-[22px] sm:text-[26px]" : compact ? "text-[22px]" : "text-[38px] sm:text-[44px]"}`}
       >
-        {dealerContactPriceLabel(listing) ?? money(listing.priceCents)}
+        {dealerContactPriceLabel(listing) ??
+          formatClassifiedPrice(listing.priceCents, {
+            wholeDollars: true,
+            varies: listing.priceVaries,
+          })}
       </p>
       {comparison ? (
         <div

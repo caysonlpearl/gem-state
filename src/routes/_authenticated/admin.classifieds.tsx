@@ -114,7 +114,7 @@ function ClassifiedModerationRow({ listing }: { listing: AdminClassifiedRow }) {
               </p>
             </div>
             <p className="numeric text-[14px] font-semibold">
-              {formatClassifiedPrice(listing.priceCents)}
+              {formatClassifiedPrice(listing.priceCents, { varies: listing.priceVaries })}
             </p>
           </div>
           <p className="mt-2 text-[11.5px] text-muted-foreground">

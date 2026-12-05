@@ -25,6 +25,13 @@ export function formatFulfillmentLabel(mode: string | null | undefined, isVehicl
   return fulfillmentLabels[mode ?? ""] ?? "Contact seller";
 }
 
+export const variablePriceLabel = "Price varies";
+export const variablePriceValue = "varies";
+
+export function allowsVariablePrice(category: string) {
+  return !["jobs", "services", "pets", "other-real-estate"].includes(category);
+}
+
 export function dollarsToCents(value: string) {
   const amount = value.trim();
   if (!/^\$?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{0,2})?|\.\d{1,2})$/.test(amount)) {
@@ -36,8 +43,9 @@ export function dollarsToCents(value: string) {
 /** Category-aware price copy for cards and listing headers, including rental cadence. */
 export function formatClassifiedPrice(
   cents: number,
-  options: { wholeDollars?: boolean; monthly?: boolean } = {},
+  options: { wholeDollars?: boolean; monthly?: boolean; varies?: boolean } = {},
 ) {
+  if (options.varies) return variablePriceLabel;
   if (cents === 0) return "Free";
   const value = options.wholeDollars
     ? new Intl.NumberFormat("en-US", {
