@@ -67,7 +67,7 @@ export async function loadMobileAccountListings(
           client
             .from("asks")
             .select(
-              "id,seller_id,variant_id,price_cents,currency,status,approved_at,expires_at,created_at,sold_at,is_demo,products!inner(slug,name,description,status,categories!inner(slug)),product_variants(size,color,edition)",
+              "id,seller_id,variant_id,price_cents,currency,status,approved_at,expires_at,created_at,sold_at,is_demo,products!inner(slug,name,description,status,categories!inner(slug)),product_variants(size,color,edition),classified_listing_details(price_varies)",
               { count: "exact" },
             )
             .eq("seller_id", ownerId)

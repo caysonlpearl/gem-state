@@ -1,3 +1,4 @@
+import { variablePriceValue } from "@/lib/classifieds-display";
 import type { ClassifiedListingInput } from "@/lib/classified-listing-contracts";
 import type { ListingFormState } from "./types";
 import {
@@ -44,6 +45,7 @@ export function listingFormSubmission(form: ListingFormState) {
     description: form.description,
     category: form.category as ClassifiedListingInput["category"],
     priceCents,
+    priceVaries: form.price === variablePriceValue,
     condition,
     sellerNote: form.sellerNote || undefined,
     itemDetails: form.itemDetails,

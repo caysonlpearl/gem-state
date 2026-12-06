@@ -324,7 +324,7 @@ test("pets have KSL-style taxonomy, structured listing fields, and searchable fi
 });
 
 test("classified listings can be free and pet listings still allow an omitted price", () => {
-  assert.match(listingFormSource, /required=\{!isPet && !serviceIsQuote\}/);
+  assert.match(listingFormSource, /required=\{!isPet && !serviceIsQuote && !priceVaries\}/);
   assert.match(listingFormSource, /set\("price", event\.target\.checked \? "0\.00" : ""\)/);
   assert.match(listingFormPayloadSource, /!form\.price\.trim\(\) &&\s*\(isPetCategory/);
   assert.match(contractsSource, /priceCents: z\.number\(\)\.int\(\)\.min\(0\)/);

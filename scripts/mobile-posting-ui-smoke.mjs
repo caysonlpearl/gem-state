@@ -283,9 +283,17 @@ try {
     assert.equal(await price.inputValue(), "0.00");
     await free.uncheck();
     assert.equal(await price.inputValue(), "");
-    const expectedPriceCents = viewport.width === 390 ? 0 : 12550;
-    if (expectedPriceCents === 0) await free.check();
-    else await price.fill("125.50");
+    const varies = form.getByRole("checkbox", { name: "Price varies", exact: true });
+    await varies.check();
+    assert.equal(await price.isDisabled(), true);
+    assert.equal(await free.isChecked(), false);
+    await free.check();
+    assert.equal(await varies.isChecked(), false);
+    assert.equal(await price.inputValue(), "0.00");
+    const expectedPriceVaries = viewport.width === 390;
+    const expectedPriceCents = viewport.width === 768 ? 12550 : 0;
+    if (expectedPriceVaries) await varies.check();
+    else if (expectedPriceCents > 0) await price.fill("125.50");
     await form
       .getByLabel("Item description", { exact: true })
       .fill("A fixture oak table with enough detail to validate this listing.");
@@ -338,6 +346,7 @@ try {
     assert.deepEqual(posts[0], posts[2]);
     assert.equal(uploads.length, 2);
     assert.equal(posts[0].body.priceCents, expectedPriceCents);
+    assert.equal(posts[0].body.priceVaries, expectedPriceVaries);
     assert.equal(posts[0].body.city, "Twin Falls");
     assert.equal(posts[0].body.region, "Magic Valley");
     assert.equal(posts[0].body.publicMediaPaths[0], posts[0].body.evidencePaths[0]);

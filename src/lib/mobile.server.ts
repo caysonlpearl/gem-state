@@ -131,6 +131,7 @@ function dto(card: any): MobileListing {
       condition: card.condition ?? "",
       fulfillmentMode: card.fulfillmentMode ?? "local_pickup",
       isFeatured: card.isFeatured === true,
+      ...(card.priceVaries ? { priceVaries: true } : {}),
       vehicle: card.vehicle ?? null,
       pet: card.pet ?? null,
       home: card.home ?? null,
@@ -236,6 +237,7 @@ function dto(card: any): MobileListing {
         formatClassifiedPrice(card.priceCents, {
           wholeDollars: true,
           monthly: card.home?.mode === "rent",
+          varies: card.priceVaries,
         })),
     currency: card.currency ?? "USD",
     city: card.city,

@@ -81,12 +81,16 @@ export function mobileCachedBrowse(
       (!filters.state || String(card.state).toLowerCase() === filters.state.toLowerCase()) &&
       (!filters.region || card.region === filters.region) &&
       (!filters.postalCode || (card.postalCode ?? "").startsWith(filters.postalCode)) &&
+      (!card.priceVaries || (filters.priceMin == null && filters.priceMax == null)) &&
       (filters.priceMin == null || card.priceCents >= filters.priceMin * 100) &&
       (filters.priceMax == null || card.priceCents <= filters.priceMax * 100) &&
       query.every((term) => String(card.title).toLowerCase().includes(term)),
   );
   matches.sort(
     (a, b) =>
+      (filters.sort === "price_low" || filters.sort === "price_high"
+        ? Number(Boolean(a.priceVaries)) - Number(Boolean(b.priceVaries))
+        : 0) ||
       (filters.sort === "price_low"
         ? a.priceCents - b.priceCents
         : filters.sort === "price_high"

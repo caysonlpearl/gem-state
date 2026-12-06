@@ -85,6 +85,7 @@ function seller(listing: ClassifiedDetail) {
 }
 
 function offer(listing: ClassifiedDetail, url: string, extra: JsonLd = {}) {
+  if (listing.priceVaries) return undefined;
   return compact({
     "@type": "Offer",
     url,

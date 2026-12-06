@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 
-import { formatUsd } from "@/config/fees";
+import { formatClassifiedPrice } from "@/lib/classifieds-display";
 import {
   ListingForm,
   ListingFormBackLink,
@@ -51,7 +51,8 @@ function ListingEditorPage() {
             Edit listing
           </h1>
           <p className="mt-1 text-[12.5px] text-muted-foreground">
-            Current price: {formatUsd(listing.data.priceCents)}
+            Current price:{" "}
+            {formatClassifiedPrice(listing.data.priceCents, { varies: listing.data.priceVaries })}
           </p>
         </div>
         <span className="text-[11px] uppercase tracking-[0.08em] text-muted-foreground">
