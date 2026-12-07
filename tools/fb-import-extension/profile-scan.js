@@ -8,8 +8,14 @@ function profileScanConfig(profile) {
     return { site: "Vinted", collect: vintedCollectFromProfile, map: vintedToImportItem };
   if (WHATNOT_USER_RE.test(profile))
     return { site: "Whatnot", collect: whatnotCollectFromShop, map: whatnotToImportItem };
-  if (DEALER_INVENTORY_RE.test(profile))
-    return { site: "Diesel Depot", collect: dealerCollectInventoryPage, map: dealerToImportItem };
+  const dealer = supportedDealerCatalog(profile);
+  if (dealer && new URL(profile).pathname === "/inventory/")
+    return {
+      site: dealer.name,
+      dealer,
+      collect: dealerCollectInventoryPage,
+      map: dealerToImportItem,
+    };
   if (/^https:\/\/www\.facebook\.com\/marketplace\/profile\/[\w.-]+\/$/.test(profile))
     return {
       site: "Facebook",
@@ -24,12 +30,12 @@ function profileScanConfig(profile) {
   throw new Error("Unsupported seller profile.");
 }
 
-function scanPageURL(profile, value, site) {
+function scanPageURL(profile, value) {
   try {
     const p = new URL(profile),
       u = new URL(value);
     if (u.origin !== p.origin || u.username || u.password || u.port) return false;
-    if (site === "Diesel Depot")
+    if (supportedDealerCatalog(profile))
       return u.pathname === "/inventory/" && u.search.startsWith("?/listings/");
     return u.pathname.replace(/\/$/, "") === p.pathname.replace(/\/$/, "");
   } catch {
@@ -57,9 +63,9 @@ async function collectSellerScan(profile, config, notify) {
     sellerName = "",
     blockedReason = "",
     expected = 0;
-  const dealer = config.site === "Diesel Depot";
+  const dealer = config.dealer;
   const startUrl = dealer
-    ? DEALER_CATALOG_HOME
+    ? dealer.homeUrl
     : config.site === "Whatnot"
       ? profile + "/shop"
       : profile;
@@ -75,7 +81,10 @@ async function collectSellerScan(profile, config, notify) {
       if (!alreadyOpen) await chrome.tabs.update(tabId, { url });
       const matchesPage = (current) => {
         if (!dealer) return current === url;
-        return kind ? scanPageURL(profile, current, config.site) : isDealerCatalogHome(current);
+        return kind
+          ? scanPageURL(profile, current)
+          : supportedDealerCatalog(current)?.sourceProfileUrl === profile &&
+              isDealerCatalogHome(current);
       };
       if (!(await waitForPage(tabId, matchesPage, 25000, 2000, true))) {
         complete = false;
@@ -129,12 +138,16 @@ async function collectSellerScan(profile, config, notify) {
         complete = false;
         break;
       }
+      const dealerPageIds =
+        dealer && kind
+          ? page.items.map((item) => dealerListingId(item.sourceUrl, profile)).filter(Boolean)
+          : [];
       if (
         dealer &&
         kind &&
         (!page.recognized ||
           !dealerCatalogHeadingMatches(kind, page.heading) ||
-          (page.pageCount !== null && page.items.length < page.pageCount))
+          (page.pageCount !== null && new Set(dealerPageIds).size !== page.pageCount))
       ) {
         complete = false;
         break;
@@ -142,7 +155,9 @@ async function collectSellerScan(profile, config, notify) {
       sellerName ||= page.sellerName || "";
       if (!dealer) expected = Math.max(expected, page.expected || 0);
       for (const item of page.items || []) {
-        const id = readerForSource(item.sourceUrl)?.idOf(item.sourceUrl);
+        const id = dealer
+          ? dealerListingId(item.sourceUrl, profile)
+          : readerForSource(item.sourceUrl)?.idOf(item.sourceUrl);
         if (id)
           items.set(id, {
             ...item,
@@ -157,18 +172,24 @@ async function collectSellerScan(profile, config, notify) {
           complete = false;
           break;
         }
+        const discovered = new Set();
         for (const section of page.sections) {
-          const sectionKind =
-            scanPageURL(profile, section, config.site) && dealerCatalogKind(section);
+          const sectionKind = scanPageURL(profile, section) && dealerCatalogKind(section);
           if (!sectionKind) {
             complete = false;
             break;
           }
+          if (dealer.sections && discovered.has(sectionKind)) continue;
+          discovered.add(sectionKind);
           pages.push({ url: section, kind: sectionKind });
+        }
+        if (!complete || dealer.sections?.some((section) => !discovered.has(section))) {
+          complete = false;
+          break;
         }
       } else if (dealer) {
         const count = sectionCounts.get(kind) || new Set();
-        for (const item of page.items) count.add(dealerListingId(item.sourceUrl));
+        for (const id of dealerPageIds) count.add(id);
         sectionCounts.set(kind, count);
         const total = Math.max(sectionExpected.get(kind) || 0, page.expected || 0);
         sectionExpected.set(kind, total);
@@ -178,7 +199,7 @@ async function collectSellerScan(profile, config, notify) {
             (await exec(tabId, dealerClickNextPage)) &&
             (await waitForPage(
               tabId,
-              (current) => current !== before && scanPageURL(profile, current, config.site),
+              (current) => current !== before && scanPageURL(profile, current),
               25000,
               1500,
               true,
@@ -216,7 +237,7 @@ async function collectSellerScan(profile, config, notify) {
         termination = countReached ? "count" : ended ? "end" : "incomplete";
       }
       if (nextUrl) {
-        if (!scanPageURL(profile, nextUrl, config.site) || visited.has(nextUrl)) {
+        if (!scanPageURL(profile, nextUrl) || visited.has(nextUrl)) {
           complete = false;
           break;
         }

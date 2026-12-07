@@ -1201,7 +1201,7 @@ function StageForm() {
       <h2 className="text-[14px] font-semibold">Stage a batch</h2>
       <p className="mt-1 max-w-[700px] text-[12.5px] leading-relaxed text-muted-foreground">
         With a live browser session, walk the seller's Facebook Marketplace profile, KSL listings
-        page, Vinted profile, Whatnot shop or Diesel Depot inventory and every listing's detail
+        page, Vinted profile, Whatnot shop or supported dealer inventory and every listing's detail
         page, then hand the extracted data to Bluebird below.
       </p>
       <div className="mt-3 rounded-md border border-dashed border-border bg-secondary/40 p-3">
@@ -1216,12 +1216,12 @@ function StageForm() {
           <strong>Developer mode</strong> (top right), click <strong>Load unpacked</strong>, and
           select the <code>tools/fb-import-extension</code> folder from your local copy of this
           repo. Then, on a seller's Facebook Marketplace profile, KSL listings page
-          (classifieds.ksl.com/search/member/...), Vinted profile, Whatnot profile or Diesel Depot
-          inventory page, click the extension's icon in your toolbar -- it scrolls, fetches every
-          listing's details, and copies the result to your clipboard on its own. (Facebook's grid
-          ignores a script-faked scroll, so the extension uses Chrome's own debugger API to send a
-          real one -- you'll see a brief "started debugging this browser" notice each run; that's
-          expected. Version 1.5 or newer uses two reusable reader windows for imports and all
+          (classifieds.ksl.com/search/member/...), Vinted profile, Whatnot profile or supported
+          dealer inventory page, click the extension's icon in your toolbar -- it scrolls, fetches
+          every listing's details, and copies the result to your clipboard on its own. (Facebook's
+          grid ignores a script-faked scroll, so the extension uses Chrome's own debugger API to
+          send a real one -- you'll see a brief "started debugging this browser" notice each run;
+          that's expected. Version 1.5 or newer uses two reusable reader windows for imports and all
           Refresh actions; if a site asks you to verify you're human, complete the check there and
           the import carries on.)
         </p>
@@ -1417,16 +1417,7 @@ function ReviewRow({
               rel="noreferrer"
               className="text-[11px] text-primary hover:underline"
             >
-              View on{" "}
-              {item.sourceUrl.includes("ksl.com")
-                ? "KSL"
-                : item.sourceUrl.includes("vinted.com")
-                  ? "Vinted"
-                  : item.sourceUrl.includes("whatnot.com")
-                    ? "Whatnot"
-                    : item.sourceUrl.includes("diesel-depot.com")
-                      ? "Diesel Depot"
-                      : "Facebook"}
+              View on {sourceSiteName(item.sourceUrl)}
             </a>
           </div>
           {item.status === "needs_update" && item.previousPriceCents != null ? (
@@ -1873,8 +1864,8 @@ function FbImportPage() {
         <h1 className="mt-1 text-[22px] font-semibold tracking-tight">Seller listing import</h1>
         <p className="mt-1 max-w-[720px] text-[13px] leading-relaxed text-muted-foreground">
           Import listings from authorized sellers on Facebook Marketplace, KSL, Vinted, Whatnot, and
-          Diesel Depot. Review new listings and updates before publishing them under the correct
-          seller account.
+          supported dealer websites. Review new listings and updates before publishing them under
+          the correct seller account.
         </p>
       </div>
 

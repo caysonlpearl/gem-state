@@ -1,49 +1,64 @@
-/** Diesel Depot's own Sandhills catalog. No KSL dependency or scheduled reads. */
-const DEALER_INVENTORY_RE = /^https:\/\/(?:www\.)?diesel-depot\.com\/inventory\/(?:[?#]|$)/i;
-const DEALER_CATALOG_HOME = "https://www.diesel-depot.com/default.htm";
+/** Sandhills catalogs on the two supported dealerships' own sites. */
+const DEALER_CATALOGS = {
+  "diesel-depot.com": { name: "Diesel Depot", home: "/default.htm" },
+  "schows.com": {
+    name: "Schow’s Truck & Equipment",
+    home: "/",
+    sections: ["trucks", "trailers", "construction", "farm", "powersports", "attachments"],
+  },
+};
 
-function isDealerCatalogHome(value) {
+function supportedDealerCatalog(value) {
   try {
     const url = new URL(value);
-    return (
-      url.origin === "https://www.diesel-depot.com" &&
-      !url.username &&
-      !url.password &&
-      !url.search &&
-      ["/", "/default.htm"].includes(url.pathname)
-    );
-  } catch {
-    return false;
-  }
-}
-
-function dealerListingId(value) {
-  try {
-    const url = new URL(value);
+    const host = url.hostname.replace(/^www\./, "");
     if (
       url.protocol !== "https:" ||
       url.username ||
       url.password ||
       url.port ||
-      url.pathname !== "/inventory/" ||
-      !["diesel-depot.com", "www.diesel-depot.com"].includes(url.hostname)
+      !Object.hasOwn(DEALER_CATALOGS, host)
     )
       return null;
-    return (url.search.match(/^\?\/listing\/for-sale\/(\d+)(?:[/?&]|$)/) || [])[1] || null;
+    const config = DEALER_CATALOGS[host];
+    const origin = `https://www.${host}`;
+    return {
+      ...config,
+      sourceProfileUrl: `${origin}/inventory/`,
+      homeUrl: origin + config.home,
+    };
   } catch {
     return null;
   }
+}
+
+function isDealerCatalogHome(value) {
+  const catalog = supportedDealerCatalog(value);
+  if (!catalog) return false;
+  const url = new URL(value);
+  return !url.search && ["/", "/default.htm"].includes(url.pathname);
+}
+
+function dealerListingId(value, profile) {
+  const catalog = supportedDealerCatalog(value);
+  if (!catalog || (profile && catalog.sourceProfileUrl !== profile)) return null;
+  const url = new URL(value);
+  if (url.pathname !== "/inventory/") return null;
+  return (url.search.match(/^\?\/listing\/for-sale\/(\d+)(?:[/?&]|$)/) || [])[1] || null;
 }
 
 function dealerCatalogKind(value) {
   const search = new URL(value).search.toLowerCase();
   if (/category=(?:601|16063)/.test(search)) return "bodies";
   if (search.includes("/truck-parts-and-components/")) return "parts";
-  if (search.includes("/construction-attachments/")) return "attachments";
-  if (search.includes("/construction-equipment/")) return "construction";
+  if (search.includes("/motorsports/")) return "powersports";
+  if (search.includes("/attachments/") || search.includes("/construction-attachments/"))
+    return "attachments";
+  if (search.includes("/construction-equipment/") || /[?&]scopecategoryids=4(?:&|$)/.test(search))
+    return "construction";
   if (search.includes("/farm-equipment/")) return "farm";
   if (search.includes("/trailers/")) return "trailers";
-  if (search.includes("/trucks/")) return "trucks";
+  if (search.includes("/trucks/") || /[?&]scopecategoryids=27(?:&|$)/.test(search)) return "trucks";
   if (search.includes("/other-items/")) return "other";
   return null;
 }
@@ -51,9 +66,10 @@ function dealerCatalogHeadingMatches(kind, heading) {
   const patterns = {
     bodies: /^Truck Bodies Only Trucks For Sale$/i,
     parts: /^Truck Parts and Components For Sale$/i,
-    attachments: /^Construction Attachments For Sale$/i,
+    attachments: /^(?:Construction )?Attachments For Sale(?: - \d+ Listings)?$/i,
     construction: /^Construction Equipment For Sale$/i,
-    farm: /^Equipment For Sale$/i,
+    farm: /^(?:Farm )?Equipment For Sale$/i,
+    powersports: /^(?:Motorsports|Utility Vehicles) For Sale$/i,
     trailers: /^Trailers For Sale$/i,
     trucks: /^Trucks For Sale$/i,
     other: /^Equipment For Sale$/i,
@@ -104,6 +120,13 @@ function dealerCollectInventoryPage() {
     "truck attachments",
     "construction",
     "farm equipment",
+    "machinery",
+    "all machinery",
+    "ag equipment",
+    "all ag equipment",
+    "motorsports",
+    "all trucks",
+    "all trailers",
   ]);
   const sections = [...document.querySelectorAll('a[href*="/inventory/?/listings/"]')]
     .filter((a) => names.has(a.textContent.trim().toLowerCase()))
@@ -166,6 +189,9 @@ function dealerExtractListingInPage(withPhotos) {
       )
     )
       return { unavailable: true, sold: /has been sold/i.test(text.slice(0, 1500)) };
+    const priceText = document.querySelector(".listing-prices__retail-price")?.textContent || "";
+    if (/call (?:for|about) price|price (?:on|upon) request/i.test(priceText.trim()))
+      return { priceUnknown: true };
     return null;
   }
   const offer = product.offers || {};
@@ -178,11 +204,22 @@ function dealerExtractListingInPage(withPhotos) {
     ]),
   );
   const offered = offer.itemOffered || product;
-  const price = Number(offer.price);
+  const price =
+    typeof offer.price === "number" || typeof offer.price === "string"
+      ? Number(String(offer.price).trim().replaceAll(",", ""))
+      : NaN;
   const address = offer.availableAtOrFrom?.address || {};
   const area = String(offer.areaServed || "");
   const region = address.addressRegion || "";
-  const city = address.addressLocality || (region ? area.split(region)[0].trim() : "");
+  const locationLabel =
+    document.querySelector(".detail__machine-location a")?.getAttribute("aria-label") || "";
+  const street = String(address.streetAddress || "").trim();
+  const displayedCity =
+    street && locationLabel.startsWith(street)
+      ? locationLabel.slice(street.length).split(",")[0].trim()
+      : "";
+  const city =
+    address.addressLocality || (region ? area.split(region)[0].trim() : "") || displayedCity;
   const category = offered.category || "";
   const description = String(product.description || specs.Description || "");
   const specText = Object.entries(specs)
@@ -242,10 +279,12 @@ function dealerExtractListingInPage(withPhotos) {
   return result;
 }
 
-function dealerCategorySlug(category, title = "", sourceUrl = "") {
+function dealerCategorySlug(category = "", title = "", sourceUrl = "") {
   const text = `${category} ${title}`;
   if (/truck bod(?:y|ies)|truck (?:parts|attachments)|parts and components|bodies only/i.test(text))
     return "auto-parts";
+  if (/^(?:utility vehicles?|side[ -]by[ -]side|atvs?|utvs?)$/i.test(String(category || "").trim()))
+    return "powersports";
   if (/trailers?/i.test(text)) return "trailers";
   if (/farm equipment|tractor|combine|baler|plow|harrow/i.test(text)) return "farm-garden";
   if (/construction attachments|cranes?|excavator|loader|forklift|equipment|machinery/i.test(text))
@@ -272,20 +311,22 @@ function dealerToImportItem(item) {
         ? "new_without_tags"
         : "used_good",
     categorySlug: dealerCategorySlug(item.dealerCategory, item.title, item.sourceUrl),
-    subcategory: item.dealerCategory || "",
+    subcategory: /^utility vehicles?$/i.test(String(item.dealerCategory || "").trim())
+      ? "Side-by-side"
+      : item.dealerCategory || "",
     city: item.city || "",
     state: item.state || "ID",
     photoUrls: item.photoUrls || [],
   };
 }
-async function runDealer(tabId) {
+async function runDealer(tabId, catalog) {
+  const { name, sourceProfileUrl } = catalog;
   const say = (body) =>
     overlay(
       tabId,
-      `<strong>Bluebird import · Diesel Depot</strong><div style="margin-top:6px">${body}</div>`,
+      `<strong>Bluebird import · ${name}</strong><div style="margin-top:6px">${body}</div>`,
     );
   await say("Finding all inventory sections…");
-  const sourceProfileUrl = "https://www.diesel-depot.com/inventory/";
   const { items, scan } = await collectSellerScan(
     sourceProfileUrl,
     profileScanConfig(sourceProfileUrl),
@@ -295,9 +336,9 @@ async function runDealer(tabId) {
     throw new Error("Could not finish reading the dealer's catalog. No batch was created.");
   let done = 0;
   await readListingsPaced(items, {
-    siteName: "Diesel Depot",
+    siteName: name,
     extract: dealerExtractListingInPage,
-    idOf: dealerListingId,
+    idOf: (value) => dealerListingId(value, sourceProfileUrl),
     withPhotos: true,
     onItemDone: () => say(`Reading listings in two windows… ${++done}/${items.length}`),
     notify: say,
@@ -312,7 +353,7 @@ async function runDealer(tabId) {
     "",
     {
       sourceProfileUrl,
-      sellerName: "Diesel Depot",
+      sellerName: name,
       items: usable.map(dealerToImportItem),
     },
     skipped

@@ -129,7 +129,9 @@ function profileHarness(site, pages) {
       ? "https://classifieds.ksl.com/search/member/1"
       : site === "Diesel Depot"
         ? "https://www.diesel-depot.com/inventory/"
-        : "https://www.vinted.com/member/1";
+        : site === "Schow’s Truck & Equipment"
+          ? "https://www.schows.com/inventory/"
+          : "https://www.vinted.com/member/1";
   const c = vm.createContext({
     URL,
     Map,
@@ -137,9 +139,24 @@ function profileHarness(site, pages) {
     KSL_MEMBER_RE: /ksl/,
     VINTED_MEMBER_RE: /vinted/,
     WHATNOT_USER_RE: /whatnot/,
-    DEALER_INVENTORY_RE: /diesel/,
-    DEALER_CATALOG_HOME: "https://www.diesel-depot.com/default.htm",
-    isDealerCatalogHome: (url) => url === "https://www.diesel-depot.com/default.htm",
+    supportedDealerCatalog: (url) => {
+      const home = new URL(url);
+      if (home.hostname === "www.diesel-depot.com")
+        return {
+          name: "Diesel Depot",
+          homeUrl: home.origin + "/default.htm",
+          sourceProfileUrl: home.origin + "/inventory/",
+        };
+      if (home.hostname === "www.schows.com")
+        return {
+          name: "Schow’s Truck & Equipment",
+          homeUrl: home.origin + "/",
+          sourceProfileUrl: home.origin + "/inventory/",
+          sections: ["trucks", "trailers", "construction", "farm", "powersports", "attachments"],
+        };
+      return null;
+    },
+    isDealerCatalogHome: (url) => ["/", "/default.htm"].includes(new URL(url).pathname),
     isBotCheckPage() {},
     readerAccessRestriction() {},
     kslCollectFromMemberPage() {},
@@ -151,7 +168,7 @@ function profileHarness(site, pages) {
     vintedToImportItem: (i) => i,
     whatnotToImportItem: (i) => i,
     dealerToImportItem: (i) => i,
-    dealerCatalogKind: () => "trucks",
+    dealerCatalogKind: (url) => new URL(url).search.split("/").pop().split("?")[0],
     dealerCatalogHeadingMatches: () => true,
     dealerListingId: (u) => u.split("/").pop(),
     readerForSource: () => ({ idOf: (u) => u.split("/").pop() }),
@@ -586,4 +603,32 @@ test("clearing a review row does not hide its still-live listing from seller cou
     offline: 1,
     open: 2,
   });
+});
+
+test("Schow’s refresh verifies all six sections and deduplicates the same listing across them", async () => {
+  const home = "https://www.schows.com/";
+  const profile = home + "inventory/";
+  const kinds = ["trucks", "trailers", "construction", "farm", "powersports", "attachments"];
+  const sections = kinds.map((kind) => profile + "?/listings/" + kind);
+  const pages = {
+    [home]: { sections: [...sections, sections[0] + "?source=duplicate-nav"], items: [] },
+  };
+  for (const section of sections) {
+    pages[section] = {
+      recognized: true,
+      expected: 1,
+      pageCount: 1,
+      items: [{ sourceUrl: profile + "?/listing/for-sale/227557197" }],
+    };
+  }
+  let h = profileHarness("Schow’s Truck & Equipment", pages);
+  let result = await h.c.collectSellerScan(profile, h.c.profileScanConfig(profile), () => {});
+  assert.equal(result.scan.complete, true);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.pages, 7);
+
+  pages[home].sections = sections.slice(0, 5);
+  h = profileHarness("Schow’s Truck & Equipment", pages);
+  result = await h.c.collectSellerScan(profile, h.c.profileScanConfig(profile), () => {});
+  assert.equal(result.scan.complete, false);
 });

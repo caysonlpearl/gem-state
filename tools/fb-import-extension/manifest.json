@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Bluebird Listing Import",
-  "version": "1.5.29",
-  "description": "Imports authorized listings from Facebook, KSL, Vinted, Whatnot and Diesel Depot. Supports a daily scan of Bluebird's Facebook groups when enabled.",
+  "version": "1.5.30",
+  "description": "Imports authorized listings from Facebook, KSL, Vinted, Whatnot, Diesel Depot and Schow’s Truck & Equipment. Supports a daily scan of Bluebird's Facebook groups when enabled.",
   "permissions": ["debugger", "scripting", "tabs", "clipboardWrite", "alarms", "storage"],
   "host_permissions": [
     "https://www.facebook.com/*",
@@ -18,6 +18,8 @@
     "https://gemstateclassifieds.lovable.app/*",
     "https://www.diesel-depot.com/*",
     "https://diesel-depot.com/*",
+    "https://www.schows.com/*",
+    "https://schows.com/*",
     "https://media.sandhills.com/*"
   ],
   "action": {

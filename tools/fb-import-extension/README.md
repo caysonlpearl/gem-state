@@ -33,6 +33,7 @@ Review loads exact-count pages with a visible Show next 50 control; selection co
 - Vinted member profiles
 - Whatnot user shops
 - Diesel Depot inventory at `https://www.diesel-depot.com/inventory/`
+- Schow’s Truck & Equipment at `https://www.schows.com/`
 
 Open the source seller/catalog page and click the extension's toolbar icon. Review and stage the returned batch on Bluebird's admin import page. The operator must have the seller's permission; publishing and seller ownership remain separate admin steps.
 
@@ -40,9 +41,9 @@ Imports use two reusable reader windows. Refresh and Refresh all share a single 
 
 Version 1.5.11 stops requests to a source for the remainder of the run if verification fails or a challenge returns. Later sellers on that source are skipped, other sources can continue, and unread listings stay unchanged. It does not retry through another browser or session.
 
-## Diesel Depot
+## Dealer website inventory
 
-The importer follows the dealer's own inventory navigation for trucks, trailers, truck bodies, construction equipment, farm equipment, attachments, truck parts, and other stock. Manufacturer showrooms and recommendations are excluded. Listings are deduplicated by source ID, preserving existing Bluebird records when titles or tracking parameters change.
+The importer follows the dealer's own inventory navigation for trucks, trailers, truck bodies, construction equipment, farm equipment, attachments, truck parts, and other stock. Schow’s scans its six advertised inventory sections for trucks, trailers, construction equipment, farm equipment, motorsports, and attachments. Manufacturer showrooms and recommendations are excluded. Listings are deduplicated by source ID, preserving existing Bluebird records when titles or tracking parameters change.
 
 Actual asking prices, conditions, machine locations, descriptions/specifications and up to eight gallery photos are collected. Price-on-request and rental-only listings are counted and skipped rather than creating false $0 sale ads. Profile Refresh reconciles cumulative counts across catalog pages. Refresh never queues removals from absence or unavailable/sold reader responses. It stages additions and content updates only; verified sales/removals must be handled separately on Bluebird. The server also rejects legacy removal suggestions during publication.
 

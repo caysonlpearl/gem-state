@@ -302,11 +302,13 @@ function collectListingsFromPage() {
 // Runs inside each listing's own detail tab. Returns null if the page
 // never settles (caller keeps whatever card-level data it already had).
 function inferCategory(title, description) {
-  const fitness = /\b(?:treadmills?|nordic[ -]?track?|elliptical(?: trainer)?|exercise bike|rowing machine)\b/i;
-  if (fitness.test(title ?? ""))
-    return "outdoor-sporting";
+  const fitness =
+    /\b(?:treadmills?|nordic[ -]?track?|elliptical(?: trainer)?|exercise bike|rowing machine)\b/i;
+  if (fitness.test(title ?? "")) return "outdoor-sporting";
   if (
-    /\b(?:roof (?:cargo )?(?:box|rack)|truck(?: bed)? tool ?box|tool ?box for (?:a )?truck|(?:truck|car|suv|snow|trailer) tires?|tires?|tyres?|rims?)\b/i.test(title ?? "") &&
+    /\b(?:roof (?:cargo )?(?:box|rack)|truck(?: bed)? tool ?box|tool ?box for (?:a )?truck|(?:truck|car|suv|snow|trailer) tires?|tires?|tyres?|rims?)\b/i.test(
+      title ?? "",
+    ) &&
     !/\b(?:with|includes)\b.{0,45}\b(?:tires?|tyres?|rims?)\b/i.test(title ?? "")
   )
     return "auto-parts";
@@ -973,11 +975,12 @@ function readerForSource(sourceUrl) {
       idOf: whatnotListingId,
       settleMs: 2000,
     };
-  if (dealerListingId(sourceUrl))
+  const dealer = supportedDealerCatalog(sourceUrl);
+  if (dealer && dealerListingId(sourceUrl))
     return {
-      siteName: "Diesel Depot",
+      siteName: dealer.name,
       extract: dealerExtractListingInPage,
-      idOf: dealerListingId,
+      idOf: (value) => dealerListingId(value, dealer.sourceProfileUrl),
       settleMs: 500,
     };
   return null;
@@ -1387,6 +1390,7 @@ chrome.action.onClicked.addListener(async (tab) => {
     );
     return;
   }
+  const dealer = tab.url && supportedDealerCatalog(tab.url);
   const paced = tab.url
     ? KSL_MEMBER_RE.test(tab.url)
       ? ["KSL", () => runKsl(tab.id)]
@@ -1394,8 +1398,8 @@ chrome.action.onClicked.addListener(async (tab) => {
         ? ["Vinted", () => runVinted(tab.id)]
         : WHATNOT_USER_RE.test(tab.url)
           ? ["Whatnot", () => runWhatnot(tab.id, tab.url)]
-          : DEALER_INVENTORY_RE.test(tab.url) || isDealerCatalogHome(tab.url)
-            ? ["Diesel Depot", () => runDealer(tab.id)]
+          : dealer && (new URL(tab.url).pathname === "/inventory/" || isDealerCatalogHome(tab.url))
+            ? [dealer.name, () => runDealer(tab.id, dealer)]
             : null
     : null;
   if (paced) {
@@ -1417,7 +1421,7 @@ chrome.action.onClicked.addListener(async (tab) => {
       target: { tabId: tab.id },
       func: () =>
         alert(
-          "Open the seller's Facebook Marketplace profile, KSL listings page (classifieds.ksl.com/search/member/...), Vinted profile (vinted.com/member/...) or Whatnot profile (whatnot.com/user/...), or Diesel Depot's inventory page first, then click this extension's icon.",
+          "Open the seller's Facebook Marketplace profile, KSL listings page (classifieds.ksl.com/search/member/...), Vinted profile (vinted.com/member/...) or Whatnot profile (whatnot.com/user/...), or a supported dealer inventory page first, then click this extension's icon.",
         ),
     });
     return;
