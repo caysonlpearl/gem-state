@@ -11,7 +11,7 @@ import {
   stagingFailureCode,
   isSettledImportRemoval,
 } from "../src/lib/import-refresh.ts";
-import { canonicalSellerSourceProfile, dieselDepotListingId } from "../src/lib/seller-claims.ts";
+import { canonicalSellerSourceProfile } from "../src/lib/seller-claims.ts";
 
 // Exercise actual handler bodies offline. Imports are replaced only at the boundary.
 function handlers(
@@ -144,7 +144,6 @@ function handlers(
     stagingFailureCode,
     isSettledImportRemoval,
     canonicalSellerSourceProfile,
-    dieselDepotListingId,
     requireSupabaseAuth: {},
     getPhotoStorageModule: async () => ({
       currentPhotoMode: () => "supabase",
@@ -803,14 +802,12 @@ test("large preview responses stay bounded by handing remaining originals to the
         contentType: "image/jpeg",
       }));
       this.sources = this.allSources.slice(7);
-      this.prepared = urls
-        .slice(0, 7)
-        .map((url) => ({
-          url,
-          sourceSha256: "a".repeat(64),
-          contentType: "image/png",
-          base64: "A".repeat(700000),
-        }));
+      this.prepared = urls.slice(0, 7).map((url) => ({
+        url,
+        sourceSha256: "a".repeat(64),
+        contentType: "image/png",
+        base64: "A".repeat(700000),
+      }));
     }
   }
   const f = handlers([], {

@@ -1216,12 +1216,12 @@ function StageForm() {
           <strong>Developer mode</strong> (top right), click <strong>Load unpacked</strong>, and
           select the <code>tools/fb-import-extension</code> folder from your local copy of this
           repo. Then, on a seller's Facebook Marketplace profile, KSL listings page
-          (classifieds.ksl.com/search/member/...), Vinted profile, Whatnot profile or Diesel Depot
-          inventory page, click the extension's icon in your toolbar -- it scrolls, fetches every
-          listing's details, and copies the result to your clipboard on its own. (Facebook's grid
-          ignores a script-faked scroll, so the extension uses Chrome's own debugger API to send a
-          real one -- you'll see a brief "started debugging this browser" notice each run; that's
-          expected. Version 1.5 or newer uses two reusable reader windows for imports and all
+          (classifieds.ksl.com/search/member/...), Vinted profile, Whatnot profile or supported
+          dealer inventory page, click the extension's icon in your toolbar -- it scrolls, fetches
+          every listing's details, and copies the result to your clipboard on its own. (Facebook's
+          grid ignores a script-faked scroll, so the extension uses Chrome's own debugger API to
+          send a real one -- you'll see a brief "started debugging this browser" notice each run;
+          that's expected. Version 1.5 or newer uses two reusable reader windows for imports and all
           Refresh actions; if a site asks you to verify you're human, complete the check there and
           the import carries on.)
         </p>
