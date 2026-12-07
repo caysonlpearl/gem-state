@@ -332,7 +332,9 @@ test("dealer ownership, private inventory, recipient routing, two-way messages a
         ADD COLUMN approved_at timestamptz DEFAULT now(), ADD COLUMN sold_at timestamptz,
         ADD COLUMN price_cents integer DEFAULT 500,
         ADD COLUMN expires_at timestamptz DEFAULT now() + interval '1 day',
-        ADD COLUMN is_demo boolean DEFAULT false;
+        ADD COLUMN is_demo boolean DEFAULT false, ADD COLUMN updated_at timestamptz;
+      CREATE TABLE categories(id uuid PRIMARY KEY, slug text);
+      ALTER TABLE products ADD COLUMN category_id uuid;
       CREATE TABLE managed_import_sellers(source_profile_url text, owner_user_id uuid,
         required_claimant_id uuid, claimed_at timestamptz);
       CREATE TABLE fb_marketplace_import_items(listing_id uuid, seller_id uuid,
@@ -350,8 +352,18 @@ test("dealer ownership, private inventory, recipient routing, two-way messages a
     await db.exec(
       await sql("supabase/migrations/20261207225500_website_inventory_dealerships.sql"),
     );
-    const [nativeListing, product] = [crypto.randomUUID(), crypto.randomUUID()];
-    await db.query("INSERT INTO products(id,name) VALUES ($1,'Native equipment')", [product]);
+    await db.exec(
+      await sql("supabase/migrations/20261005110000_sync_dealer_inventory_listing_visibility.sql"),
+    );
+    await db.exec(
+      await sql("supabase/migrations/20261207225800_link_approved_website_dealer_inventory.sql"),
+    );
+    const [nativeListing, product, category] = Array.from({ length: 3 }, () => crypto.randomUUID());
+    await db.query("INSERT INTO categories VALUES ($1,'industrial')", [category]);
+    await db.query("INSERT INTO products(id,name,category_id) VALUES ($1,'Native equipment',$2)", [
+      product,
+      category,
+    ]);
     await db.query("INSERT INTO asks(id,seller_id,product_id) VALUES ($1,$2,$3)", [
       nativeListing,
       outsider,
