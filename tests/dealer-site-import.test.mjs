@@ -28,7 +28,14 @@ function reader(data) {
     inferCategory: () => "general",
     document: {
       body: { innerText: data.body || "" },
-      querySelector: (selector) => (selector === "h1" ? { textContent: data.heading || "" } : null),
+      querySelector(selector) {
+        if (selector === "h1") return { textContent: data.heading || "" };
+        if (selector === ".detail__machine-location a" && data.locationLabel)
+          return { getAttribute: () => data.locationLabel };
+        if (selector === ".listing-prices__retail-price" && data.priceText)
+          return { textContent: data.priceText };
+        return null;
+      },
       querySelectorAll(selector) {
         if (selector.startsWith("script")) return scripts;
         if (selector === ".detail__specs-label")
@@ -315,5 +322,38 @@ test("Schow’s links belong to its own canonical source and keep a stable listi
       'dealerToImportItem({title:"2026 MAHINDRA ROXOR HD", dealerCategory:"Utility Vehicles"}).categorySlug',
     ),
     "powersports",
+  );
+});
+
+test("Schow’s detail uses the displayed machine city when structured location omits it", () => {
+  const url = "https://www.schows.com/inventory/?/listing/for-sale/260876649";
+  const row = reader({
+    url,
+    locationLabel: "6754 W Overland Drive Idaho Falls, Idaho 83402 (Opens in a new tab)",
+    structured: [
+      {
+        "@type": "Product",
+        productID: "260876649",
+        name: "2024 BOSS SNOWRATOR",
+        offers: {
+          price: 24500,
+          availableAtOrFrom: {
+            address: {
+              addressRegion: "Idaho",
+              streetAddress: "6754 W Overland Drive",
+            },
+          },
+        },
+      },
+    ],
+  })("dealerExtractListingInPage(false)");
+  assert.equal(row.city, "Idaho Falls");
+  assert.equal(row.state, "ID");
+  assert.equal(row.priceCents, 2450000);
+  assert.deepEqual(
+    reader({ url, priceText: "Call for price", structured: [] })(
+      "dealerExtractListingInPage(false)",
+    ),
+    { priceUnknown: true },
   );
 });

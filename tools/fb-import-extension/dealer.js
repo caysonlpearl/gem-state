@@ -189,6 +189,9 @@ function dealerExtractListingInPage(withPhotos) {
       )
     )
       return { unavailable: true, sold: /has been sold/i.test(text.slice(0, 1500)) };
+    const priceText = document.querySelector(".listing-prices__retail-price")?.textContent || "";
+    if (/call (?:for|about) price|price (?:on|upon) request/i.test(priceText.trim()))
+      return { priceUnknown: true };
     return null;
   }
   const offer = product.offers || {};
@@ -208,7 +211,15 @@ function dealerExtractListingInPage(withPhotos) {
   const address = offer.availableAtOrFrom?.address || {};
   const area = String(offer.areaServed || "");
   const region = address.addressRegion || "";
-  const city = address.addressLocality || (region ? area.split(region)[0].trim() : "");
+  const locationLabel =
+    document.querySelector(".detail__machine-location a")?.getAttribute("aria-label") || "";
+  const street = String(address.streetAddress || "").trim();
+  const displayedCity =
+    street && locationLabel.startsWith(street)
+      ? locationLabel.slice(street.length).split(",")[0].trim()
+      : "";
+  const city =
+    address.addressLocality || (region ? area.split(region)[0].trim() : "") || displayedCity;
   const category = offered.category || "";
   const description = String(product.description || specs.Description || "");
   const specText = Object.entries(specs)
