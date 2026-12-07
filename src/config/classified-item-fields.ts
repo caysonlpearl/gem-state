@@ -11,6 +11,8 @@ export type ClassifiedItemField = {
 export const industrialSubcategories = [
   "Air Compressors",
   "Cranes",
+  "Commercial Trucks",
+  "Backhoe Loaders",
   "Generators",
   "Hydraulics",
   "Pumps",
@@ -36,6 +38,8 @@ export const industrialSubcategories = [
   "Shop Tools",
   "Skid Steer Loaders",
   "Tool Storage",
+  "Telehandlers",
+  "Wheel Loaders",
   "Wanted/ISO - Industrial",
   "Woodworking Tools",
 ] as const;
@@ -169,6 +173,7 @@ export const classifiedItemFields: Record<string, ClassifiedItemField[]> = {
       options: industrialSubcategories,
       required: true,
     },
+    { key: "equipmentType", label: "Equipment type" },
   ],
   furniture: [
     {

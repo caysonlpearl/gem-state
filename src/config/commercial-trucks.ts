@@ -69,6 +69,9 @@ function matches(value: string | null | undefined, patterns: readonly string[]) 
 }
 
 const industrialVehicleTypes = [
+  "Backhoe Loaders",
+  "Telehandlers",
+  "Wheel Loaders",
   "Truck Bodies",
   "Trailers",
   "Excavators",

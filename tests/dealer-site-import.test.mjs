@@ -7,6 +7,9 @@ import {
   sandhillsListingId,
   importAbsenceCanFlagRemoved,
 } from "../src/lib/seller-claims.ts";
+import { schowsImportClassification } from "../src/lib/schows-import.ts";
+import { isIndustrialVehicleListing } from "../src/config/commercial-trucks.ts";
+import { dealerContactPriceLabel } from "../src/lib/vehicle-shopping.ts";
 const dieselDepotListingId = (url) =>
   sandhillsListingId(url, "https://www.diesel-depot.com/inventory/");
 const source = readFileSync(
@@ -359,8 +362,59 @@ test("Schow’s detail uses the displayed machine city when structured location 
     reader({ url, priceText: "Call for price", structured: [] })(
       "dealerExtractListingInPage(false)",
     ),
-    { priceUnknown: true },
+    null,
   );
+});
+
+test("Schow’s explicitly unpriced inventory keeps the buyer label without a numeric offer", () => {
+  const data = {
+    url: "https://www.schows.com/inventory/?/listing/for-sale/254361797",
+    heading: "2025 SEGWAY UT10 P CREW",
+    category: "Utility Utility Vehicles",
+    priceText: "Call for price",
+    structured: [{ "@type": "WebPage" }],
+  };
+  const run = reader(data);
+  const item = run(
+    "dealerToImportItem({...dealerExtractListingInPage(true),sourceUrl:location.href,dealerSection:'powersports'})",
+  );
+  assert.equal(item.priceOnRequest, true);
+  assert.equal(item.priceCents, 0);
+  assert.equal(item.categorySlug, "powersports");
+  assert.deepEqual(item.photoUrls, []);
+  assert.equal(dealerContactPriceLabel(item), "Call for price");
+  assert.equal(dealerContactPriceLabel({ priceCents: 0 }), null);
+  assert.equal(dealerContactPriceLabel({ ...item, priceCents: 1000 }), null);
+  assert.equal(
+    reader({ ...data, priceText: "", structured: [] })("dealerExtractListingInPage(true)"),
+    null,
+  );
+});
+
+test("Schow’s heavy inventory lands in Industrial Vehicles while farm and recreation stay selectable", () => {
+  for (const [category, raw, expected] of [
+    ["cars-trucks", "Water Tank Trucks", "Commercial Trucks"],
+    ["trailers", "Dry Van Trailers Semi-Trailers", "Trailers"],
+    ["industrial", "Bucket Trucks / Service Trucks Cranes", "Commercial Trucks"],
+    ["industrial", "Bale Spear", "Parts - Heavy Equipment/Industrial/Semi Truck"],
+    ["industrial", "Mini Excavators", "Excavators"],
+    ["industrial", "Loader Backhoes", "Backhoe Loaders"],
+    ["industrial", "Wheel Loaders", "Wheel Loaders"],
+    ["industrial", "Telehandlers Lifts", "Telehandlers"],
+  ]) {
+    const mapping = schowsImportClassification(category, raw);
+    assert.deepEqual(mapping, { category: "industrial", subcategory: expected });
+    assert.ok(isIndustrialVehicleListing({
+      categorySlug: mapping.category,
+      itemDetails: { itemType: mapping.subcategory },
+    }));
+  }
+  assert.deepEqual(schowsImportClassification("powersports", "Sport / Recreation Utility Vehicles"), {
+    category: "powersports", subcategory: "Side-by-side", subtype: "Sport",
+  });
+  assert.deepEqual(schowsImportClassification("farm-garden", "Less than 40 HP Tractors"), {
+    category: "farm-garden", subcategory: "Less than 40 HP Tractors",
+  });
 });
 
 test("Schow’s equipment with visible retail data imports when the page has no product schema", () => {

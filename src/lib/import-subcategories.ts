@@ -112,6 +112,7 @@ export function inferImportItemDetails(
   title: string,
 ): Record<string, string> {
   const details = normalizeClassifiedItemDetails(category, supplied);
+  if (supplied?.priceOnRequest === "true") details.priceOnRequest = "true";
   const raw = clean(subcategory) || importedSubcategory(category, details);
   if (category === "firearms") {
     const text = raw || title;

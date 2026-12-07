@@ -10,7 +10,8 @@ import {
 } from "@/lib/fb-import-normalization";
 
 import { canonicalSellerSourceProfile } from "./seller-claims";
-import { inferImportItemDetails } from "./import-subcategories";
+import { importedSubcategory, inferImportItemDetails } from "./import-subcategories";
+import { schowsImportClassification, schowsInventoryProfile } from "./schows-import";
 import { findIdahoPlace } from "@/config/idaho-places";
 
 /**
@@ -69,6 +70,7 @@ export type FbImportItemInput = {
   title: string;
   description?: string | null;
   priceCents: number;
+  priceOnRequest?: boolean;
   condition?: string | null;
   categorySlug?: string;
   subcategory?: string;
@@ -243,6 +245,7 @@ export const stageFacebookImportBatch = createServerFn({ method: "POST" })
           title: z.string().max(1000),
           description: z.string().max(10000).nullish(),
           priceCents: z.number().int().min(0).max(1000000000),
+          priceOnRequest: z.boolean().optional(),
           // Existing listings are deliberately read without downloading photos.
           photoUrls: z.array(z.string().url().max(4096)).max(8).default([]),
           preparedPhotoPreviews: z
@@ -280,11 +283,26 @@ export const stageFacebookImportBatch = createServerFn({ method: "POST" })
       }
       rowIndexes.push(rowIndex);
       const item = result.data as FbImportItemInput;
-      const categorySlug = normalizeFacebookImportCategory(
+      const category = normalizeFacebookImportCategory(
         item.categorySlug,
         item.title,
         categoryHintFrom(sourceProfileUrl, item.description),
       );
+      const schows = sourceProfileUrl === schowsInventoryProfile;
+      const supplied = { ...item.itemDetails };
+      delete supplied.priceOnRequest;
+      const sourceType =
+        (typeof item.subcategory === "string" && item.subcategory) ||
+        importedSubcategory(category, supplied);
+      const classification = schows
+        ? schowsImportClassification(category, sourceType)
+        : { category, subcategory: sourceType, subtype: undefined };
+      const categorySlug = classification.category;
+      if (classification.subtype) supplied.powersportsSubtype = classification.subtype;
+      if (schows && categorySlug === "industrial" && sourceType !== classification.subcategory)
+        supplied.equipmentType = sourceType;
+      if (schows && item.priceOnRequest === true && item.priceCents === 0)
+        supplied.priceOnRequest = "true";
       const state = item.state ? String(item.state).trim().slice(0, 80) : "";
       const city = item.city ? String(item.city).trim().slice(0, 80) : "";
       // Idaho cities use the listed spelling, and that city's region.
@@ -300,12 +318,11 @@ export const stageFacebookImportBatch = createServerFn({ method: "POST" })
         condition:
           categorySlug === "pets" ? "not_applicable" : normalizeFacebookCondition(item.condition),
         categorySlug,
-        subcategory:
-          typeof item.subcategory === "string" ? item.subcategory.trim().slice(0, 200) : "",
+        subcategory: classification.subcategory,
         itemDetails: inferImportItemDetails(
           categorySlug,
-          item.subcategory,
-          item.itemDetails,
+          classification.subcategory,
+          supplied,
           item.title,
         ),
         city: place ? place[0] : city,
@@ -448,6 +465,37 @@ export const stageFacebookImportBatch = createServerFn({ method: "POST" })
             prior?.status === "discarded" &&
             !!prior.listing_id &&
             prior.listing?.status === "active";
+          if (data.sourceProfileUrl === schowsInventoryProfile && prior?.status === "draft" && !item.unavailable) {
+            const originalType = importedSubcategory(prior.category_slug, prior.item_details);
+            const existing = schowsImportClassification(prior.category_slug, originalType);
+            const details = inferImportItemDetails(
+              existing.category,
+              existing.subcategory,
+              {
+                ...prior.item_details,
+                ...(existing.category === "industrial" && originalType !== existing.subcategory
+                  ? { equipmentType: originalType }
+                  : {}),
+                ...(existing.subtype ? { powersportsSubtype: existing.subtype } : {}),
+              },
+              prior.title,
+            );
+            if (
+              existing.category !== prior.category_slug ||
+              JSON.stringify(details) !== JSON.stringify(prior.item_details)
+            ) {
+              const { error } = await admin
+                .from("fb_marketplace_import_items")
+                .update({ category_slug: existing.category, item_details: details })
+                .eq("id", prior.id)
+                .eq("status", "draft")
+                .eq("category_slug", prior.category_slug)
+                .eq("item_details", JSON.stringify(prior.item_details));
+              if (error) throw error;
+              updated++;
+            }
+            continue;
+          }
           if (prior && prior.status !== "published" && !recapture && !clearedActive) continue;
           // A completed removal still has an import row for deduplication.
           // Never requeue or refresh an offline listing, or reactivate it.
@@ -456,7 +504,10 @@ export const stageFacebookImportBatch = createServerFn({ method: "POST" })
             item.itemDetails = inferImportItemDetails(
               prior.category_slug,
               item.subcategory,
-              prior.item_details,
+              {
+                ...prior.item_details,
+                priceOnRequest: item.itemDetails.priceOnRequest,
+              },
               item.title,
             );
           if (prior && !recapture && item.description === null && !item.unavailable)
@@ -905,7 +956,10 @@ export const updateFacebookImportItem = createServerFn({ method: "POST" })
       itemDetails: inferImportItemDetails(
         String(input.categorySlug ?? "general"),
         input.subcategory,
-        input.itemDetails,
+        {
+          ...input.itemDetails,
+          priceOnRequest: input.priceCents === 0 ? input.itemDetails?.priceOnRequest : undefined,
+        },
         input.title,
       ),
       city: String(input.city ?? "")

@@ -163,6 +163,7 @@ export type ClassifiedCard = {
   productId: string;
   productSlug: string;
   priceCents: number;
+  priceOnRequest?: boolean;
   currency: string;
   city: string;
   state: string;
@@ -1287,6 +1288,10 @@ function toCard(row: Record<string, unknown>, urlByPath: Map<string, string>): C
     productId: product.id,
     productSlug: product.slug,
     priceCents,
+    ...((details["item_details"] as Record<string, unknown> | null)?.priceOnRequest === "true" &&
+    priceCents === 0
+      ? { priceOnRequest: true }
+      : {}),
     currency: (row["currency"] as string) ?? "USD",
     city: details["city"] as string,
     state: ((details["state"] as string | null) ?? "ID").toUpperCase(),
@@ -1861,6 +1866,10 @@ async function runBrowseClassifieds(
     }
     if (data.category === "services" && (data.priceMin != null || data.priceMax != null))
       query = query.gt("price_cents", 0);
+    if (data.priceMin != null || data.priceMax != null)
+      query = query.or("item_details->>priceOnRequest.is.null,item_details->>priceOnRequest.neq.true", {
+        referencedTable: "classified_listing_details",
+      });
     if (data.priceMin != null) query = query.gte("price_cents", Math.round(data.priceMin * 100));
     if (data.priceMax != null) query = query.lte("price_cents", Math.round(data.priceMax * 100));
     if (industrialVehicles) {
@@ -2314,7 +2323,7 @@ async function runBrowseClassifieds(
         if (Boolean(a.externalJob) !== Boolean(b.externalJob)) return a.externalJob ? 1 : -1;
         // Partner cars without a listed price go last, not first as "$0".
         const unpriced = (listing: ClassifiedCard) =>
-          Boolean(listing.externalVehicle) && listing.priceCents <= 0;
+          listing.priceOnRequest || (Boolean(listing.externalVehicle) && listing.priceCents <= 0);
         if (unpriced(a) !== unpriced(b)) return unpriced(a) ? 1 : -1;
         const aValue = a.job ? comparableJobPay(a.job.payType, a.job.payMin) : a.priceCents;
         const bValue = b.job ? comparableJobPay(b.job.payType, b.job.payMin) : b.priceCents;

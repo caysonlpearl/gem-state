@@ -12,6 +12,8 @@ import {
   isSettledImportRemoval,
 } from "../src/lib/import-refresh.ts";
 import { canonicalSellerSourceProfile } from "../src/lib/seller-claims.ts";
+import { schowsImportClassification, schowsInventoryProfile } from "../src/lib/schows-import.ts";
+import { inferImportItemDetails, importedSubcategory } from "../src/lib/import-subcategories.ts";
 
 // Exercise actual handler bodies offline. Imports are replaced only at the boundary.
 function handlers(
@@ -154,7 +156,10 @@ function handlers(
     inferFacebookCategorySlug: (slug) => slug || "general",
     normalizeFacebookImportCategory: (slug) => slug || "general",
     normalizeFacebookCondition: (v) => v || "used_good",
-    inferImportItemDetails: (_a, _b, details) => details || {},
+    inferImportItemDetails,
+    importedSubcategory,
+    schowsImportClassification,
+    schowsInventoryProfile,
     findIdahoPlace: () => undefined,
     createServerFn: () => {
       let validate = (v) => v;
@@ -869,4 +874,47 @@ test("prepared rows are bounded to single-row retries without rejecting other va
   assert.equal(result.staged, 1);
   assert.equal(result.failures[0].rowIndex, 0);
   assert.equal(result.failures[0].reason, "invalid_row");
+});
+
+test("Schow's quote prices and commercial categories persist through the staging handler", async () => {
+  const sourceUrl = schowsInventoryProfile + "?/listing/for-sale/259459755";
+  const next = handlers([]);
+  const result = await next.stage({
+    sourceProfileUrl: schowsInventoryProfile,
+    items: [{
+      sourceUrl,
+      title: "2024 JCB 536-95 AGRI PLUS",
+      priceCents: 0,
+      priceOnRequest: true,
+      categorySlug: "industrial",
+      subcategory: "Telehandlers Lifts",
+      photoUrls: [],
+    }],
+  });
+  assert.equal(result.staged, 1);
+  const item = next.writes.find(({ action }) => action === "upsert").values;
+  assert.equal(item.price_cents, 0);
+  assert.equal(item.category_slug, "industrial");
+  assert.equal(item.item_details.priceOnRequest, "true");
+  assert.equal(item.item_details.itemType, "Telehandlers");
+  assert.equal(item.item_details.equipmentType, "Telehandlers Lifts");
+  assert.equal(item.public_paths.length, 0);
+
+  const old = handlers([{
+    ...row,
+    source_url: sourceUrl,
+    status: "draft",
+    category_slug: "cars-trucks",
+    item_details: { itemType: "Day Cab Trucks" },
+  }]);
+  const reclassified = await old.stage({
+    sourceProfileUrl: schowsInventoryProfile,
+    items: [{ sourceUrl, title: "2020 Freightliner", priceCents: 1900000, photoUrls: [] }],
+  });
+  assert.equal(reclassified.updated, 1);
+  const edit = old.writes.find(({ action }) => action === "update").values;
+  assert.equal(edit.category_slug, "industrial");
+  assert.equal(edit.item_details.itemType, "Commercial Trucks");
+  assert.equal(edit.item_details.equipmentType, "Day Cab Trucks");
+  assert.deepEqual(Object.keys(edit).sort(), ["category_slug", "item_details"]);
 });
