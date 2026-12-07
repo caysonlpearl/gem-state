@@ -8,9 +8,7 @@ import {
 } from "../../src/lib/dealer-inventory.ts";
 
 export function isPinnedSftpCsvPath(path) {
-  const match = /^\/srv\/bluebird-sftp\/[a-z0-9_]+\/incoming\/[A-Za-z0-9_. -]+\.csv$/.exec(
-    path,
-  );
+  const match = /^\/srv\/bluebird-sftp\/[a-z0-9_]+\/incoming\/[A-Za-z0-9_. -]+\.csv$/.exec(path);
   return match !== null && match[0] === path;
 }
 

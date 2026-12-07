@@ -165,6 +165,11 @@ test("SFTP reconciliation atomically checkpoints deliveries and never counts a r
     await db.exec("ALTER TABLE dealer_inventory_sources ADD COLUMN dealer_id uuid;");
     await db.exec(await migration("20261110180000_automated_dealer_inventory.sql"));
     await db.exec(await migration("20261111210000_sftp_inventory_delivery.sql"));
+    const filenameMigration = await migration(
+      "20261207221500_allow_spaces_in_sftp_inventory_filenames.sql",
+    );
+    await db.exec(filenameMigration);
+    await db.exec(filenameMigration);
     const owner = "10000000-0000-4000-8000-000000000001";
     await db.query("INSERT INTO auth.users VALUES ($1)", [owner]);
     const source = (
@@ -176,16 +181,25 @@ test("SFTP reconciliation atomically checkpoints deliveries and never counts a r
     const records = recordsForDatabase(
       parse([row, { ...row, "Stock Number": "S2", VIN: "1HGCM82633A004353" }]).records,
     );
-    const apply = async (delivery, items, received = new Date()) =>
+    const apply = async (
+      delivery,
+      items,
+      received = new Date(),
+      filename = "Hansen Motor Co_Bluebird.csv",
+    ) =>
       (
         await db.query("SELECT apply_sftp_inventory_delivery($1,$2,$3,$4,$5::jsonb) AS result", [
           source,
           delivery.repeat(64),
-          "inventory.csv",
+          filename,
           received.toISOString(),
           JSON.stringify(items),
         ])
       ).rows[0].result;
+    await assert.rejects(
+      apply("a", records, new Date(), "../Hansen Motor Co_Bluebird.csv"),
+      /Invalid or expired SFTP delivery/,
+    );
     assert.equal((await apply("a", records)).createdCount, 2);
     const photoIds = (await db.query("SELECT id FROM dealer_inventory_media ORDER BY id")).rows;
     assert.equal((await apply("b", records.slice(0, 1))).status, "completed");
