@@ -1471,7 +1471,6 @@ function mockMatches(
     (data.priceMin != null || data.priceMax != null)
   )
     return false;
-  if (listing.priceOnRequest && (data.priceMin != null || data.priceMax != null)) return false;
   if (data.priceMin != null && listing.priceCents < data.priceMin * 100) return false;
   if (data.priceMax != null && listing.priceCents > data.priceMax * 100) return false;
   if (
