@@ -625,7 +625,7 @@ function parseVirtualShowroomInventory(input: string, mapping: InventoryMapping)
   };
 }
 
-const dealerOnConditions = new Map([
+const inventoryConditionCodes = new Map([
   ["n", "new"],
   ["new", "new"],
   ["u", "used"],
@@ -675,7 +675,7 @@ function parseDealerOnInventory(input: string, mapping: InventoryMapping) {
 
   const rows = parsed.rows.map((row, index) => {
     const type = clean(row.Type).toLowerCase();
-    const condition = dealerOnConditions.get(type);
+    const condition = inventoryConditionCodes.get(type);
     if (!condition) throw new Error(`DealerOn export row ${index + 2} has an unknown condition.`);
 
     // Prefer the actual unit photos. The vendor's first or stock photos cover
@@ -717,11 +717,63 @@ function parseDealerOnInventory(input: string, mapping: InventoryMapping) {
   };
 }
 
+function parseVAutoInventory(input: string, mapping: InventoryMapping): InventoryParseResult {
+  const parsed = parseCsv(input, { strictColumns: true });
+  const required = ["DealerId", "Stock #", "VIN", "New/Used", "Year", "Make", "Model", "Price"];
+  if (required.some((column) => !parsed.headers.includes(column)))
+    throw new Error("vAuto export is missing required columns.");
+  if (
+    !mapping.__dealer_id ||
+    parsed.rows.some((row) => clean(row.DealerId) !== mapping.__dealer_id)
+  )
+    throw new Error("vAuto export does not match the configured dealership.");
+
+  const rows = parsed.rows.map((row, index) => {
+    const condition = inventoryConditionCodes.get(clean(row["New/Used"]).toLowerCase());
+    if (!condition) throw new Error(`vAuto export row ${index + 2} has an unknown condition.`);
+    return {
+      source_record_key: clean(row.VIN).toUpperCase(),
+      stock_number: clean(row["Stock #"]),
+      vin: clean(row.VIN),
+      make: clean(row.Make),
+      model: clean(row.Model),
+      year: clean(row.Year),
+      trim: clean(row.Series) || clean(row["Series Detail"]),
+      price: clean(row.Price),
+      msrp: clean(row.MSRP).replace(/[$,\s]/g, ""),
+      condition,
+      certified: clean(row.Certified),
+      status: "active",
+      city: clean(mapping.__dealer_city),
+      state: clean(mapping.__dealer_state),
+      postal_code: clean(mapping.__dealer_postal_code),
+      mileage: clean(row.Odometer),
+      body_style: clean(row.Body),
+      transmission: clean(row.Transmission),
+      drivetrain: clean(row["Drivetrain Desc"]),
+      fuel_type: clean(row.Fuel),
+      exterior_color: clean(row.Colour),
+      description: clean(row.Description),
+      url: clean(row["VDP Link"]),
+      photos: [...new Set(splitPhotos(clean(row.Photos)))].slice(0, 80).join("|"),
+    };
+  });
+  return {
+    ...normalizeInventoryRows(
+      rows,
+      { source_record_key: "source_record_key" },
+      { allowUnpriced: true },
+    ),
+    headers: parsed.headers,
+  };
+}
+
 export function parseAndNormalizeInventoryCsv(
   input: string,
   mapping: InventoryMapping = {},
 ): InventoryParseResult {
   if (mapping.__provider === "dealeron") return parseDealerOnInventory(input, mapping);
+  if (mapping.__provider === "vauto") return parseVAutoInventory(input, mapping);
   if (mapping.__provider === "virtualshowroom_cycletrader")
     return parseVirtualShowroomInventory(input, mapping);
   const parsed = parseCsv(input);
