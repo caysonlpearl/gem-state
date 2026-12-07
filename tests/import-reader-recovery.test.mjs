@@ -340,6 +340,24 @@ test("Facebook skips a train recommendation when the washer photo cannot be iden
   assert.equal(matched.title, title.innerText);
   assert.deepEqual(Array.from(matched.photoUrls), [washer.src]);
 
+  // The stock badge can be in a visible header separate from the extracted details block.
+  const header = {
+    innerText: title.innerText + "\n$100 Out of Stock",
+    querySelectorAll: (selector) => selector.startsWith("h1") ? [title] : [],
+  };
+  title.parentElement = header;
+  const heldUnavailable = await c.extractListingDetailsInPage(true, ["111"], true);
+  assert.equal(heldUnavailable.unavailable, true);
+  assert.equal(heldUnavailable.photoUrls, undefined);
+
+  header.innerText = title.innerText + "\n$100";
+  const heldUnconfirmed = await c.extractListingDetailsInPage(true, ["111"], true);
+  assert.equal(heldUnconfirmed.unreadableReason, "availability_unconfirmed");
+
+  header.innerText = title.innerText + "\n$100 In stock";
+  const heldAvailable = await c.extractListingDetailsInPage(true, ["111"], true);
+  assert.deepEqual(Array.from(heldAvailable.photoUrls), [washer.src]);
+
   block.innerText = block.innerText.replace("$100", "$100 Out of Stock");
   const outOfStock = await c.extractListingDetailsInPage(true, ["111"]);
   assert.equal(outOfStock.unavailable, true);
