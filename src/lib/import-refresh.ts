@@ -1,4 +1,4 @@
-import { canonicalSellerSourceProfile, dieselDepotListingId } from "./seller-claims.ts";
+import { canonicalSellerSourceProfile, sandhillsListingId } from "./seller-claims.ts";
 
 /** Require source-status fixes and rate-limit stops before running refresh. */
 export function supportsSafeSellerRefresh(value: unknown): boolean {
@@ -34,10 +34,8 @@ export function canonicalImportSource(profile: string, value: string): string {
     id = url.pathname.match(/^\/listing\/([^/]+)\/?$/)?.[1];
     if (id) return `https://www.whatnot.com/listing/${id}`;
   }
-  if (seller === "https://www.diesel-depot.com/inventory/") {
-    const dealerId = dieselDepotListingId(value);
-    if (dealerId) return `https://www.diesel-depot.com/inventory/?/listing/for-sale/${dealerId}`;
-  }
+  const dealerId = sandhillsListingId(value, seller);
+  if (dealerId) return `${seller}?/listing/for-sale/${dealerId}`;
   throw new Error("Unsupported listing URL for this seller's source.");
 }
 

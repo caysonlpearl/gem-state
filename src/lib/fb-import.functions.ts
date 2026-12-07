@@ -9,7 +9,7 @@ import {
   normalizeFacebookImportCategory,
 } from "@/lib/fb-import-normalization";
 
-import { canonicalSellerSourceProfile, dieselDepotListingId } from "./seller-claims";
+import { canonicalSellerSourceProfile } from "./seller-claims";
 import { inferImportItemDetails } from "./import-subcategories";
 import { findIdahoPlace } from "@/config/idaho-places";
 
@@ -418,14 +418,6 @@ export const stageFacebookImportBatch = createServerFn({ method: "POST" })
           row,
         ]),
       );
-      const dealerPrior = new Map<string, any>();
-      if (data.sourceProfileUrl === "https://www.diesel-depot.com/inventory/") {
-        for (const row of priorItems ?? []) {
-          const id = dieselDepotListingId(row.source_url);
-          if (id) dealerPrior.set(id, row);
-        }
-      }
-
       let staged = 0;
       let updated = 0;
       let failed = data.invalidUrls.length;
@@ -444,8 +436,6 @@ export const stageFacebookImportBatch = createServerFn({ method: "POST" })
         // Per-row failures are isolated and reported by source URL so the
         // chunk stays retryable; every write below is idempotent.
         try {
-          const priorDealer = dealerPrior.get(dieselDepotListingId(item.sourceUrl) ?? "");
-          if (priorDealer) item.sourceUrl = priorDealer.source_url;
           const key = canonicalImportSource(data.sourceProfileUrl, item.sourceUrl);
           const prior = priorByUrl.get(key);
           if (prior) item.sourceUrl = prior.source_url;

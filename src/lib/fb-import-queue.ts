@@ -37,7 +37,8 @@ export function sourceSiteName(url: string): string {
   if (host === "classifieds.ksl.com") return "KSL";
   if (host.endsWith("vinted.com")) return "Vinted";
   if (host.endsWith("whatnot.com")) return "Whatnot";
-  if (host.endsWith("diesel-depot.com")) return "Diesel Depot";
+  if (["diesel-depot.com", "www.diesel-depot.com"].includes(host)) return "Diesel Depot";
+  if (["schows.com", "www.schows.com"].includes(host)) return "Schow’s Truck & Equipment";
   return "Unknown site";
 }
 
@@ -187,7 +188,14 @@ export function groupUnreadable(diagnostics: unknown, totalUnread: number): Unre
     const reason = Object.hasOwn(UNREADABLE_REASON_LABELS, String(d.reason))
       ? String(d.reason)
       : "read_failed";
-    const site = ["Facebook", "KSL", "Vinted", "Whatnot", "Diesel Depot"].includes(String(d.site))
+    const site = [
+      "Facebook",
+      "KSL",
+      "Vinted",
+      "Whatnot",
+      "Diesel Depot",
+      "Schow’s Truck & Equipment",
+    ].includes(String(d.site))
       ? String(d.site)
       : "Unknown site";
     const take = Math.min(count, Math.max(0, totalUnread - explained));

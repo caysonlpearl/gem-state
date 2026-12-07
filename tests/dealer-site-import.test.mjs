@@ -4,9 +4,11 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import {
   canonicalSellerSourceProfile,
-  dieselDepotListingId,
+  sandhillsListingId,
   importAbsenceCanFlagRemoved,
 } from "../src/lib/seller-claims.ts";
+const dieselDepotListingId = (url) =>
+  sandhillsListingId(url, "https://www.diesel-depot.com/inventory/");
 const source = readFileSync(
   new URL("../tools/fb-import-extension/dealer.js", import.meta.url),
   "utf8",
@@ -234,7 +236,7 @@ test("the toolbar imports a complete official catalog under the existing source 
     },
   });
   vm.runInContext(source, context);
-  await context.runDealer(1);
+  await context.runDealer(1, { name: "Diesel Depot", sourceProfileUrl: profile });
   assert.equal(delivered.sourceProfileUrl, profile);
   assert.equal(delivered.items.length, 68);
   assert.equal(
@@ -243,7 +245,10 @@ test("the toolbar imports a complete official catalog under the existing source 
   );
   complete = false;
   delivered = undefined;
-  await assert.rejects(context.runDealer(1), /No batch was created/);
+  await assert.rejects(
+    context.runDealer(1, { name: "Diesel Depot", sourceProfileUrl: profile }),
+    /No batch was created/,
+  );
   assert.equal(delivered, undefined);
 });
 
@@ -268,4 +273,47 @@ test("the official homepage links and explicit zero-result headings parse correc
   assert.equal(emptySection.explicitEnd, true);
   assert.equal(emptySection.recognized, true);
   assert.equal(emptySection.pageCount, 0);
+});
+
+test("Schow’s links belong to its own canonical source and keep a stable listing identity", async () => {
+  const home = "https://www.schows.com/";
+  const profile = home + "inventory/";
+  const listing = profile + "?/listing/for-sale/227557197/1995-ford-ln8000?bgn=Schows";
+  const { canonicalImportSource } = await import("../src/lib/import-refresh.ts");
+  assert.equal(canonicalSellerSourceProfile(home), profile);
+  assert.equal(canonicalSellerSourceProfile(listing), profile);
+  assert.equal(canonicalImportSource(profile, listing), profile + "?/listing/for-sale/227557197");
+  assert.equal(sandhillsListingId(listing, profile), "227557197");
+  assert.throws(() => canonicalImportSource("https://www.diesel-depot.com/inventory/", listing));
+  assert.throws(() =>
+    canonicalImportSource(profile, listing.replace("schows.com", "schows.com.example")),
+  );
+  assert.equal(importAbsenceCanFlagRemoved(profile, false), false);
+
+  const run = reader({
+    url: home,
+    structured: [],
+    links: [
+      { text: "ALL TRUCKS", href: profile + "?/listings/search?bgn=Schows&ScopeCategoryIDs=27" },
+      { text: "ALL MACHINERY", href: profile + "?/listings/search?bgn=Schows&ScopeCategoryIDs=4" },
+      { text: "Motorsports", href: profile + "?/listings/for-sale/motorsports/151000?bgn=Schows" },
+      { text: "Mahindra", href: profile + "?/listings/search?IsShowroom=1" },
+    ],
+  });
+  assert.deepEqual(run("dealerCollectInventoryPage().sections.map(dealerCatalogKind)"), [
+    "trucks",
+    "construction",
+    "powersports",
+  ]);
+  assert.equal(
+    run('dealerCatalogHeadingMatches("powersports", "Utility Vehicles For Sale")'),
+    true,
+  );
+  assert.equal(run('dealerCatalogHeadingMatches("farm", "Farm Equipment For Sale")'), true);
+  assert.equal(
+    run(
+      'dealerToImportItem({title:"2026 MAHINDRA ROXOR HD", dealerCategory:"Utility Vehicles"}).categorySlug',
+    ),
+    "powersports",
+  );
 });
