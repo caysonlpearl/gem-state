@@ -172,7 +172,17 @@ test("Facebook group imports use the listing's heading instead of the Notificati
           ? notifications
           : null,
     querySelectorAll: (selector) =>
-      selector === "*" ? [price] : selector.includes("/marketplace/profile/") ? [seller] : [],
+      selector === "*"
+        ? [price]
+        : selector.includes("/marketplace/profile/")
+          ? [seller]
+          : selector.includes("Product photo")
+            ? [{
+                src: "https://example.test/listing.jpg",
+                getAttribute: () => `Product photo of ${title.innerText}`,
+                getClientRects: () => [{}],
+              }]
+            : [],
   };
   const c = vm.createContext({ document, URL, setTimeout, Date });
   const src = load("background.js");
@@ -217,12 +227,13 @@ async function readFacebookCarousel(photoSlots) {
   const recommendation = image("https://example.test/recommendation.jpg", 658, 658);
   const carousel = {
     querySelector: () => null,
-    querySelectorAll: () => [listingPhoto()],
+    querySelectorAll: (selector) => selector === "img" ? [listingPhoto()] : [],
     contains: () => false,
     parentElement: body,
   };
   const buttons = photoSlots.map((slot) => ({
     getAttribute: () => `View photo ${slot}`,
+    getClientRects: () => [{}],
     click: () => clicks.push(slot),
     parentElement: carousel,
   }));
@@ -261,6 +272,75 @@ test("Facebook carousels read the photo when the first slot is a video", async (
   assert.deepEqual(photoUrls, ["https://example.test/listing-2.jpg"]);
 });
 
+test("Facebook skips a train recommendation when the washer photo cannot be identified", async () => {
+  const origin = "https://www.facebook.com";
+  const href = origin + "/marketplace/item/123/";
+  const location = new URL(href);
+  const title = { innerText: "SAMSUNG FRONT LOAD WASHER", getClientRects: () => [{}] };
+  const block = {
+    innerText: title.innerText + "\n$100\nDetails\nCondition\nUsed\nTwin Falls, ID · Location is approximate",
+    querySelectorAll: () => [title],
+  };
+  const price = { children: [], textContent: "$100", parentElement: block };
+  const seller = {
+    innerText: "Seller details",
+    href: origin + "/marketplace/profile/111/",
+    getClientRects: () => [{}],
+  };
+  const train = {
+    src: "https://example.test/train.jpg",
+    getAttribute: () => "Product photo of Frozen train set",
+    getClientRects: () => [{}],
+    getBoundingClientRect: () => ({ width: 680, height: 680 }),
+    closest: () => ({ pathname: "/marketplace/item/456/" }),
+  };
+  const washer = {
+    src: "https://example.test/washer.jpg",
+    getAttribute: () => "",
+    getClientRects: () => [{}],
+    getBoundingClientRect: () => ({ width: 250, height: 400 }),
+  };
+  let images = [train];
+  let canonical = origin + "/marketplace/item/456/";
+  let preview = train.src;
+  const document = {
+    location,
+    body: { innerText: block.innerText },
+    querySelector: (selector) =>
+      selector.includes("og:url") ? { content: canonical }
+      : selector.includes("og:image") ? { content: preview }
+      : selector.includes("Product photo") ? train : null,
+    querySelectorAll: (selector) =>
+      selector === "*" ? [price]
+      : selector.includes("/marketplace/profile/") ? [seller]
+      : selector.includes("Product photo") ? [train]
+      : selector === "img" ? images : [],
+  };
+  let time = 0;
+  const c = vm.createContext({
+    document, URL, Date: { now: () => time += 1000 }, setTimeout: (fn) => fn(),
+  });
+  const src = load("background.js");
+  vm.runInContext(
+    src.slice(src.indexOf("async function extractListingDetailsInPage"),
+              src.indexOf("\nfunction listingIdFromUrl")),
+    c,
+  );
+
+  const missing = await c.extractListingDetailsInPage(true, ["111"]);
+  assert.equal(missing.incomplete, true);
+  assert.equal(missing.unreadableReason, "photos_missing");
+  assert.equal(missing.photoUrls, undefined);
+
+  canonical = href;
+  assert.equal((await c.extractListingDetailsInPage(true, ["111"])).unreadableReason, "photos_missing");
+  images = [train, washer];
+  preview = washer.src;
+  const matched = await c.extractListingDetailsInPage(true, ["111"]);
+  assert.equal(matched.title, title.innerText);
+  assert.deepEqual(Array.from(matched.photoUrls), [washer.src]);
+});
+
 test("Facebook group scans skip vehicles and seller refreshes still read them", async () => {
   const title = { innerText: "2027 Honda crf 110f", getClientRects: () => [{}] };
   const description = "Brand new Honda dirt bike.";
@@ -289,7 +369,17 @@ test("Facebook group scans skip vehicles and seller refreshes still read them", 
     querySelector: (selector) =>
       selector.includes("Product photo") ? { src: "https://example.test/honda.jpg" } : null,
     querySelectorAll: (selector) =>
-      selector === "*" ? [price] : selector.includes("/marketplace/profile/") ? [seller] : [],
+      selector === "*"
+        ? [price]
+        : selector.includes("/marketplace/profile/")
+          ? [seller]
+          : selector.includes("Product photo")
+            ? [{
+                src: "https://example.test/listing.jpg",
+                getAttribute: () => `Product photo of ${title.innerText}`,
+                getClientRects: () => [{}],
+              }]
+            : [],
   };
   const c = vm.createContext({ document, URL, setTimeout, Date });
   const src = load("background.js");
