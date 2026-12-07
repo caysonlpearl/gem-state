@@ -912,7 +912,7 @@ const PAGE_SIZE = CLASSIFIEDS_PAGE_SIZE;
 const LISTING_SELECT =
   "id, product_id, variant_id, seller_id, dealer_id, price_cents, currency, item_condition, seller_note, created_at, expires_at, featured_until, promoted_at, ranking_at, " +
   "products!inner(id, slug, name, description, status, category_id, brands(name), categories(slug, name)), " +
-  "dealer_profiles(display_name, slug, logo_url, city, state, website, address_line1, postal_code), " +
+  "dealer_profiles(display_name, slug, logo_url, city, state, website, address_line1, postal_code, owner_user_id, phone), " +
   "classified_listing_details!inner(region, city, state, postal_code, fulfillment_mode, item_details, vehicle_make, vehicle_model, vehicle_year, vehicle_trim, vehicle_mileage, vehicle_body_style, vehicle_transmission, vehicle_drivetrain, vehicle_fuel_type, vehicle_exterior_color, vehicle_title_status, vin, " +
   "home_mode, home_property_type, home_bedrooms, home_bathrooms, home_square_feet, home_year_built, home_acreage, home_acres, home_heating, home_cooling, home_garage_parking, home_yard, home_appliances_included, home_floor_coverings, home_basement_type, home_exterior_material, home_special_features, home_hoa_fees, home_school_district, home_lease_length, home_available, home_pets_policy, home_smoking_policy, home_open_house, " +
   "job_category, job_employer_name, job_employer_address, job_pay_type, job_pay_min, job_pay_max, job_employment_type, job_experience_required, job_education_level, job_responsibilities, job_qualifications, job_application_method, job_application_external_contact, " +
@@ -1839,9 +1839,7 @@ async function runBrowseClassifieds(
         .select("id")
         .eq("slug", data.dealerSlug)
         .eq("status", "ready")
-        .not("agreements_accepted_at", "is", null)
         .maybeSingle();
-      // Authorized syndicated dealers have a public feed, not a member account.
       query = query.eq("dealer_id", dealer?.id ?? "00000000-0000-0000-0000-000000000000");
     }
     if (data.condition) {
@@ -1867,9 +1865,12 @@ async function runBrowseClassifieds(
     if (data.category === "services" && (data.priceMin != null || data.priceMax != null))
       query = query.gt("price_cents", 0);
     if (data.priceMin != null || data.priceMax != null)
-      query = query.or("item_details->>priceOnRequest.is.null,item_details->>priceOnRequest.neq.true", {
-        referencedTable: "classified_listing_details",
-      });
+      query = query.or(
+        "item_details->>priceOnRequest.is.null,item_details->>priceOnRequest.neq.true",
+        {
+          referencedTable: "classified_listing_details",
+        },
+      );
     if (data.priceMin != null) query = query.gte("price_cents", Math.round(data.priceMin * 100));
     if (data.priceMax != null) query = query.lte("price_cents", Math.round(data.priceMax * 100));
     if (industrialVehicles) {
@@ -2708,6 +2709,19 @@ async function buildClassifiedDetail(
   const product = record["products"] as { id: string; slug: string; description: string | null };
   const details = record["classified_listing_details"] as Record<string, unknown>;
   const sellerId = record["seller_id"] as string | null;
+  const dealer = record["dealer_profiles"] as {
+    owner_user_id: string | null;
+    phone: string | null;
+  } | null;
+  const usesDealerInbox =
+    dealer?.owner_user_id && dealer.owner_user_id !== sellerId
+      ? (
+          await (client as any).rpc("has_authorized_dealer_website_inventory", {
+            _dealer: record["dealer_id"],
+          })
+        ).data === true
+      : false;
+  const contactUserId = usesDealerInbox ? dealer?.owner_user_id : sellerId;
   const noContact = { phone: null, textPhone: null, email: null, allowInternalMessages: false };
   // Photo signing and the seller lookups don't depend on each other.
   const [urlByPath, { data: sellerRow }, sellerContact, { data: managed }] = await Promise.all([
@@ -2721,7 +2735,7 @@ async function buildClassifiedDetail(
           .eq("user_id", sellerId)
           .maybeSingle()
       : Promise.resolve({ data: null }),
-    sellerId && includeContact
+    contactUserId && includeContact
       ? (async () => {
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
           const [{ data: sellerProfile }, { data: sellerAuth }, { data: contactPreferences }] =
@@ -2729,19 +2743,20 @@ async function buildClassifiedDetail(
               supabaseAdmin
                 .from("seller_profiles")
                 .select("ship_from_phone")
-                .eq("user_id", sellerId)
+                .eq("user_id", contactUserId)
                 .maybeSingle(),
-              supabaseAdmin.auth.admin.getUserById(sellerId),
+              supabaseAdmin.auth.admin.getUserById(contactUserId),
               supabaseAdmin
                 .from("account_contact_preferences")
                 .select(
                   "allow_email,allow_phone,allow_text,show_contact_buttons,allow_internal_messages",
                 )
-                .eq("user_id", sellerId)
+                .eq("user_id", contactUserId)
                 .maybeSingle(),
             ]);
           const showButtons = contactPreferences?.show_contact_buttons !== false;
-          const phone = sellerProfile?.ship_from_phone ?? null;
+          const phone =
+            (usesDealerInbox ? dealer?.phone : null) ?? sellerProfile?.ship_from_phone ?? null;
           return {
             phone: showButtons && contactPreferences?.allow_phone === true ? phone : null,
             textPhone: showButtons && contactPreferences?.allow_text === true ? phone : null,
@@ -2760,7 +2775,7 @@ async function buildClassifiedDetail(
         })
       : Promise.resolve({ data: null }),
   ]);
-  const isManaged = managed?.managed === true;
+  const isManaged = managed?.managed === true && !usesDealerInbox;
   const card = toCard(record, urlByPath);
   const { resolveListingBrand } = await import("./listing-brand");
   const catalogProduct = record["products"] as { brands?: { name: string } | null };
@@ -2784,7 +2799,7 @@ async function buildClassifiedDetail(
     variantId: record["variant_id"] as string,
     seller: sellerRow
       ? {
-          userId: sellerId ?? undefined,
+          userId: contactUserId ?? undefined,
           slug: sellerRow.slug ?? "",
           displayName: (isManaged ? managed?.username : null) ?? sellerRow.display_name ?? "Seller",
           bio: sellerRow.bio ?? null,
@@ -2978,7 +2993,7 @@ export async function loadNativeHomepageInventory(fullOffset?: number) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const selection = LISTING_SELECT.replace(
     "dealer_profiles(display_name,",
-    "dealer_profiles(status,agreements_accepted_at,display_name,",
+    "dealer_profiles(id,status,agreements_accepted_at,display_name,",
   );
   const { data, error, count } = await withCatalogReadDeadline(
     supabaseAdmin
@@ -3009,10 +3024,30 @@ export async function loadNativeHomepageInventory(fullOffset?: number) {
     (fullOffset === undefined ? selectLandingCoverage(cards, 400) : cards).map((card) => card.id),
   );
   const selected = rows.filter((row) => selectedIds.has(row["id"] as string));
+  const pendingDealerIds = [
+    ...new Set(
+      selected.flatMap((row) => {
+        const dealer = row["dealer_profiles"] as {
+          id: string;
+          status: string;
+          agreements_accepted_at: string | null;
+        } | null;
+        return dealer?.status === "ready" && !dealer.agreements_accepted_at ? [dealer.id] : [];
+      }),
+    ),
+  ];
+  const { data: publicPendingDealers } = pendingDealerIds.length
+    ? await publicServerClient().from("dealer_profiles").select("id").in("id", pendingDealerIds)
+    : { data: [] };
+  const authorizedPendingDealers = new Set(publicPendingDealers?.map(({ id }) => id));
   const listings = await Promise.all(
     selected.map(async (row) => {
       const r = { ...row } as unknown as Record<string, any>;
-      if (r.dealer_profiles?.status !== "ready" || !r.dealer_profiles?.agreements_accepted_at)
+      if (
+        r.dealer_profiles?.status !== "ready" ||
+        (!r.dealer_profiles.agreements_accepted_at &&
+          !authorizedPendingDealers.has(r.dealer_profiles.id))
+      )
         r.dealer_profiles = null;
       const card = toCard(r, new Map());
       const cover = sortedMedia(r)[0];

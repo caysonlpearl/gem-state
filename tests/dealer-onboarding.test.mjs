@@ -325,6 +325,87 @@ test("dealer ownership, private inventory, recipient routing, two-way messages a
     await assert.rejects(start(dealer, null), /inbox is not available/);
     await identity(null);
     await assert.rejects(start(dealer, null), /Sign in required/);
+
+    await db.exec(`
+      ALTER TABLE asks ADD COLUMN seller_id uuid, ADD COLUMN dealer_id uuid,
+        ADD COLUMN product_id uuid, ADD COLUMN status text DEFAULT 'active',
+        ADD COLUMN approved_at timestamptz DEFAULT now(), ADD COLUMN sold_at timestamptz,
+        ADD COLUMN price_cents integer DEFAULT 500,
+        ADD COLUMN expires_at timestamptz DEFAULT now() + interval '1 day',
+        ADD COLUMN is_demo boolean DEFAULT false;
+      CREATE TABLE managed_import_sellers(source_profile_url text, owner_user_id uuid,
+        required_claimant_id uuid, claimed_at timestamptz);
+      CREATE TABLE fb_marketplace_import_items(listing_id uuid, seller_id uuid,
+        source_profile_url text, title text, description text, source_url text, city text);
+    `);
+    const messaging = await sql(
+      "supabase/migrations/20260918160000_fix_conversation_id_ambiguity.sql",
+    );
+    await db.exec(
+      messaging.slice(
+        messaging.indexOf("create or replace function public.start_conversation"),
+        messaging.indexOf("create or replace function public.send_conversation_message"),
+      ),
+    );
+    await db.exec(
+      await sql("supabase/migrations/20261207225500_website_inventory_dealerships.sql"),
+    );
+    const [nativeListing, product] = [crypto.randomUUID(), crypto.randomUUID()];
+    await db.query("INSERT INTO products(id,name) VALUES ($1,'Native equipment')", [product]);
+    await db.query("INSERT INTO asks(id,seller_id,product_id) VALUES ($1,$2,$3)", [
+      nativeListing,
+      outsider,
+      product,
+    ]);
+    await db.query(
+      "INSERT INTO managed_import_sellers(source_profile_url,owner_user_id,required_claimant_id,dealer_source_id) VALUES ('https://dealer.example/inventory/',$1,$2,$3)",
+      [outsider, owner, source],
+    );
+    await db.query(
+      "INSERT INTO fb_marketplace_import_items VALUES ($1,$2,'https://dealer.example/inventory/','Native equipment','Example description','https://dealer.example/inventory/item','Twin Falls')",
+      [nativeListing, outsider],
+    );
+    assert.equal(
+      (await db.query("SELECT dealer_id FROM asks WHERE id=$1", [nativeListing])).rows[0].dealer_id,
+      dealer,
+    );
+    assert.equal(
+      (await db.query("SELECT has_authorized_dealer_website_inventory($1) AS allowed", [dealer]))
+        .rows[0].allowed,
+      false,
+      "a revoked publication cannot expose a managed website storefront",
+    );
+    await db.query("UPDATE dealer_feed_publications SET revoked_at=NULL WHERE source_id=$1", [
+      source,
+    ]);
+    assert.equal(
+      (await db.query("SELECT has_authorized_dealer_website_inventory($1) AS allowed", [dealer]))
+        .rows[0].allowed,
+      true,
+    );
+    const storefront = (await db.query("SELECT read_published_dealer_inventory() AS data")).rows[0]
+      .data;
+    assert.equal(storefront.vehicles.length, 0, "native listings are not syndicated a second time");
+    await identity(buyer);
+    const nativeThread = (
+      await db.query("SELECT start_conversation($1,'Is this equipment available?') AS id", [
+        nativeListing,
+      ])
+    ).rows[0].id;
+    assert.deepEqual(
+      (
+        await db.query("SELECT seller_id, dealer_id, listing_id FROM conversations WHERE id=$1", [
+          nativeThread,
+        ])
+      ).rows[0],
+      { seller_id: owner, dealer_id: dealer, listing_id: nativeListing },
+    );
+    await identity(owner);
+    assert.ok(
+      (await db.query("SELECT my_dealer_inventory() AS data")).rows[0].data[0].records.some(
+        ({ title }) => title === "Native equipment",
+      ),
+    );
   } finally {
     await db.close();
   }
