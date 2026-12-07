@@ -79,6 +79,7 @@ async function startRefresh(data) {
     reply = await chrome.runtime.sendMessage({
       type: "refresh",
       streamReports: data.streamReports,
+      restorePhotos: data.restorePhotos === true,
       requestId,
       targets: data.targets,
       profiles: data.profiles,

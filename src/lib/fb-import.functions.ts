@@ -200,7 +200,7 @@ const STAGE_CHUNK_SIZE = 50;
 export type StageImportInput = {
   sourceProfileUrl: string;
   sellerName?: string | undefined;
-  mode?: "refresh" | undefined;
+  mode?: "refresh" | "restore_photos" | undefined;
   authorized?: boolean;
   items: FbImportItemInput[];
   scan?: ScanEvidence;
@@ -214,7 +214,7 @@ export const stageFacebookImportBatch = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: StageImportInput) => {
     const sourceProfileUrl = canonicalSellerSourceProfile(String(input.sourceProfileUrl ?? ""));
-    if (input.mode === "refresh" && input.authorized !== true)
+    if ((input.mode === "refresh" || input.mode === "restore_photos") && input.authorized !== true)
       throw new Error("Confirm seller scan authorization.");
     if (!sourceProfileUrl) throw new Error("Enter the Facebook Marketplace profile URL.");
     const sellerName =
@@ -231,6 +231,11 @@ export const stageFacebookImportBatch = createServerFn({ method: "POST" })
           })
           .parse(input.scan)
       : undefined;
+    if (
+      input.mode === "restore_photos" &&
+      (!Array.isArray(input.items) || input.items.length !== 1)
+    )
+      throw new Error("Restore one held listing at a time.");
     if (!Array.isArray(input.items) || input.items.length > STAGE_CHUNK_SIZE)
       throw new Error(`Stage at most ${STAGE_CHUNK_SIZE} rows per request.`);
     // Rows are validated one by one so a single malformed row is reported
@@ -446,6 +451,7 @@ export const stageFacebookImportBatch = createServerFn({ method: "POST" })
       let preservedActive = 0;
       let recaptured = 0;
       const isRefresh = data.mode === "refresh";
+      const isRestore = data.mode === "restore_photos";
 
       for (const [index, item] of data.items.entries()) {
         const rowIndex = data.rowIndexes[index] ?? index;
@@ -465,7 +471,12 @@ export const stageFacebookImportBatch = createServerFn({ method: "POST" })
             prior?.status === "discarded" &&
             !!prior.listing_id &&
             prior.listing?.status === "active";
-          if (data.sourceProfileUrl === schowsInventoryProfile && prior?.status === "draft" && !item.unavailable) {
+          if (
+            !isRestore &&
+            data.sourceProfileUrl === schowsInventoryProfile &&
+            prior?.status === "draft" &&
+            !item.unavailable
+          ) {
             const originalType = importedSubcategory(prior.category_slug, prior.item_details);
             const existing = schowsImportClassification(prior.category_slug, originalType);
             const details = inferImportItemDetails(
@@ -496,10 +507,39 @@ export const stageFacebookImportBatch = createServerFn({ method: "POST" })
             }
             continue;
           }
+          if (isRestore) {
+            if (
+              !prior?.listing_id ||
+              prior.status !== "published" ||
+              prior.listing?.status !== "cancelled" ||
+              !managed?.owner_user_id ||
+              prior.seller_id !== managed.owner_user_id ||
+              item.unavailable ||
+              item.sold ||
+              item.title !== prior.title ||
+              !/^https:\/\/www\.facebook\.com\/marketplace\/item\/\d+\/?$/.test(item.sourceUrl) ||
+              !item.photoUrls.length ||
+              item.photoUrls.some((url) => !new URL(url).hostname.endsWith(".fbcdn.net"))
+            )
+              throw new Error("The source and gallery must match a held Facebook listing.");
+            const { data: held, error } = await admin
+              .from("asks")
+              .select("id")
+              .eq("id", prior.listing_id)
+              .eq("status", "cancelled")
+              .is("sold_at", null)
+              .eq(
+                "review_note",
+                "Held for Facebook photo review. No matching product photos were present.",
+              )
+              .gt("expires_at", new Date().toISOString())
+              .maybeSingle();
+            if (error || !held) throw new Error("This listing is no longer on a photo hold.");
+          }
           if (prior && prior.status !== "published" && !recapture && !clearedActive) continue;
           // A completed removal still has an import row for deduplication.
           // Never requeue or refresh an offline listing, or reactivate it.
-          if (prior?.listing_id && prior.listing?.status !== "active") continue;
+          if (!isRestore && prior?.listing_id && prior.listing?.status !== "active") continue;
           if (isRefresh && prior && !recapture)
             item.itemDetails = inferImportItemDetails(
               prior.category_slug,
@@ -550,7 +590,7 @@ export const stageFacebookImportBatch = createServerFn({ method: "POST" })
             continue;
           }
 
-          if (prior && prior.status === "published") {
+          if (!isRestore && prior && prior.status === "published") {
             const changed =
               prior.price_cents !== item.priceCents ||
               (prior.description ?? "") !== (item.description ?? "") ||
@@ -614,6 +654,20 @@ export const stageFacebookImportBatch = createServerFn({ method: "POST" })
               }
             }
             phase = "write";
+            if (isRestore) {
+              const paths = await claimPhotosForSeller(admin, managed.owner_user_id, stagingPaths);
+              const { error } = await admin.rpc("restore_held_facebook_photos", {
+                _item: prior.id,
+                _actor: context.userId,
+                _source_url: item.sourceUrl,
+                _title: item.title,
+                _price: item.priceCents,
+                _paths: paths,
+              });
+              if (error) throw new Error(error.message);
+              updated++;
+              continue;
+            }
             const draft = {
               batch_id: batch.id,
               source_profile_url: data.sourceProfileUrl,
@@ -927,6 +981,37 @@ export const getFacebookRefreshTargets = createServerFn({ method: "GET" })
         title: row.title,
         priceCents: Number(row.price_cents),
       }));
+  });
+
+export const getHeldFacebookPhotoTargets = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<FbRefreshTarget[]> => {
+    await requireAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data, error } = await (supabaseAdmin as any)
+      .from("fb_marketplace_import_items")
+      .select(
+        "source_profile_url, source_url, title, price_cents, listing:asks!listing_id!inner(status)",
+      )
+      .eq("status", "published")
+      .eq("seller_edited", false)
+      .eq("listing.status", "cancelled")
+      .eq(
+        "listing.review_note",
+        "Held for Facebook photo review. No matching product photos were present.",
+      )
+      .is("listing.sold_at", null)
+      .gt("listing.expires_at", new Date().toISOString())
+      .like("source_url", "https://www.facebook.com/marketplace/item/%")
+      .order("created_at")
+      .limit(75);
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((row: any) => ({
+      sourceProfileUrl: row.source_profile_url,
+      sourceUrl: row.source_url,
+      title: row.title,
+      priceCents: row.price_cents,
+    }));
   });
 
 export const updateFacebookImportItem = createServerFn({ method: "POST" })

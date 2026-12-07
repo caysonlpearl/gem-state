@@ -474,7 +474,7 @@ function inferCategory(title, description) {
   return "general";
 }
 
-async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
+async function extractListingDetailsInPage(withPhotos = true, groupPosters, restorePhotos = false) {
   const errorHeading = document.querySelector("h1");
   if (
     /^sorry, something went wrong[.!]?$/i.test(errorHeading?.innerText?.trim() || "") &&
@@ -617,6 +617,8 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
   if (headerLines.some((l) => /^sold$/i.test(l))) return { unavailable: true, sold: true };
   if (headerLines.some((l) => /^(?:\$[\d,.]+\s+)?out of stock$/i.test(l)))
     return { unavailable: true };
+  if (restorePhotos && headerLines.some((line) => /^(?:\$[\d,.]+\s+)?pending$/i.test(line)))
+    return { unavailable: true };
 
   const sourceCategories = [
     ...(document
@@ -705,7 +707,11 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
   const itemId = (pathname) => (pathname || "").match(/^\/marketplace\/item\/(\d+)(?:\/|$)/)?.[1];
   const listingId = itemId(document.location?.pathname);
   const normalizedTitle = (value) =>
-    value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    value
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
   const titleKey = normalizedTitle(groupDetails?.title || lines[0] || "");
   const productPhotoSelector = 'img[alt^="Product photo of " i]';
 
@@ -752,7 +758,11 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
   }
   function galleryPhoto(button) {
     // Stop before reaching the details pane or a section with another listing.
-    for (let root = button.parentElement; root && root !== document.body; root = root.parentElement) {
+    for (
+      let root = button.parentElement;
+      root && root !== document.body;
+      root = root.parentElement
+    ) {
       if (root.contains(block) || root === photoScope) break;
       if (
         Array.from(root.querySelectorAll('a[href*="/marketplace/item/"]')).some(
@@ -1055,7 +1065,7 @@ function refreshUnreadableReasons(unique, jobs) {
   return [...counts.values()];
 }
 
-async function refreshListings(adminTabId, requestId, targets) {
+async function refreshListings(adminTabId, requestId, targets, restorePhotos = false) {
   const send = (payload) => {
     recordImportProgress(payload);
     return chrome.tabs
@@ -1065,14 +1075,27 @@ async function refreshListings(adminTabId, requestId, targets) {
   const unique = [
     ...new Set((Array.isArray(targets) ? targets : []).map((t) => String(t?.sourceUrl || ""))),
   ];
+  const recoverySellerIds = new Map(
+    (Array.isArray(targets) ? targets : []).map((target) => [
+      target?.sourceUrl,
+      /^https:\/\/www\.facebook\.com\/marketplace\/profile\/(\d+)\/$/.exec(
+        target?.sourceProfileUrl || "",
+      )?.[1],
+    ]),
+  );
   const jobs = unique.flatMap((sourceUrl) => {
     const reader = readerForSource(sourceUrl);
+    const sellerId = recoverySellerIds.get(sourceUrl);
+    if (restorePhotos && (reader?.siteName !== "Facebook" || !sellerId)) return [];
     return reader
       ? [
           {
             item: { sourceUrl },
             ...reader,
-            withPhotos: false,
+            withPhotos: restorePhotos,
+            ...(restorePhotos
+              ? { extractArgs: [[sellerId], true], sourceAccessCheck: facebookGroupAccessIssue }
+              : {}),
             notify: (message) =>
               send({
                 type: "gemlist-fb-refresh-progress",
@@ -1111,6 +1134,7 @@ async function refreshListings(adminTabId, requestId, targets) {
         "",
       unavailable: item.unavailable === true,
       sold: item.sold === true,
+      ...(restorePhotos ? { photoUrls: item.photoUrls ?? [] } : {}),
     }));
   send({
     type: "gemlist-fb-refresh-result",
@@ -1303,6 +1327,17 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     respond({ error: "Open the Bluebird seller import page directly and try again." });
     return;
   }
+  const restorePhotos = message.restorePhotos === true;
+  if (
+    restorePhotos &&
+    (new URL(sender.tab.url).searchParams.get("restore") !== "photos" ||
+      message.profiles ||
+      !Array.isArray(message.targets) ||
+      message.targets.length > 75)
+  ) {
+    respond({ error: "Open the Facebook photo recovery page and select up to 75 held listings." });
+    return;
+  }
   const sendError = (error) =>
     sendImportEvent(sender.tab.id, {
       type: "gemlist-fb-refresh-result",
@@ -1323,7 +1358,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   respond({ accepted: true });
   (message.profiles
     ? runSellerRefresh(sender.tab.id, origin, message)
-    : refreshListings(sender.tab.id, message.requestId, message.targets)
+    : refreshListings(sender.tab.id, message.requestId, message.targets, restorePhotos)
   )
     .catch((error) =>
       sendError(String(error?.message || "Refresh failed. Reload the extension and retry.")),
