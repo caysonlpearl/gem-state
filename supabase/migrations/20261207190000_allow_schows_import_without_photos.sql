@@ -18,11 +18,11 @@ DECLARE
        AND coalesce(cardinality(_public_media_paths), -1) = 0
      ) THEN$new$;
   create_call constant text := 'result:=public.create_import_listing(';
-  after_create constant text := 'UPDATE public.classified_listing_details SET state=';
+  after_create constant text := 'UPDATE public.classified_listing_details SET state=upper(btrim(i.state)) WHERE listing_id=result;';
   enable_scope constant text := $before$PERFORM set_config('bluebird.import_without_photos', CASE WHEN i.source_profile_url='https://www.schows.com/inventory/' THEN 'schows' ELSE '' END, true);
  result:=public.create_import_listing($before$;
-  clear_scope constant text := $after$PERFORM set_config('bluebird.import_without_photos', '', true);
- UPDATE public.classified_listing_details SET state=$after$;
+  clear_scope constant text := $after$UPDATE public.classified_listing_details SET state=upper(btrim(i.state)) WHERE listing_id=result;
+ PERFORM set_config('bluebird.import_without_photos', '', true);$after$;
   create_definition text;
   apply_definition text;
 BEGIN
