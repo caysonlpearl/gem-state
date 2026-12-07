@@ -180,7 +180,6 @@ export const getPublicDealer = createServerFn({ method: "GET" })
       )
       .eq("slug", data.slug)
       .eq("status", "ready")
-      .not("agreements_accepted_at", "is", null)
       .maybeSingle();
     if (error) throw new Error(error.message);
     if (!dealer)
