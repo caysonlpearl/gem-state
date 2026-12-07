@@ -615,6 +615,8 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
   const detailsIdx = lines.findIndex((l) => l === "Details" || vehicleHeading.test(l));
   const headerLines = detailsIdx >= 0 ? lines.slice(0, detailsIdx) : lines.slice(0, 6);
   if (headerLines.some((l) => /^sold$/i.test(l))) return { unavailable: true, sold: true };
+  if (headerLines.some((l) => /^(?:\$[\d,.]+\s+)?out of stock$/i.test(l)))
+    return { unavailable: true };
 
   const sourceCategories = [
     ...(document
@@ -699,51 +701,97 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
     };
   }
 
+  const photoScope = block.closest?.('[role="dialog"]') || document;
+  const itemId = (pathname) => (pathname || "").match(/^\/marketplace\/item\/(\d+)(?:\/|$)/)?.[1];
+  const listingId = itemId(document.location?.pathname);
+  const normalizedTitle = (value) =>
+    value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const titleKey = normalizedTitle(groupDetails?.title || lines[0] || "");
+  const productPhotoSelector = 'img[alt^="Product photo of " i]';
+
+  function belongsToListing(element) {
+    const link = element.closest?.('a[href*="/marketplace/item/"]');
+    return !link || (listingId && itemId(link.pathname) === listingId);
+  }
   function photoButtons() {
-    return Array.from(document.querySelectorAll("[aria-label]")).filter((el) =>
-      /^View photo \d+$/i.test(el.getAttribute("aria-label") || ""),
+    return Array.from(photoScope.querySelectorAll("[aria-label]")).filter(
+      (el) =>
+        /^View photo \d+$/i.test(el.getAttribute("aria-label") || "") &&
+        el.getClientRects().length &&
+        belongsToListing(el),
     );
   }
   function photoSource(image) {
-    return image?.currentSrc || image?.src || "";
+    return image && belongsToListing(image) ? image.currentSrc || image.src || "" : "";
   }
-  function largestPhoto(root, minSize) {
+  function taggedPhoto(root) {
+    for (const image of root.querySelectorAll(productPhotoSelector)) {
+      const subject = (image.getAttribute("alt") || "").replace(/^Product photo of /i, "");
+      if (titleKey && normalizedTitle(subject) === titleKey && image.getClientRects().length) {
+        const url = photoSource(image);
+        if (url) return url;
+      }
+    }
+    return "";
+  }
+  function largestCarouselPhoto(root) {
     let best = "";
     let bestArea = 0;
     for (const img of root.querySelectorAll("img")) {
+      // A photo explicitly tagged for some product belongs only to that product.
+      if (/^Product photo of /i.test(img.getAttribute?.("alt") || "")) continue;
       const rect = img.getBoundingClientRect();
       const area = rect.width * rect.height;
       const url = photoSource(img);
-      if (url && rect.width > minSize && rect.height > minSize && area > bestArea) {
+      if (url && rect.width > 160 && rect.height > 160 && area > bestArea) {
         bestArea = area;
         best = url;
       }
     }
     return best;
   }
-  function galleryPhoto() {
-    const first = photoButtons()[0];
-    // Facebook can label the hero photo with an image description. In that
-    // layout the largest page image can belong to a recommendation. Use the
-    // smallest shared container of the carousel and its displayed photo.
-    for (
-      let root = first?.parentElement;
-      root && root !== document.body;
-      root = root.parentElement
-    ) {
-      if (root.contains(block)) break;
-      const tagged = photoSource(root.querySelector('img[alt^="Product photo of "]'));
-      const url = tagged || largestPhoto(root, 160);
+  function galleryPhoto(button) {
+    // Stop before reaching the details pane or a section with another listing.
+    for (let root = button.parentElement; root && root !== document.body; root = root.parentElement) {
+      if (root.contains(block) || root === photoScope) break;
+      if (
+        Array.from(root.querySelectorAll('a[href*="/marketplace/item/"]')).some(
+          (link) => itemId(link.pathname) !== listingId,
+        )
+      )
+        break;
+      const url = taggedPhoto(root) || largestCarouselPhoto(root);
       if (url) return url;
     }
     return "";
   }
+  function singlePhoto() {
+    const tagged = taggedPhoto(photoScope);
+    if (tagged) return tagged;
+    const canonical = document.querySelector('meta[property="og:url"]')?.content;
+    const preview = document.querySelector('meta[property="og:image"]')?.content;
+    if (!listingId || !canonical || !preview) return "";
+    try {
+      const url = new URL(canonical, document.location.href);
+      if (url.origin !== document.location.origin || itemId(url.pathname) !== listingId) return "";
+    } catch {
+      return "";
+    }
+    // The matching Marketplace permalink must advertise this image, and the
+    // image must also be present in the rendered listing itself.
+    return Array.from(photoScope.querySelectorAll("img")).some(
+      (image) =>
+        image.getBoundingClientRect().width > 160 &&
+        image.getBoundingClientRect().height > 160 &&
+        photoSource(image) === preview &&
+        !/^Product photo of /i.test(image.getAttribute("alt") || ""),
+    )
+      ? preview
+      : "";
+  }
   const buttons = photoButtons();
   const photoUrls = new Set();
   if (!buttons.length) {
-    const singlePhoto = () =>
-      photoSource(document.querySelector('img[alt^="Product photo of "]')) ||
-      largestPhoto(document, 320);
     let url = singlePhoto();
     const photoStart = Date.now();
     while (!url && Date.now() - photoStart < 9000) {
@@ -761,11 +809,12 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
       const btn = photoButtons().find((el) => el.getAttribute("aria-label") === label);
       if (!btn) continue;
       btn.click();
-      let url = galleryPhoto();
+      let url = galleryPhoto(btn);
       const clickStart = Date.now();
       while ((!url || url === previous) && Date.now() - clickStart < 8000) {
         await sleep(250);
-        url = galleryPhoto();
+        const current = photoButtons().find((el) => el.getAttribute("aria-label") === label);
+        url = current ? galleryPhoto(current) : "";
       }
       if (!url && !photoUrls.size) break;
       if (url) {
@@ -774,6 +823,9 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
       }
     }
   }
+
+  if (groupDetails && !photoUrls.size)
+    return { ...groupDetails, incomplete: true, unreadableReason: "photos_missing" };
 
   function mapCondition(raw) {
     const t = (raw || "").toLowerCase();
