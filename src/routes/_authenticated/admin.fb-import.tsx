@@ -51,6 +51,7 @@ import {
   setFacebookImportItemsCity,
   discardFacebookImportItem,
   getFacebookImportItems,
+  getHeldFacebookPhotoTargets,
   getFacebookImportProfiles,
   setFacebookImportSourceArchived,
   getFacebookRefreshTargets,
@@ -58,6 +59,7 @@ import {
   updateFacebookImportItem,
   type FbImportItem,
   type FbImportItemInput,
+  type FbRefreshTarget,
 } from "@/lib/fb-import.functions";
 import bookmarkletSource from "../../../tools/facebook-import-bookmarklet.js?raw";
 import { sellerShareUrl } from "@/lib/seller-share";
@@ -114,7 +116,223 @@ function ImportOrStoragePage() {
         <PhotoMigrationRunner />
       </main>
     );
+  if (new URLSearchParams(search).get("restore") === "photos") return <RestoreImportPhotos />;
   return <FbImportPage />;
+}
+
+type RecoveredPhotoListing = FbImportItemInput & { sourceProfileUrl: string };
+
+function scanHeldFacebookPhotos(targets: FbRefreshTarget[], progress: (message: string) => void) {
+  return new Promise<{ results: FbImportItemInput[]; unreadable: number }>((resolve, reject) => {
+    const requestId = crypto.randomUUID();
+    let timer: number;
+    function stop() {
+      window.clearTimeout(timer);
+      window.removeEventListener("message", receive);
+    }
+    function awaitActivity(timeout: number) {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        stop();
+        reject(
+          new Error("The importer stopped reporting progress. Check its status before retrying."),
+        );
+      }, timeout);
+    }
+    function receive(event: MessageEvent) {
+      if (
+        event.source !== window ||
+        event.origin !== window.location.origin ||
+        event.data?.requestId !== requestId
+      )
+        return;
+      const { type, results, unreadable, done, total, message, error } = event.data;
+      if (type === "gemlist-fb-refresh-progress" || type === "gemlist-fb-refresh-started") {
+        awaitActivity(90000);
+        if (message || typeof done === "number") progress(message || `Checked ${done} of ${total}`);
+      } else if (type === "gemlist-fb-refresh-result") {
+        stop();
+        if (error) reject(new Error(error));
+        else if (!Array.isArray(results))
+          reject(new Error("The importer did not return a scan result."));
+        else resolve({ results, unreadable });
+      }
+    }
+    window.addEventListener("message", receive);
+    awaitActivity(15000);
+    window.postMessage(
+      { type: "gemlist-ext-refresh", requestId, targets, restorePhotos: true },
+      window.location.origin,
+    );
+  });
+}
+
+function RestoreImportPhotos() {
+  const fetchTargets = useServerFn(getHeldFacebookPhotoTargets);
+  const stage = useImportStage();
+  const [payload, setPayload] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [result, setResult] = useState<string[]>([]);
+  const [progress, setProgress] = useState("");
+  const [candidates, setCandidates] = useState<RecoveredPhotoListing[]>([]);
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const scan = useMutation({
+    mutationFn: async () => {
+      const targets = await fetchTargets();
+      if (!targets.length) {
+        setProgress("No listings are on a Facebook photo hold.");
+        return;
+      }
+      setProgress(`Checking ${targets.length} original Facebook listings…`);
+      const { results } = await scanHeldFacebookPhotos(targets, setProgress);
+      const sources = new Map(targets.map((entry) => [entry.sourceUrl, entry]));
+      const recovered = results.flatMap((row) => {
+        const source = sources.get(row.sourceUrl);
+        if (
+          !source ||
+          row.unavailable ||
+          !row.photoUrls?.length ||
+          row.title?.trim().slice(0, 120) !== source.title
+        )
+          return [];
+        return [{ ...row, title: source.title, sourceProfileUrl: source.sourceProfileUrl }];
+      });
+      setCandidates(recovered);
+      setChecked({});
+      const unavailable = results.filter((row) => row.unavailable).length;
+      setProgress(
+        `${recovered.length} galleries ready to review · ${unavailable} unavailable · ${targets.length - recovered.length - unavailable} unresolved`,
+      );
+    },
+    onError: (error) =>
+      setProgress(error instanceof Error ? error.message : "The Facebook scan failed."),
+  });
+  const restore = useMutation({
+    mutationFn: async () => {
+      const rows = payload.trim()
+        ? (JSON.parse(payload) as RecoveredPhotoListing[])
+        : candidates.filter((item) => checked[item.sourceUrl]);
+      if (!confirmed || !Array.isArray(rows) || rows.length < 1 || rows.length > 75)
+        throw new Error("Confirm the verified sources and enter 1–75 listings.");
+      setResult([]);
+      for (const row of rows) {
+        try {
+          const response = await stage({
+            data: {
+              sourceProfileUrl: row.sourceProfileUrl,
+              mode: "restore_photos",
+              authorized: true,
+              items: [row],
+            },
+          });
+          const summary = response.updated === 1 ? "Restored" : "Held";
+          setResult((previous) => [...previous, `${summary} — ${row.title}`]);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Photo recovery failed.";
+          setResult((previous) => [
+            ...previous,
+            `Held — ${row?.title ?? "Unknown item"}. ${message}`,
+          ]);
+        }
+      }
+    },
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : "Invalid recovery data."),
+  });
+
+  return (
+    <main className="mx-auto max-w-[720px] space-y-4 px-4 py-10 sm:px-6">
+      <h1 className="text-[22px] font-semibold">Restore Facebook listing photos</h1>
+      <p className="text-sm text-muted-foreground">
+        Verify availability and compare the original gallery with each held listing before
+        restoring. Each entry needs the Facebook seller profile URL, listing URL, title, price in
+        cents, and photo URLs.
+      </p>
+      <button
+        type="button"
+        disabled={scan.isPending || restore.isPending}
+        onClick={() => scan.mutate()}
+        className="h-10 rounded-md border border-input px-3 text-sm font-semibold disabled:opacity-50"
+      >
+        Check held Facebook listings
+      </button>
+      {progress && (
+        <p aria-live="polite" className="text-sm">
+          {progress}
+        </p>
+      )}
+      {candidates.length > 0 && (
+        <div className="grid gap-3">
+          {candidates.map((item) => (
+            <section key={item.sourceUrl} className="grid gap-2 rounded-md border border-input p-3">
+              <label className="flex items-center gap-2 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  checked={Boolean(checked[item.sourceUrl])}
+                  onChange={(event) =>
+                    setChecked({ ...checked, [item.sourceUrl]: event.target.checked })
+                  }
+                />
+                {item.title}
+              </label>
+              <div className="flex gap-1 overflow-x-auto">
+                {item.photoUrls.map((url) => (
+                  <img
+                    key={url}
+                    src={url}
+                    alt={item.title}
+                    loading="lazy"
+                    className="h-24 w-24 shrink-0 rounded object-contain"
+                  />
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+      <form
+        className="grid gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          restore.mutate();
+        }}
+      >
+        <label className="grid gap-1 text-sm">
+          Manually verified listings (optional JSON)
+          <textarea
+            rows={8}
+            disabled={restore.isPending}
+            value={payload}
+            onChange={(event) => setPayload(event.target.value)}
+            className="rounded-md border border-input bg-background px-3 py-2 font-mono text-xs"
+          />
+        </label>
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={confirmed}
+            disabled={restore.isPending}
+            onChange={(event) => setConfirmed(event.target.checked)}
+          />
+          I verified each listing is available and these photos belong to it.
+        </label>
+        <button
+          type="submit"
+          disabled={!confirmed || restore.isPending || scan.isPending}
+          className="h-10 w-fit rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+        >
+          {restore.isPending ? "Restoring…" : "Restore verified listings"}
+        </button>
+      </form>
+      {result.length > 0 && (
+        <ul aria-live="polite" className="space-y-1 text-sm">
+          {result.map((message, index) => (
+            <li key={index}>{message}</li>
+          ))}
+        </ul>
+      )}
+    </main>
+  );
 }
 
 const conditions = [
@@ -1453,7 +1671,9 @@ function ReviewRow({
               </label>
               <p id={priceHintId} className="mt-1 text-[11px] text-muted-foreground">
                 {priceCents === 0
-                  ? item.itemDetails?.priceOnRequest === "true" ? "Call for price" : "Free"
+                  ? item.itemDetails?.priceOnRequest === "true"
+                    ? "Call for price"
+                    : "Free"
                   : "Enter 0 for Free"}
               </p>
             </div>
