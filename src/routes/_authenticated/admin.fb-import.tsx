@@ -1452,7 +1452,9 @@ function ReviewRow({
                 />
               </label>
               <p id={priceHintId} className="mt-1 text-[11px] text-muted-foreground">
-                {priceCents === 0 ? "Free" : "Enter 0 for Free"}
+                {priceCents === 0
+                  ? item.itemDetails?.priceOnRequest === "true" ? "Call for price" : "Free"
+                  : "Enter 0 for Free"}
               </p>
             </div>
             <label className="text-[11px] font-medium">

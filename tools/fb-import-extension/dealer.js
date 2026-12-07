@@ -171,6 +171,9 @@ function dealerExtractListingInPage(withPhotos) {
     },
   );
   const expected = (location.search.match(/^\?\/listing\/for-sale\/(\d+)/) || [])[1];
+  const schows = ["schows.com", "www.schows.com"].includes(location.hostname);
+  const priceText = document.querySelector(".listing-prices__retail-price")?.textContent.trim() || "";
+  const requestsPrice = /^(?:call (?:for|about) price|price (?:on|upon) request)$/i.test(priceText);
   // Only a top-level product for this ID: never a Recommended For You card.
   let product = structured.find(
     (d) =>
@@ -189,16 +192,13 @@ function dealerExtractListingInPage(withPhotos) {
       )
     )
       return { unavailable: true, sold: /has been sold/i.test(text.slice(0, 1500)) };
-    const priceText = document.querySelector(".listing-prices__retail-price")?.textContent || "";
-    if (/call (?:for|about) price|price (?:on|upon) request/i.test(priceText.trim()))
-      return { priceUnknown: true };
+    if (requestsPrice && !schows) return { priceUnknown: true };
 
     // Some Schow's equipment pages have no product schema. Require the
     // dealer's detail layout, a listing ID, and its displayed asking price.
-    const schows = ["schows.com", "www.schows.com"].includes(location.hostname);
     const title = document.querySelector("h1.detail__title")?.textContent.trim();
     const asking = priceText.trim().match(/^\$\s*([\d,]+(?:\.\d{2})?)$/)?.[1];
-    if (!schows || !expected || !title || !asking) return null;
+    if (!schows || !expected || !title || (!asking && !requestsPrice)) return null;
     product = {
       name: title,
       category: document.querySelector(".detail__category")?.textContent.trim() || "",
@@ -246,15 +246,14 @@ function dealerExtractListingInPage(withPhotos) {
     .filter(([key]) => key !== "Description")
     .map(([key, value]) => `${key}: ${value}`)
     .join("\n");
+  const priceOnRequest = schows && requestsPrice;
   const result = {
     title: product.name || document.querySelector("h1")?.textContent.trim() || "",
     description: [description, specText].filter(Boolean).join("\n\n").slice(0, 5000),
     priceCents:
-      offer.price !== undefined && Number.isFinite(price) && price > 0
-        ? Math.round(price * 100)
-        : null,
-    priceUnknown:
-      offer.price == null || offer.price === "" || !Number.isFinite(price) || price <= 0,
+      priceOnRequest ? 0 : Number.isFinite(price) && price > 0 ? Math.round(price * 100) : null,
+    priceOnRequest,
+    priceUnknown: !priceOnRequest && (!Number.isFinite(price) || price <= 0),
     dealerCondition: offered.itemCondition || specs.Condition || "",
     dealerCategory: category,
     city,
@@ -337,6 +336,7 @@ function dealerToImportItem(item) {
     title: String(item.title || "").slice(0, 120),
     description: item.description || "",
     priceCents: item.priceCents ?? 0,
+    ...(item.priceOnRequest ? { priceOnRequest: true } : {}),
     condition:
       /new/i.test(item.dealerCondition || "") && !/used/i.test(item.dealerCondition || "")
         ? "new_without_tags"
@@ -378,7 +378,7 @@ async function runDealer(tabId, catalog) {
   const usable = items.filter((i) => !i.unreadable && !i.unavailable && !i.priceUnknown);
   const skipped = items.length - usable.length;
   if (!usable.length)
-    throw new Error("No complete, priced listings could be read. Nothing was staged.");
+    throw new Error("No complete listings could be read. Nothing was staged.");
   await deliverImport(
     tabId,
     say,
@@ -390,7 +390,7 @@ async function runDealer(tabId, catalog) {
     },
     skipped
       ? [
-          `${skipped} unavailable, rental-only, call-for-price or unreadable listing(s) skipped — no $0 placeholders; check these on the dealer site`,
+          `${skipped} unavailable, rental-only or unreadable listing(s) skipped; check these on the dealer site`,
         ]
       : [],
   );

@@ -250,7 +250,7 @@ function product(listing: ClassifiedDetail, url: string): JsonLd {
     sku: listing.listingNumber ?? undefined,
     brand: listing.catalogBrand ? { "@type": "Brand", name: listing.catalogBrand } : undefined,
     itemCondition: itemCondition(listing.condition),
-    offers: offer(listing, url),
+    offers: dealerContactPriceLabel(listing) ? undefined : offer(listing, url),
   });
 }
 
