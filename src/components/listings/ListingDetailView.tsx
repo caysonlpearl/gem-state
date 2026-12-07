@@ -265,12 +265,11 @@ function SellerCard({ listing }: { listing: ClassifiedDetail }) {
           <p className="font-semibold text-primary">
             Dealer inventory · {listing.dealer.displayName} <VerifiedDealerBadge size={16} />
           </p>
-          <p className="mt-0.5 text-muted-foreground">
-            Verified dealership attribution for this listing
-            {listing.dealer.city
-              ? ` · ${listing.dealer.city}${listing.dealer.state ? `, ${listing.dealer.state}` : ""}`
-              : ""}
-          </p>
+          {listing.dealer.city ? (
+            <p className="mt-0.5 text-muted-foreground">
+              {[listing.dealer.city, listing.dealer.state].filter(Boolean).join(", ")}
+            </p>
+          ) : null}
         </div>
       ) : null}
       {listing.dealer?.address && (
