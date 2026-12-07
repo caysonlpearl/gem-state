@@ -625,10 +625,103 @@ function parseVirtualShowroomInventory(input: string, mapping: InventoryMapping)
   };
 }
 
+const dealerOnConditions = new Map([
+  ["n", "new"],
+  ["new", "new"],
+  ["u", "used"],
+  ["used", "used"],
+]);
+
+function parseDealerOnInventory(input: string, mapping: InventoryMapping) {
+  const lines = input.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const firstRecord = lines.slice(1).find((line) => line.trim());
+  // DealerOn wraps each field in two apostrophes in this export. Preserve
+  // commas and literal double quotes inside fields before standard CSV parsing.
+  const parsed = firstRecord?.startsWith("''")
+    ? parseCsv(
+        [
+          lines[0],
+          ...lines.slice(1).map((line, index) => {
+            if (!line.trim()) return "";
+            if (!line.startsWith("''") || !line.endsWith("''"))
+              throw new Error(`DealerOn export row ${index + 2} has invalid field wrapping.`);
+            return line
+              .slice(2, -2)
+              .split("'',''")
+              .map((value) => `"${value.replace(/"/g, '""')}"`)
+              .join(",");
+          }),
+        ].join("\n"),
+        { strictColumns: true },
+      )
+    : parseCsv(input, { strictColumns: true });
+  const required = [
+    "DealerId",
+    "Vin",
+    "StockNumber",
+    "Type",
+    "Year",
+    "Make",
+    "Model",
+    "InternetPrice",
+  ];
+  if (required.some((column) => !parsed.headers.includes(column)))
+    throw new Error("DealerOn export is missing required columns.");
+  if (
+    !mapping.__dealer_id ||
+    parsed.rows.some((row) => clean(row.DealerId) !== mapping.__dealer_id)
+  )
+    throw new Error("DealerOn export does not match the configured dealership.");
+
+  const rows = parsed.rows.map((row, index) => {
+    const type = clean(row.Type).toLowerCase();
+    const condition = dealerOnConditions.get(type);
+    if (!condition) throw new Error(`DealerOn export row ${index + 2} has an unknown condition.`);
+
+    // Prefer the actual unit photos. The vendor's first or stock photos cover
+    // units for which it supplied no gallery.
+    const originalPhotos = splitPhotos(clean(row.OriginalPhotos));
+    const photos = originalPhotos.length
+      ? originalPhotos
+      : splitPhotos([row.FirstImage, row.StockPhotos].filter(Boolean).join("|"));
+    return {
+      source_record_key: clean(row.Vin).toUpperCase(),
+      stock_number: clean(row.StockNumber),
+      vin: clean(row.Vin),
+      make: clean(row.Make),
+      model: clean(row.Model),
+      year: clean(row.Year),
+      trim: clean(row.Trim),
+      price: clean(row.InternetPrice),
+      msrp: clean(row.Msrp).replace(/[$,\s]/g, ""),
+      condition,
+      certified: clean(row.Certified),
+      status: "active",
+      city: clean(mapping.__dealer_city),
+      state: clean(mapping.__dealer_state),
+      postal_code: clean(mapping.__dealer_postal_code),
+      mileage: clean(row.Mileage),
+      body_style: clean(row.BodyStyle) || clean(row.BodyType),
+      transmission: clean(row.Transmission),
+      drivetrain: clean(row.DriveTrain) || clean(row.DriveType),
+      fuel_type: clean(row.FuelType),
+      exterior_color: clean(row.ExteriorColor),
+      description: clean(row.Comments),
+      url: clean(row.VdpUrl),
+      photos: [...new Set(photos)].slice(0, 80).join("|"),
+    };
+  });
+  return {
+    ...normalizeInventoryRows(rows, {}, { allowUnpriced: true }),
+    headers: parsed.headers,
+  };
+}
+
 export function parseAndNormalizeInventoryCsv(
   input: string,
   mapping: InventoryMapping = {},
 ): InventoryParseResult {
+  if (mapping.__provider === "dealeron") return parseDealerOnInventory(input, mapping);
   if (mapping.__provider === "virtualshowroom_cycletrader")
     return parseVirtualShowroomInventory(input, mapping);
   const parsed = parseCsv(input);
