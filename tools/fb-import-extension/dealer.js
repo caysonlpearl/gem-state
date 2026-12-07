@@ -172,7 +172,7 @@ function dealerExtractListingInPage(withPhotos) {
   );
   const expected = (location.search.match(/^\?\/listing\/for-sale\/(\d+)/) || [])[1];
   // Only a top-level product for this ID: never a Recommended For You card.
-  const product = structured.find(
+  let product = structured.find(
     (d) =>
       /^(Vehicle|Product)$/.test(d?.["@type"]) &&
       String(
@@ -192,7 +192,18 @@ function dealerExtractListingInPage(withPhotos) {
     const priceText = document.querySelector(".listing-prices__retail-price")?.textContent || "";
     if (/call (?:for|about) price|price (?:on|upon) request/i.test(priceText.trim()))
       return { priceUnknown: true };
-    return null;
+
+    // Some Schow's equipment pages have no product schema. Require the
+    // dealer's detail layout, a listing ID, and its displayed asking price.
+    const schows = ["schows.com", "www.schows.com"].includes(location.hostname);
+    const title = document.querySelector("h1.detail__title")?.textContent.trim();
+    const asking = priceText.trim().match(/^\$\s*([\d,]+(?:\.\d{2})?)$/)?.[1];
+    if (!schows || !expected || !title || !asking) return null;
+    product = {
+      name: title,
+      category: document.querySelector(".detail__category")?.textContent.trim() || "",
+      offers: { price: asking },
+    };
   }
   const offer = product.offers || {};
   if (/soldout|outofstock|discontinued/i.test(offer.availability || ""))
@@ -210,16 +221,25 @@ function dealerExtractListingInPage(withPhotos) {
       : NaN;
   const address = offer.availableAtOrFrom?.address || {};
   const area = String(offer.areaServed || "");
-  const region = address.addressRegion || "";
-  const locationLabel =
-    document.querySelector(".detail__machine-location a")?.getAttribute("aria-label") || "";
-  const street = String(address.streetAddress || "").trim();
-  const displayedCity =
-    street && locationLabel.startsWith(street)
-      ? locationLabel.slice(street.length).split(",")[0].trim()
-      : "";
+  const locationLink = document.querySelector(".detail__machine-location a");
+  const locationLabel = locationLink?.getAttribute("aria-label") || "";
+  const street = String(
+    address.streetAddress ||
+      document.querySelector(".detail__machine-location-address")?.textContent ||
+      "",
+  ).trim();
+  const displayed = locationLabel
+    .slice(street.length)
+    .trim()
+    .match(/^([^,]+),\s*(Idaho|Utah|Oregon|Washington|ID|UT|OR|WA)\s+\d{5}\b/i);
+  const region = address.addressRegion || displayed?.[2] || "";
+  // Area text repeats the state for cities such as Idaho Falls.
+  const regionAt = region ? area.lastIndexOf(region) : -1;
   const city =
-    address.addressLocality || (region ? area.split(region)[0].trim() : "") || displayedCity;
+    address.addressLocality ||
+    (regionAt > 0 ? area.slice(0, regionAt).replace(/,\s*$/, "").trim() : "") ||
+    displayed?.[1]?.trim() ||
+    "";
   const category = offered.category || "";
   const description = String(product.description || specs.Description || "");
   const specText = Object.entries(specs)
@@ -230,14 +250,17 @@ function dealerExtractListingInPage(withPhotos) {
     title: product.name || document.querySelector("h1")?.textContent.trim() || "",
     description: [description, specText].filter(Boolean).join("\n\n").slice(0, 5000),
     priceCents:
-      offer.price !== undefined && Number.isFinite(price) && price >= 0
+      offer.price !== undefined && Number.isFinite(price) && price > 0
         ? Math.round(price * 100)
         : null,
-    priceUnknown: offer.price == null || offer.price === "" || !Number.isFinite(price) || price < 0,
+    priceUnknown:
+      offer.price == null || offer.price === "" || !Number.isFinite(price) || price <= 0,
     dealerCondition: offered.itemCondition || specs.Condition || "",
     dealerCategory: category,
     city,
-    state: { Idaho: "ID", Utah: "UT", Oregon: "OR", Washington: "WA" }[region] || region,
+    state:
+      { IDAHO: "ID", UTAH: "UT", OREGON: "OR", WASHINGTON: "WA" }[region.toUpperCase()] ||
+      region.toUpperCase(),
     vehicle: {
       year: Number(offered.vehicleModelDate || specs.Year) || null,
       make: offered.manufacturer || product.brand?.name || specs.Manufacturer || "",
@@ -301,6 +324,14 @@ function dealerCategorySlug(category = "", title = "", sourceUrl = "") {
   return typeof inferCategory === "function" ? inferCategory(title, "") : "general";
 }
 function dealerToImportItem(item) {
+  const catalogCategory = {
+    trucks: "cars-trucks",
+    trailers: "trailers",
+    construction: "industrial",
+    farm: "farm-garden",
+    powersports: "powersports",
+    attachments: "industrial",
+  }[item.dealerSection];
   return {
     sourceUrl: item.sourceUrl,
     title: String(item.title || "").slice(0, 120),
@@ -310,7 +341,8 @@ function dealerToImportItem(item) {
       /new/i.test(item.dealerCondition || "") && !/used/i.test(item.dealerCondition || "")
         ? "new_without_tags"
         : "used_good",
-    categorySlug: dealerCategorySlug(item.dealerCategory, item.title, item.sourceUrl),
+    categorySlug:
+      catalogCategory ?? dealerCategorySlug(item.dealerCategory, item.title, item.sourceUrl),
     subcategory: /^utility vehicles?$/i.test(String(item.dealerCategory || "").trim())
       ? "Side-by-side"
       : item.dealerCategory || "",

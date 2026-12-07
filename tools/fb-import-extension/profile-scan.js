@@ -161,6 +161,7 @@ async function collectSellerScan(profile, config, notify) {
         if (id)
           items.set(id, {
             ...item,
+            ...(dealer?.sections ? { dealerSection: kind } : {}),
             city: item.city || page.city || "",
             state: item.state || page.state || "",
           });

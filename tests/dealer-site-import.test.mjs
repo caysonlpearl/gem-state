@@ -29,7 +29,12 @@ function reader(data) {
     document: {
       body: { innerText: data.body || "" },
       querySelector(selector) {
-        if (selector === "h1") return { textContent: data.heading || "" };
+        if (selector === "h1" || selector === "h1.detail__title")
+          return { textContent: data.heading || "" };
+        if (selector === ".detail__category" && data.category)
+          return { textContent: data.category };
+        if (selector === ".detail__machine-location-address" && data.locationStreet)
+          return { textContent: data.locationStreet };
         if (selector === ".detail__machine-location a" && data.locationLabel)
           return { getAttribute: () => data.locationLabel };
         if (selector === ".listing-prices__retail-price" && data.priceText)
@@ -356,4 +361,27 @@ test("Schow’s detail uses the displayed machine city when structured location 
     ),
     { priceUnknown: true },
   );
+});
+
+test("Schow’s equipment with visible retail data imports when the page has no product schema", () => {
+  const url = "https://www.schows.com/inventory/?/listing/for-sale/255029679";
+  const run = reader({
+    url,
+    heading: "2023 JCB TM320S AGRI",
+    category: "Telehandlers",
+    locationStreet: "6754 W Overland Drive",
+    locationLabel: "6754 W Overland Drive Idaho Falls, Idaho 83402 (Opens in a new tab)",
+    priceText: "$175,000",
+    structured: [{ "@type": "WebPage" }],
+    specs: [
+      ["Condition", "Used"],
+      ["Hours", "1,400"],
+    ],
+  });
+  const row = run("dealerExtractListingInPage(true)");
+  assert.equal(row.city, "Idaho Falls");
+  assert.equal(row.state, "ID");
+  assert.equal(row.priceCents, 17500000);
+  assert.equal(row.dealerCategory, "Telehandlers");
+  assert.deepEqual(row.photoUrls, []);
 });
