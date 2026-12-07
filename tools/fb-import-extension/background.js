@@ -615,6 +615,8 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters) {
   const detailsIdx = lines.findIndex((l) => l === "Details" || vehicleHeading.test(l));
   const headerLines = detailsIdx >= 0 ? lines.slice(0, detailsIdx) : lines.slice(0, 6);
   if (headerLines.some((l) => /^sold$/i.test(l))) return { unavailable: true, sold: true };
+  if (headerLines.some((l) => /^(?:\$[\d,.]+\s+)?out of stock$/i.test(l)))
+    return { unavailable: true };
 
   const sourceCategories = [
     ...(document

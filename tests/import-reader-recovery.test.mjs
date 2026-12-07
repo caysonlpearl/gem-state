@@ -339,6 +339,12 @@ test("Facebook skips a train recommendation when the washer photo cannot be iden
   const matched = await c.extractListingDetailsInPage(true, ["111"]);
   assert.equal(matched.title, title.innerText);
   assert.deepEqual(Array.from(matched.photoUrls), [washer.src]);
+
+  block.innerText = block.innerText.replace("$100", "$100 Out of Stock");
+  const outOfStock = await c.extractListingDetailsInPage(true, ["111"]);
+  assert.equal(outOfStock.unavailable, true);
+  assert.equal(outOfStock.sold, undefined);
+  assert.equal(outOfStock.photoUrls, undefined);
 });
 
 test("Facebook group scans skip vehicles and seller refreshes still read them", async () => {
