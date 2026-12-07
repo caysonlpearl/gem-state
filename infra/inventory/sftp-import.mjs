@@ -7,6 +7,13 @@ import {
   recordsForDatabase,
 } from "../../src/lib/dealer-inventory.ts";
 
+export function isPinnedSftpCsvPath(path) {
+  const match = /^\/srv\/bluebird-sftp\/[a-z0-9_]+\/incoming\/[A-Za-z0-9_. -]+\.csv$/.exec(
+    path,
+  );
+  return match !== null && match[0] === path;
+}
+
 export async function readStableSftpFile(path, now = Date.now()) {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {

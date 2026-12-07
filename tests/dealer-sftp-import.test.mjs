@@ -9,7 +9,18 @@ import {
   readStableSftpFile,
   importSftpSource,
   inventoryDatabase,
+  isPinnedSftpCsvPath,
 } from "../infra/inventory/sftp-import.mjs";
+
+test("pinned SFTP CSV paths allow spaces in filenames and require a single incoming file", () => {
+  const folder = "/srv/bluebird-sftp/bbfeed_dealeron/incoming/";
+  assert.equal(isPinnedSftpCsvPath(folder + "Hansen Motor Co_Bluebird.csv"), true);
+  assert.equal(isPinnedSftpCsvPath(folder + "feed.csv"), true);
+  for (const invalid of ["../feed.csv", "subdir/feed.csv", "feed.csv\n", "feed.zip"]) {
+    assert.equal(isPinnedSftpCsvPath(folder + invalid), false);
+  }
+  assert.equal(isPinnedSftpCsvPath("/tmp/feed.csv"), false);
+});
 
 const mapping = { __provider: "overfuel", __dealer_id: "fixture-dealer" };
 const row = {
