@@ -676,6 +676,33 @@ async function extractListingDetailsInPage(withPhotos = true, groupPosters, rest
           link.innerText.trim(),
       )
       ?.innerText.trim();
+    if (restorePhotos) {
+      const itemHeading = [...block.querySelectorAll('h1, [role="heading"][aria-level="1"]')].find(
+        (heading) => heading.getClientRects().length && heading.innerText.trim() === title,
+      );
+      let availability = null;
+      for (
+        let header = itemHeading?.parentElement, step = 0;
+        header && step < 7;
+        header = header.parentElement, step++
+      ) {
+        const headingCount = header.querySelectorAll('h1, [role="heading"][aria-level="1"]').length;
+        const currentPath = document.location.pathname.replace(/\/$/, "");
+        const unrelatedListing = [...header.querySelectorAll('a[href*="/marketplace/item/"]')].some(
+          (link) => link.pathname.replace(/\/$/, "") !== currentPath,
+        );
+        if (headingCount !== 1 || unrelatedListing) break;
+        const text = header.innerText || "";
+        const titlePosition = text.indexOf(title);
+        if (titlePosition < 0) continue;
+        const label = text
+          .slice(titlePosition + title.length)
+          .split(/(?:^|\n)(?:Listed in|Details|About this vehicle|Seller information)\b/i)[0];
+        if (/out of stock|\bsold\b|\bpending\b/i.test(label)) return { unavailable: true };
+        if (/\bin stock\b/i.test(label)) availability = "in_stock";
+      }
+      if (!availability) return { incomplete: true, unreadableReason: "availability_unconfirmed" };
+    }
     groupDetails = {
       title,
       priceCents: /^free$/i.test(price)
