@@ -27,6 +27,7 @@ import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
+import { CaretDown } from "@phosphor-icons/react";
 
 import { dollarsToCents, formatClassifiedPrice } from "@/lib/classifieds-display";
 import { importedSubcategory, importSubcategoryField } from "@/lib/import-subcategories";
@@ -436,6 +437,8 @@ function ImportedSellers() {
     queryFn: () => fetchProfiles(),
   });
   const data = profilesQuery.data ?? [];
+  const activeCount = data.filter((profile) => !profile.archivedAt).length;
+  const removedCount = data.length - activeCount;
 
   const [extensionConnection, setExtensionConnection] = useState<ImportExtensionConnection>({
     status: "checking",
@@ -1087,227 +1090,244 @@ function ImportedSellers() {
           </ul>
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
-        <input
-          aria-label="Search imported sellers"
-          placeholder="Search seller or platform"
-          value={sellerSearch}
-          onChange={(e) => setSellerSearch(e.target.value)}
-          className="h-9 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-xs sm:max-w-xs"
-        />
-        <Button
-          variant={showRemoved ? "outline" : "secondary"}
-          size="sm"
-          onClick={() => setShowRemoved(false)}
-        >
-          Active imports ({data.filter((p) => !p.archivedAt).length})
-        </Button>
-        <Button
-          variant={showRemoved ? "secondary" : "outline"}
-          size="sm"
-          onClick={() => setShowRemoved(true)}
-        >
-          Removed imports ({data.filter((p) => p.archivedAt).length})
-        </Button>
-      </div>
-      {claims.isError && (
-        <p role="alert" className="p-4 text-xs">
-          Claim status could not load.{" "}
-          <button className="underline" onClick={() => void claims.refetch()}>
-            Retry
-          </button>
-        </p>
-      )}
-      <ul className="divide-y divide-border">
-        {data
-          .filter((p) => Boolean(p.archivedAt) === showRemoved)
-          .filter((p) => {
-            const claim = claims.data?.find(
-              (c) => queueProfileKey(c.profile) === queueProfileKey(p.sourceProfileUrl),
-            );
-            return `${claim?.name ?? p.sellerName ?? ""} ${claim?.username ?? ""} ${sourceSiteName(p.sourceProfileUrl)} ${p.sourceProfileUrl}`
-              .toLowerCase()
-              .includes(sellerSearch.toLowerCase());
-          })
-          .map((profile) => {
-            const claim = claims.data?.find(
-              (c) => queueProfileKey(c.profile) === queueProfileKey(profile.sourceProfileUrl),
-            );
-            const name =
-              claim?.name ||
-              profile.sellerName ||
-              sourceSiteName(profile.sourceProfileUrl) + " seller";
-            const days = Math.max(
-              0,
-              Math.floor((Date.now() - new Date(profile.lastStagedAt).getTime()) / DAY_MS),
-            );
-            return (
-              <li
-                key={profile.sourceProfileUrl}
-                className="relative px-4 py-3"
-                data-import-profile={profile.sourceProfileUrl}
-              >
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="min-w-0 flex-1 basis-52">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-semibold break-words">{name}</h3>
-                      {claim?.username && (
-                        <span className="text-[11px] text-muted-foreground">@{claim.username}</span>
-                      )}
-                      <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] text-muted-foreground">
-                        {sourceSiteName(profile.sourceProfileUrl)}
-                      </span>
-                      <span className="text-[11px] text-muted-foreground">
-                        {profile.archivedAt ? "Removed" : (claim?.status ?? "Not linked")}
-                        {profile.syncPaused && !profile.archivedAt ? " · Sync paused" : ""}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[11px] text-muted-foreground">
-                      {profile.publishedCount} live · {profile.offlineCount} offline ·{" "}
-                      {profile.openCount} pending review · refreshed{" "}
-                      {days === 0 ? "today" : `${days} days ago`}
-                    </p>
-                  </div>
-                  {profile.archivedAt ? (
-                    <Button
-                      size="sm"
-                      className="sm:mr-[128px]"
-                      variant="outline"
-                      disabled={archiveMutation.isPending}
-                      onClick={() =>
-                        archiveMutation.mutate({
-                          profile: profile.sourceProfileUrl,
-                          archived: false,
-                        })
-                      }
-                    >
-                      Restore import
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      className="sm:mr-[128px]"
-                      variant="outline"
-                      onClick={() => refreshMutation.mutate(profile.sourceProfileUrl)}
-                      disabled={
-                        !extensionReady ||
-                        !scanAuthorized ||
-                        refreshMutation.isPending ||
-                        !!runningImport ||
-                        profile.syncPaused
-                      }
-                    >
-                      Refresh
-                    </Button>
-                  )}
-                </div>
-                <details className="group mt-2 text-xs sm:mt-0">
-                  <summary className="w-fit cursor-pointer rounded-md border border-input bg-background px-3 py-1.5 font-medium hover:bg-secondary sm:absolute sm:top-3 sm:right-4">
-                    Manage seller
-                  </summary>
-                  <div className="mt-3 space-y-3 rounded-xl bg-secondary/40 p-3">
-                    {!profile.archivedAt && claims.isSuccess && (
-                      <SellerClaimControls
-                        seller={claim}
-                        profile={profile.sourceProfileUrl}
-                        name={name}
-                      />
-                    )}
-                    {claim?.expiresAt && claim.status === "Unclaimed" && (
-                      <p className="text-[11px] text-muted-foreground">
-                        Claim link expires {new Date(claim.expiresAt).toLocaleDateString()}
-                      </p>
-                    )}
-                    <div className="flex flex-wrap gap-2">
-                      {profile.sellerSlug && (
-                        <>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              void navigator.clipboard
-                                .writeText(sellerShareUrl(profile.sellerSlug!))
-                                .then(() => toast.success("Storefront link copied."))
-                                .catch(() => toast.error("Couldn't copy the link."))
-                            }
-                          >
-                            Copy storefront link
-                          </Button>
-                          <Button size="sm" variant="outline" asChild>
-                            <a
-                              href={`/sellers/${profile.sellerSlug}`}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              View storefront
-                            </a>
-                          </Button>
-                        </>
-                      )}
-                      <Button size="sm" variant="outline" asChild>
-                        <a href={profile.sourceProfileUrl} target="_blank" rel="noreferrer">
-                          Open source profile
-                        </a>
-                      </Button>
-                      {!profile.archivedAt && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="text-destructive"
-                          onClick={() => setConfirmRemove(profile.sourceProfileUrl)}
-                        >
-                          Remove import
-                        </Button>
-                      )}
-                    </div>
-                    {confirmRemove === profile.sourceProfileUrl && (
-                      <div
-                        role="alert"
-                        className="space-y-3 rounded-lg border border-border bg-background p-3"
-                      >
-                        <p>
-                          Remove {name} from imports and stop refreshing this source? Its{" "}
-                          {profile.openCount} pending items will be hidden. Published listings,
-                          seller accounts, claim links and buyer messages stay intact. You can
-                          restore the import at any time.
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            disabled={archiveMutation.isPending}
-                            onClick={() =>
-                              archiveMutation.mutate({
-                                profile: profile.sourceProfileUrl,
-                                archived: true,
-                              })
-                            }
-                          >
-                            Confirm remove import
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setConfirmRemove(null)}
-                          >
-                            Cancel
-                          </Button>
-                        </div>
+      <details className="group/seller-list">
+        <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-xs hover:bg-secondary/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary group-open/seller-list:border-b group-open/seller-list:border-border [&::-webkit-details-marker]:hidden">
+          <span className="font-semibold">Seller list</span>
+          {profilesQuery.isSuccess && (
+            <span className="text-muted-foreground">
+              {activeCount} active · {removedCount} removed
+            </span>
+          )}
+          <CaretDown
+            aria-hidden="true"
+            size={16}
+            className="ml-auto shrink-0 group-open/seller-list:rotate-180"
+          />
+        </summary>
+        <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
+          <input
+            aria-label="Search imported sellers"
+            placeholder="Search seller or platform"
+            value={sellerSearch}
+            onChange={(e) => setSellerSearch(e.target.value)}
+            className="h-9 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-xs sm:max-w-xs"
+          />
+          <Button
+            variant={showRemoved ? "outline" : "secondary"}
+            size="sm"
+            onClick={() => setShowRemoved(false)}
+          >
+            Active imports ({activeCount})
+          </Button>
+          <Button
+            variant={showRemoved ? "secondary" : "outline"}
+            size="sm"
+            onClick={() => setShowRemoved(true)}
+          >
+            Removed imports ({removedCount})
+          </Button>
+        </div>
+        {claims.isError && (
+          <p role="alert" className="p-4 text-xs">
+            Claim status could not load.{" "}
+            <button className="underline" onClick={() => void claims.refetch()}>
+              Retry
+            </button>
+          </p>
+        )}
+        <ul className="divide-y divide-border">
+          {data
+            .filter((p) => Boolean(p.archivedAt) === showRemoved)
+            .filter((p) => {
+              const claim = claims.data?.find(
+                (c) => queueProfileKey(c.profile) === queueProfileKey(p.sourceProfileUrl),
+              );
+              return `${claim?.name ?? p.sellerName ?? ""} ${claim?.username ?? ""} ${sourceSiteName(p.sourceProfileUrl)} ${p.sourceProfileUrl}`
+                .toLowerCase()
+                .includes(sellerSearch.toLowerCase());
+            })
+            .map((profile) => {
+              const claim = claims.data?.find(
+                (c) => queueProfileKey(c.profile) === queueProfileKey(profile.sourceProfileUrl),
+              );
+              const name =
+                claim?.name ||
+                profile.sellerName ||
+                sourceSiteName(profile.sourceProfileUrl) + " seller";
+              const days = Math.max(
+                0,
+                Math.floor((Date.now() - new Date(profile.lastStagedAt).getTime()) / DAY_MS),
+              );
+              return (
+                <li
+                  key={profile.sourceProfileUrl}
+                  className="relative px-4 py-3"
+                  data-import-profile={profile.sourceProfileUrl}
+                >
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="min-w-0 flex-1 basis-52">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-sm font-semibold break-words">{name}</h3>
+                        {claim?.username && (
+                          <span className="text-[11px] text-muted-foreground">
+                            @{claim.username}
+                          </span>
+                        )}
+                        <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] text-muted-foreground">
+                          {sourceSiteName(profile.sourceProfileUrl)}
+                        </span>
+                        <span className="text-[11px] text-muted-foreground">
+                          {profile.archivedAt ? "Removed" : (claim?.status ?? "Not linked")}
+                          {profile.syncPaused && !profile.archivedAt ? " · Sync paused" : ""}
+                        </span>
                       </div>
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        {profile.publishedCount} live · {profile.offlineCount} offline ·{" "}
+                        {profile.openCount} pending review · refreshed{" "}
+                        {days === 0 ? "today" : `${days} days ago`}
+                      </p>
+                    </div>
+                    {profile.archivedAt ? (
+                      <Button
+                        size="sm"
+                        className="sm:mr-[128px]"
+                        variant="outline"
+                        disabled={archiveMutation.isPending}
+                        onClick={() =>
+                          archiveMutation.mutate({
+                            profile: profile.sourceProfileUrl,
+                            archived: false,
+                          })
+                        }
+                      >
+                        Restore import
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        className="sm:mr-[128px]"
+                        variant="outline"
+                        onClick={() => refreshMutation.mutate(profile.sourceProfileUrl)}
+                        disabled={
+                          !extensionReady ||
+                          !scanAuthorized ||
+                          refreshMutation.isPending ||
+                          !!runningImport ||
+                          profile.syncPaused
+                        }
+                      >
+                        Refresh
+                      </Button>
                     )}
                   </div>
-                </details>
-              </li>
-            );
-          })}
-      </ul>
-      {profilesQuery.isSuccess && !data.some((p) => Boolean(p.archivedAt) === showRemoved) && (
-        <p className="p-4 text-xs text-muted-foreground">
-          {showRemoved
-            ? "No removed imports. Removed sources can be restored here."
-            : "No active imports."}
-        </p>
-      )}
+                  <details className="group mt-2 text-xs sm:mt-0">
+                    <summary className="w-fit cursor-pointer rounded-md border border-input bg-background px-3 py-1.5 font-medium hover:bg-secondary sm:absolute sm:top-3 sm:right-4">
+                      Manage seller
+                    </summary>
+                    <div className="mt-3 space-y-3 rounded-xl bg-secondary/40 p-3">
+                      {!profile.archivedAt && claims.isSuccess && (
+                        <SellerClaimControls
+                          seller={claim}
+                          profile={profile.sourceProfileUrl}
+                          name={name}
+                        />
+                      )}
+                      {claim?.expiresAt && claim.status === "Unclaimed" && (
+                        <p className="text-[11px] text-muted-foreground">
+                          Claim link expires {new Date(claim.expiresAt).toLocaleDateString()}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap gap-2">
+                        {profile.sellerSlug && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                void navigator.clipboard
+                                  .writeText(sellerShareUrl(profile.sellerSlug!))
+                                  .then(() => toast.success("Storefront link copied."))
+                                  .catch(() => toast.error("Couldn't copy the link."))
+                              }
+                            >
+                              Copy storefront link
+                            </Button>
+                            <Button size="sm" variant="outline" asChild>
+                              <a
+                                href={`/sellers/${profile.sellerSlug}`}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                View storefront
+                              </a>
+                            </Button>
+                          </>
+                        )}
+                        <Button size="sm" variant="outline" asChild>
+                          <a href={profile.sourceProfileUrl} target="_blank" rel="noreferrer">
+                            Open source profile
+                          </a>
+                        </Button>
+                        {!profile.archivedAt && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-destructive"
+                            onClick={() => setConfirmRemove(profile.sourceProfileUrl)}
+                          >
+                            Remove import
+                          </Button>
+                        )}
+                      </div>
+                      {confirmRemove === profile.sourceProfileUrl && (
+                        <div
+                          role="alert"
+                          className="space-y-3 rounded-lg border border-border bg-background p-3"
+                        >
+                          <p>
+                            Remove {name} from imports and stop refreshing this source? Its{" "}
+                            {profile.openCount} pending items will be hidden. Published listings,
+                            seller accounts, claim links and buyer messages stay intact. You can
+                            restore the import at any time.
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              variant="destructive"
+                              size="sm"
+                              disabled={archiveMutation.isPending}
+                              onClick={() =>
+                                archiveMutation.mutate({
+                                  profile: profile.sourceProfileUrl,
+                                  archived: true,
+                                })
+                              }
+                            >
+                              Confirm remove import
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setConfirmRemove(null)}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </details>
+                </li>
+              );
+            })}
+        </ul>
+        {profilesQuery.isSuccess && (showRemoved ? removedCount : activeCount) === 0 && (
+          <p className="p-4 text-xs text-muted-foreground">
+            {showRemoved
+              ? "No removed imports. Removed sources can be restored here."
+              : "No active imports."}
+          </p>
+        )}
+      </details>
     </section>
   );
 }
