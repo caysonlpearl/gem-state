@@ -1,6 +1,7 @@
 import { getPhotoStorageModule } from "./photo-storage-access";
 /* eslint-disable @typescript-eslint/no-explicit-any -- newly added migration */
 import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { canonicalSellerSourceProfile, validClaimToken, claimLinkStatus } from "./seller-claims";
 
@@ -263,109 +264,60 @@ export const updateMyImportSync = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+type ManagedInboxMessage = {
+  id: string;
+  body: string;
+  label: string;
+  createdAt: string;
+  attachmentUrl: string | null;
+};
+
+type ManagedInboxThread = {
+  id: string;
+  title: string;
+  sellerName: string;
+  lastActivityAt: string;
+  canReply: boolean;
+  legacy: boolean;
+  messages: ManagedInboxMessage[];
+};
+
+type ManagedInboxRow = Omit<ManagedInboxThread, "messages"> & {
+  messages: (Omit<ManagedInboxMessage, "attachmentUrl"> & { attachmentPath: string | null })[];
+};
+
 export const getManagedInbox = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .validator(z.object({ threadId: z.uuid().optional(), legacy: z.boolean().optional() }))
+  .handler(async ({ data, context }): Promise<ManagedInboxThread[]> => {
     await operator(context);
     const db = await admin();
-    const { data: sellers, error: sellerError } = await db
-      .from("managed_import_sellers")
-      .select("id,owner_user_id,display_name,source_profile_url")
-      .is("claimed_at", null);
-    if (sellerError) throw new Error(sellerError.message);
-    if (!sellers?.length) return [];
-    const { data: items } = await db
-      .from("fb_marketplace_import_items")
-      .select("listing_id,source_profile_url")
-      .in(
-        "source_profile_url",
-        sellers.map((s: any) => s.source_profile_url),
-      )
-      .not("listing_id", "is", null);
-    if (!items?.length) return [];
-    const { data: threads, error } = await db
-      .from("conversations")
-      .select(
-        "id,listing_id,last_message_at,asks(products(name)),conversation_messages(id,sender_id,body,sender_label,attachment_path,created_at)",
-      )
-      .in(
-        "listing_id",
-        items.map((i: any) => i.listing_id),
-      )
-      .in(
-        "seller_id",
-        sellers.map((s: any) => s.owner_user_id),
-      )
-      .order("last_message_at", { ascending: false })
-      .limit(100);
-    if (error) throw new Error(error.message);
-    const { data: inquiries } = await db
-      .from("listing_inquiries")
-      .select("id,listing_id,buyer_name,message,created_at,status")
-      .neq("status", "closed")
-      .in(
-        "listing_id",
-        items.map((i: any) => i.listing_id),
-      )
-      .in(
-        "seller_id",
-        sellers.map((s: any) => s.owner_user_id),
-      )
-      .order("created_at", { ascending: false })
-      .limit(100);
-    const results = await Promise.all(
-      (threads ?? []).map(async (t: any) => {
-        const profile = items.find((i: any) => i.listing_id === t.listing_id)?.source_profile_url;
-        const s = sellers.find((s: any) => s.source_profile_url === profile);
-        const messages = await Promise.all(
-          (t.conversation_messages ?? [])
-            .sort((a: any, b: any) => a.created_at.localeCompare(b.created_at))
-            .map(async (m: any) => {
-              const signed = m.attachment_path
-                ? await db.storage
-                    .from("conversation-attachments")
-                    .createSignedUrl(m.attachment_path, 600)
-                : null;
-              return {
-                id: m.id,
-                body: m.body,
-                label:
-                  m.sender_label ?? (m.sender_id === s.owner_user_id ? s.display_name : "Buyer"),
-                createdAt: m.created_at,
-                attachmentUrl: signed?.data?.signedUrl ?? null,
-              };
-            }),
-        );
-        return {
-          id: t.id as string,
-          title: t.asks?.products?.name ?? "Listing",
-          sellerName: s.display_name as string,
-          messages,
-          legacy: false,
-        };
-      }),
-    );
-    for (const i of inquiries ?? []) {
-      const profile = items.find((x: any) => x.listing_id === i.listing_id)?.source_profile_url;
-      const s = sellers.find((x: any) => x.source_profile_url === profile);
-      results.push({
-        id: i.id,
-        title: "Listing inquiry",
-        sellerName: s.display_name,
-        messages: [
-          {
-            id: i.id,
-            body: i.message,
-            label: i.buyer_name,
-            createdAt: i.created_at,
-            attachmentUrl: null,
-          },
-        ],
-        legacy: true,
-      });
+    const { data: rows, error } = await db.rpc("read_managed_import_inbox", {
+      _actor: context.userId,
+      _thread: data.threadId ?? null,
+      _legacy: data.legacy ?? false,
+    });
+    if (error) {
+      console.error("Managed seller inbox query failed", error.code);
+      throw new Error("Could not load buyer conversations. Try again.");
     }
-    return results;
+    return Promise.all(
+      (rows as ManagedInboxRow[]).map(async ({ messages, ...thread }) => ({
+        ...thread,
+        messages: await Promise.all(
+          messages.map(async ({ attachmentPath, ...message }) => {
+            const signed = attachmentPath
+              ? await db.storage
+                  .from("conversation-attachments")
+                  .createSignedUrl(attachmentPath, 600)
+              : null;
+            return { ...message, attachmentUrl: signed?.data?.signedUrl ?? null };
+          }),
+        ),
+      })),
+    );
   });
+
 export const replyManagedConversation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { conversationId: string; body: string }) => ({
