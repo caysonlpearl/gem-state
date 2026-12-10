@@ -72,7 +72,7 @@ export function rvType(value: unknown) {
 }
 
 export function rvHasOdometer(type: string | undefined) {
-  return Boolean(type && /motorhome|camper van/i.test(type));
+  return Boolean(type && /motorhome|camper van/i.test(rvType(type) ?? type));
 }
 
 export function rvMakeName(make: string) {

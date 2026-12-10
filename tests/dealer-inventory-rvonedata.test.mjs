@@ -5,6 +5,7 @@ import {
   parseRvFilters,
   rvCatalogChoices,
   rvCatalogOptions,
+  rvHasOdometer,
   rvMakeKey,
 } from "../src/config/recreational-vehicles.ts";
 import { parseAndNormalizeInventoryXml } from "../src/lib/dealer-inventory.ts";
