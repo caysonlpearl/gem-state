@@ -1,3 +1,4 @@
+import { rvSpecs } from "@/config/recreational-vehicles";
 import {
   isPowersportsCategory,
   normalizePowersportsType,
@@ -70,6 +71,7 @@ function ItemField({
   value: string;
   set: (key: string, value: string) => void;
 }) {
+  const spec = rvSpecs.find(({ key }) => key === field.key);
   return (
     <label className="text-[12px] font-medium">
       {field.label}{" "}
@@ -91,6 +93,10 @@ function ItemField({
         </select>
       ) : (
         <input
+          type={spec ? "number" : "text"}
+          min={spec?.min}
+          max={spec?.max}
+          step={spec?.step}
           required={field.required}
           value={value}
           onChange={(event) => set(field.key, event.target.value)}

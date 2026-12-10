@@ -1,4 +1,5 @@
 /** Shared website/app browse input validation; no server or provider adapters. */
+import { parseRvFilters, type RvSpecFilters } from "../config/recreational-vehicles.ts";
 import { normalizeBrowsePage } from "./classifieds-pagination.ts";
 import { optionalNonNegativeNumber, optionalNonNegativeInteger } from "./classifieds-query.ts";
 import { normalizePetSpecies, normalizePetSubcategory } from "../config/pets.ts";
@@ -18,7 +19,7 @@ export const conditionValues = [
   "not_applicable",
 ] as const;
 
-export type ClassifiedBrowseInput = {
+export type ClassifiedBrowseInput = RvSpecFilters & {
   /** Store-client catalog boundary; normal website inventory is unaffected. */
   mobileCatalog?: boolean;
   /** Internal homepage read: keep the full mock catalog available for curation. */
@@ -220,6 +221,7 @@ export const normalizeClassifiedBrowseInput = (
   engineCcMax: integerNum(input?.engineCcMax),
   engineHoursMax: num(input?.engineHoursMax),
   seatsMin: integerNum(input?.seatsMin),
+  ...parseRvFilters(input?.category === "rvs-campers" ? input : undefined),
   yearMin: integerNum(input?.yearMin),
   yearMax: integerNum(input?.yearMax),
   mileageMax: integerNum(input?.mileageMax),

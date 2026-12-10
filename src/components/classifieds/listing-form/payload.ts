@@ -1,3 +1,4 @@
+import { rvHasOdometer } from "@/config/recreational-vehicles";
 import { isPowersportsCategory, normalizePowersportsType } from "@/config/powersports";
 import { dollarsToCents, isMotorsCategory } from "@/lib/classifieds-display";
 import { isPetSubcategory, normalizePetSpecies, normalizePetSubcategory } from "@/config/pets";
@@ -54,20 +55,31 @@ export function buildVehicle(
 ): ClassifiedListingInput["vehicle"] | undefined {
   if (!isMotorsCategory(form.category)) return undefined;
   const powersports = isPowersportsCategory(form.category);
+  const rv = form.category === "rvs-campers";
+  const motorized = !rv || rvHasOdometer(form.itemDetails.itemType);
   return {
     make: form.make,
     model: form.model,
     year: Number(form.year),
     trim: form.trim || undefined,
-    mileage: powersports && form.mileage.trim() === "" ? undefined : Number(form.mileage),
+    mileage:
+      !motorized || ((rv || powersports) && !form.mileage.trim())
+        ? undefined
+        : Number(form.mileage),
     bodyStyle: (powersports
       ? normalizePowersportsType(form.itemDetails.itemType ?? "")
-      : form.bodyStyle) as NonNullable<ClassifiedListingInput["vehicle"]>["bodyStyle"],
-    transmission: form.transmission as NonNullable<
+      : rv
+        ? undefined
+        : form.bodyStyle) as NonNullable<ClassifiedListingInput["vehicle"]>["bodyStyle"],
+    transmission: (motorized ? form.transmission : undefined) as NonNullable<
       ClassifiedListingInput["vehicle"]
     >["transmission"],
-    drivetrain: form.drivetrain as NonNullable<ClassifiedListingInput["vehicle"]>["drivetrain"],
-    fuelType: form.fuelType as NonNullable<ClassifiedListingInput["vehicle"]>["fuelType"],
+    drivetrain: (motorized ? form.drivetrain : undefined) as NonNullable<
+      ClassifiedListingInput["vehicle"]
+    >["drivetrain"],
+    fuelType: (motorized ? form.fuelType : undefined) as NonNullable<
+      ClassifiedListingInput["vehicle"]
+    >["fuelType"],
     exteriorColor: form.exteriorColor || undefined,
     titleStatus: form.titleStatus as NonNullable<ClassifiedListingInput["vehicle"]>["titleStatus"],
     vin: form.vin || undefined,

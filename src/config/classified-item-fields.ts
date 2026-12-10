@@ -1,4 +1,5 @@
 import { powersportsTypesForCategory } from "./powersports.ts";
+import { normalizeRvSpecs, rvSpecs, rvType, rvTypes } from "./recreational-vehicles.ts";
 
 export type ClassifiedItemField = {
   key: string;
@@ -120,15 +121,7 @@ function powersportsItemFields(category: string): ClassifiedItemField[] {
 
 // Suggestions for browse. Sellers can still describe less common styles in their own words.
 export const recreationalSubtypeSuggestions: Record<string, readonly string[]> = {
-  "rvs-campers": [
-    "Motorhome",
-    "Camper van",
-    "Travel trailer",
-    "Fifth wheel",
-    "Toy hauler",
-    "Pop-up camper",
-    "Truck camper",
-  ],
+  "rvs-campers": rvTypes,
   trailers: [
     "Utility trailer",
     "Enclosed cargo trailer",
@@ -145,7 +138,10 @@ export const recreationalSubtypeSuggestions: Record<string, readonly string[]> =
 export const classifiedItemFields: Record<string, ClassifiedItemField[]> = {
   "cars-trucks": [{ key: "itemType", label: "Vehicle category" }],
   motorcycles: powersportsItemFields("motorcycles"),
-  "rvs-campers": [{ key: "itemType", label: "RV or camper type" }],
+  "rvs-campers": [
+    { key: "itemType", label: "RV type", options: rvTypes },
+    ...rvSpecs.map(({ key, label, unit }) => ({ key, label: unit ? `${label} (${unit})` : label })),
+  ],
   powersports: powersportsItemFields("powersports"),
   "auto-parts": [{ key: "itemType", label: "Part or accessory type" }],
   trailers: [{ key: "itemType", label: "Trailer type" }],
@@ -403,10 +399,15 @@ export function normalizeClassifiedItemDetails(
   value: Record<string, unknown> | null | undefined,
 ) {
   const allowed = new Set(fieldsForClassifiedItem(category).map((field) => field.key));
-  return Object.fromEntries(
+  const details = Object.fromEntries(
     Object.entries(value ?? {})
       .filter(([key, item]) => allowed.has(key) && typeof item === "string")
       .map(([key, item]) => [key, String(item).trim().slice(0, 200)])
       .filter(([, item]) => item),
   );
+  if (category !== "rvs-campers") return details;
+  const specs = normalizeRvSpecs(details);
+  for (const { key } of rvSpecs) delete details[key];
+  if (details.itemType) details.itemType = rvType(details.itemType) ?? details.itemType;
+  return { ...details, ...specs };
 }

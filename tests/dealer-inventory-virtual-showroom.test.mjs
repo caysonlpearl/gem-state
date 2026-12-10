@@ -26,7 +26,10 @@ test("Virtual Business 360 pipe-delimited RVs retain condition, type, model, and
   );
   assert.equal(inventorySnapshotRejection(result, 3), null);
   const [toyHauler, travelTrailer, camperVan] = result.records;
-  assert.equal(toyHauler.vehicleModel, "Tour 20X");
+  assert.equal(toyHauler.vehicleModel, "Tour");
+  assert.equal(toyHauler.vehicleTrim, "20X");
+  assert.equal(toyHauler.title, "2025 Example Tour 20X");
+  assert.equal(toyHauler.rawRecord.rvLength, undefined);
   assert.equal(toyHauler.description, "Garage | 12 feet\n\nNew tires");
   assert.equal(toyHauler.priceCents, 2000000);
   assert.equal(toyHauler.postalCode, "83406");
@@ -37,7 +40,7 @@ test("Virtual Business 360 pipe-delimited RVs retain condition, type, model, and
   for (const [record, subtype] of [
     [toyHauler, "Toy hauler"],
     [travelTrailer, "Travel trailer"],
-    [camperVan, "Camper van"],
+    [camperVan, "Class B motorhome"],
   ]) {
     assert.equal(record.rawRecord.category_slug, "rvs-campers");
     const card = dealerFeedClassification({
@@ -58,4 +61,19 @@ test("Virtual Business 360 export rejects a foreign dealer, unrecognized unit, o
   assert.throws(() => parse(fixture(1, "ATV", "New")), /unknown RV type/);
   assert.throws(() => parse(fixture(1, "Class B", "pending")), /unknown condition/);
   assert.throws(() => parse("1|Class B|Example"), /incorrect column count/);
+});
+
+test("Virtual Business 360 extracts labeled specs and retains zero slide-outs", () => {
+  const [record] = parse(
+    fixture(4, "Class C", "Used").replace(
+      "Garage | 12 feet",
+      "Exterior Length: 24 ft 6 in; Sleeps: 4; Slide-outs: 0; Dry weight: 6,400 lbs",
+    ),
+  ).records;
+  assert.equal(record.rawRecord.item_type, "Class C motorhome");
+  assert.equal(record.rawRecord.rvLength, "24.5");
+  assert.equal(record.rawRecord.rvSleeps, "4");
+  assert.equal(record.rawRecord.rvSlideOuts, "0");
+  assert.equal(record.rawRecord.rvDryWeight, "6400");
+  assert.equal(record.vehicleMileage, 142);
 });

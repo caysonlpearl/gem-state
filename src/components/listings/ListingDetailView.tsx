@@ -1,3 +1,4 @@
+import { rvHasOdometer, rvSpecRows } from "@/config/recreational-vehicles";
 import { brand } from "@/config/brand";
 import { IdentityPeek } from "@/components/marketplace/IdentityPeek";
 import { CompareToggle } from "@/components/marketplace/Comparison";
@@ -1020,6 +1021,9 @@ function ListingDetailContent({
 
   const vehicle = listing.vehicle;
   const marketCheck = listing.externalVehicle;
+  const rv = listing.categorySlug === "rvs-campers";
+  const towableRv =
+    rv && listing.itemDetails?.itemType && !rvHasOdometer(listing.itemDetails.itemType);
   const isVehicle = Boolean(vehicle);
   const powersports = isPowersportsCategory(listing.categorySlug);
   const engineSize = listing.itemDetails?.engineCc ? `${listing.itemDetails.engineCc} cc` : null;
@@ -1037,11 +1041,12 @@ function ListingDetailContent({
   const specRows: [string, string][] = vehicle
     ? ([
         [
-          listing.itemDetails?.itemType ? "Vehicle type" : "Body style",
+          rv ? "RV type" : listing.itemDetails?.itemType ? "Vehicle type" : "Body style",
           listing.itemDetails?.itemType || vehicle.bodyStyle,
         ],
         ["Subtype", listing.itemDetails?.powersportsSubtype],
-        ["Trim", vehicle.trim],
+        [rv ? "Floorplan" : "Trim", vehicle.trim],
+        ...(rv ? rvSpecRows(listing.itemDetails) : []),
         ["Engine displacement", engineSize],
         ["Engine hours", engineHours],
         ["Seats", listing.itemDetails?.seats],
@@ -1253,7 +1258,7 @@ function ListingDetailContent({
                 </span>{" "}
                 {postedAge(listing.createdAt)}
               </span>
-              {vehicle?.mileage != null && (
+              {!towableRv && vehicle?.mileage != null && (
                 <span className="flex items-center gap-1.5">
                   <Gauge size={15} /> {formatMileage(vehicle.mileage)}
                 </span>
@@ -1326,7 +1331,7 @@ function ListingDetailContent({
                   icon={<span className="text-primary">#</span>}
                 />
               )}
-              {vehicle?.mileage != null && (
+              {!towableRv && vehicle?.mileage != null && (
                 <QuickFact
                   label="Mileage"
                   value={formatMileage(vehicle.mileage) ?? "Not listed"}
@@ -1518,7 +1523,7 @@ function ListingDetailContent({
             <VehiclePriceInsight key={listing.id} listingId={listing.id} />
           ) : null}
 
-          {!powersports && listing.itemDetails?.itemType !== "Motorcycle trailer" && (
+          {!towableRv && !powersports && listing.itemDetails?.itemType !== "Motorcycle trailer" && (
             <VehicleHistoryCard vehicle={vehicle} />
           )}
 

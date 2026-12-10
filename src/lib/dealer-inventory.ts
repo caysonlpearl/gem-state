@@ -1,4 +1,5 @@
 import { dealerRvSubtype } from "./dealer-rv-types.ts";
+import { normalizeRvSpecs, rvHasOdometer } from "../config/recreational-vehicles.ts";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import {
   categoryForPowersportsType,
@@ -597,12 +598,29 @@ function parseVirtualShowroomInventory(input: string, mapping: InventoryMapping)
       .replace(/&amp;/gi, "&")
       .replace(/\n{3,}/g, "\n\n")
       .trim();
+    const exactModel = clean(row.model);
+    const dimensions = description.match(
+      /\b(?:overall|exterior) length\s*:?\s*(\d{1,2})\s*(?:ft|feet|['′])(?:\s*(\d{1,2})\s*(?:in|["″]))?/i,
+    );
+    const specs = normalizeRvSpecs({
+      rvLength: dimensions ? Number(dimensions[1]) + Number(dimensions[2] ?? 0) / 12 : undefined,
+      rvSleeps: description.match(/\bsleeps\s*:?\s*(\d+)\b/i)?.[1],
+      rvSlideOuts: description.match(/\bslide[ -]?outs?\s*:?\s*(\d+)\b/i)?.[1],
+      rvDryWeight: description.match(
+        /\b(?:dry weight|UVW)\s*:?\s*([\d,]+)\s*(?:lb\b|lbs\b|pounds?\b)/i,
+      )?.[1],
+    });
+    const floorplan = exactModel.match(
+      /^(.+?)\s+((?=[a-z\d-]*\d)(?=[a-z\d-]*[a-z])[a-z\d-]{3,})$/i,
+    );
     return {
       source_record_key: clean(row.uniqueadindentifier),
       stock_number: clean(row.stocknumber),
       vin: clean(row.vinnumber),
       make: clean(row.manufacturer),
-      model: clean(row.model),
+      title: [clean(row.year), clean(row.manufacturer), exactModel].filter(Boolean).join(" "),
+      model: floorplan?.[1] ?? exactModel,
+      trim: floorplan?.[2] ?? "",
       year: clean(row.year),
       price: clean(row.price),
       condition,
@@ -610,10 +628,11 @@ function parseVirtualShowroomInventory(input: string, mapping: InventoryMapping)
       city: clean(row.dealercity),
       state: clean(row.dealerstate),
       postal_code: clean(row.dealerpostalcode).replace(/^(\d{5})-\d{4}$/, "$1"),
-      mileage: itemType === "Motorhome" || itemType === "Camper van" ? clean(row.miles) : "",
+      mileage: rvHasOdometer(itemType) ? clean(row.miles) : "",
       body_style: clean(row.categoryname),
       category_slug: "rvs-campers",
       item_type: itemType,
+      ...specs,
       url: clean(row.itemurl),
       description,
       photos: [...new Set(photos)].join("|"),
@@ -899,6 +918,14 @@ function parseRvOneDataInventory(input: string, mapping: InventoryMapping): Inve
       .replace(/\n{3,}/g, "\n\n")
       .trim();
     const url = field(unit, "itemDetailUrl");
+    const properties = unit.properties as XmlNode | undefined;
+    const lengthInches = Number(field(properties, "length"));
+    const specs = normalizeRvSpecs({
+      rvLength: lengthInches > 0 ? lengthInches / 12 : undefined,
+      rvSleeps: field(properties, "sleeps"),
+      rvSlideOuts: field(properties, "slideCount"),
+      rvDryWeight: field(properties, "dryWeight"),
+    });
     return {
       source_record_key: id,
       stock_number: field(unit, "stockNumber"),
@@ -913,9 +940,13 @@ function parseRvOneDataInventory(input: string, mapping: InventoryMapping): Inve
       city: field(location, "city"),
       state: field(location, "state"),
       postal_code: field(location, "zip"),
+      mileage: rvHasOdometer(itemType)
+        ? field(properties, "mileage") || field(properties, "miles")
+        : "",
       body_style: bodyStyle,
       category_slug: "rvs-campers",
       item_type: itemType,
+      ...specs,
       url: /^https:\/\//i.test(url) ? url : "",
       description: description || pitch,
       photos: [...new Set(photos)].slice(0, 80).join("|"),

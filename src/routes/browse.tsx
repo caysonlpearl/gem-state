@@ -1,3 +1,11 @@
+import {
+  parseRvFilters,
+  rvCatalogChoices,
+  rvHasOdometer,
+  rvSpecFilterKeys,
+  rvTypes,
+  type RvCatalogOption,
+} from "@/config/recreational-vehicles";
 import { FirearmsConsentDialog } from "@/components/FirearmsConsentDialog";
 import {
   HomesFilterPage,
@@ -5,6 +13,8 @@ import {
   InlineLocationFilter,
   JobSelect,
   JobsFilterPage,
+  RvSpecificationFields,
+  rvFilterDraft,
   ServiceCategory,
   ServicesFilterPage,
   VehicleCheckboxList,
@@ -127,6 +137,8 @@ import { toast } from "sonner";
 
 type VehicleHeroFilter =
   | "makeModel"
+  | "rvType"
+  | "rvSpecs"
   | "powersportsType"
   | "powersportsSubtype"
   | "year"
@@ -628,6 +640,7 @@ function Browse() {
       engineCcMax: undefined,
       engineHoursMax: undefined,
       seatsMin: undefined,
+      ...parseRvFilters(undefined),
       yearMin: undefined,
       yearMax: undefined,
       mileageMax: undefined,
@@ -938,6 +951,7 @@ function Browse() {
             search={search}
             resultCount={result.total}
             powersportsCatalog={result.powersportsCatalog}
+            rvCatalog={result.rvCatalog}
             activeFilterCount={activeFilterCount}
             term={term}
             onTermChange={setTerm}
@@ -3008,6 +3022,7 @@ function VehicleBrowseHero({
   search,
   resultCount,
   powersportsCatalog,
+  rvCatalog = [],
   activeFilterCount,
   term,
   onTermChange,
@@ -3019,6 +3034,7 @@ function VehicleBrowseHero({
   search: Search;
   resultCount: number;
   powersportsCatalog?: PowersportsCatalogOption[];
+  rvCatalog?: RvCatalogOption[];
   activeFilterCount: number;
   term: string;
   onTermChange: (value: string) => void;
@@ -3057,7 +3073,10 @@ function VehicleBrowseHero({
   const automotive =
     !commercial && ((!recreational && !search.category) || search.category === "cars-trucks");
   const parts = search.category === "auto-parts";
-  const hasMileage = automotive || commercial || powersports || search.category === "rvs-campers";
+  const rv = search.category === "rvs-campers";
+  const rvTypeValue = search.itemDetailValue;
+  const hasMileage =
+    automotive || commercial || powersports || (rv && (!rvTypeValue || rvHasOdometer(rvTypeValue)));
   const selectedPowersportsType = normalizePowersportsType(search.powersportsType ?? "");
   const vehicleTypeLabel = vehicleTypeOptions.find(
     (option) => option.value === search.category,
@@ -3102,6 +3121,7 @@ function VehicleBrowseHero({
   };
 
   const quickFilters: { key: VehicleHeroFilter; label: string }[] = [
+    ...(rv ? [{ key: "rvType" as const, label: rvTypeValue ?? "RV type" }] : []),
     ...(!parts
       ? ([
           { key: "makeModel", label: makeModelLabel },
@@ -3135,6 +3155,7 @@ function VehicleBrowseHero({
       : []),
   ];
   const additionalFilters: { key: VehicleHeroFilter; label: string }[] = [
+    ...(rv ? [{ key: "rvSpecs" as const, label: "RV specifications" }] : []),
     ...(selectedPowersportsType
       ? [{ key: "powersportsSubtype" as const, label: search.powersportsSubtype ?? "Subtype" }]
       : []),
@@ -3159,8 +3180,36 @@ function VehicleBrowseHero({
 
   function filterPanel(filter: VehicleHeroFilter) {
     switch (filter) {
+      case "rvType":
+        return (
+          <InlineSingleFilter
+            label="RV type"
+            value={rvTypeValue}
+            options={[
+              { value: "", label: "All RV types" },
+              ...rvTypes.map((type) => ({ value: type, label: type })),
+            ]}
+            onApply={(value) => {
+              if (value === (rvTypeValue ?? "")) return setExpandedFilter(null);
+              const mileageApplies = !value || rvHasOdometer(value);
+              applyInlineFilter({
+                itemDetailKey: value ? "itemType" : undefined,
+                itemDetailValue: value || undefined,
+                make: undefined,
+                model: undefined,
+                trim: undefined,
+                mileageBands: mileageApplies ? search.mileageBands : undefined,
+                mileageMax: mileageApplies ? search.mileageMax : undefined,
+              });
+            }}
+          />
+        );
+      case "rvSpecs":
+        return <InlineRvSpecs search={search} onApply={applyInlineFilter} />;
       case "makeModel":
-        return automotive ? (
+        return rv ? (
+          <InlineRvCatalogFields search={search} catalog={rvCatalog} onApply={applyInlineFilter} />
+        ) : automotive ? (
           <InlineVehicleMakeModelFilter search={search} onApply={applyInlineFilter} />
         ) : (
           <InlineVehicleMakeModelFields
@@ -3214,6 +3263,15 @@ function VehicleBrowseHero({
             secondLabel="Year to"
             firstValue={search.yearMin}
             secondValue={search.yearMax}
+            suggestions={
+              rv
+                ? rvCatalogChoices(rvCatalog, {
+                    make: search.make,
+                    model: search.model,
+                    type: rvTypeValue,
+                  }).years
+                : undefined
+            }
             onApply={(first, second) => applyInlineFilter({ yearMin: first, yearMax: second })}
           />
         );
@@ -3320,6 +3378,10 @@ function VehicleBrowseHero({
 
   const filterIsActive = (key: VehicleHeroFilter) => {
     switch (key) {
+      case "rvType":
+        return Boolean(rvTypeValue);
+      case "rvSpecs":
+        return rvSpecFilterKeys.some((filter) => search[filter] != null);
       case "makeModel":
         return Boolean(search.make || search.model);
       case "year":
@@ -3670,6 +3732,87 @@ function InlineVehicleMakeModelFilter({
   );
 }
 
+function InlineRvCatalogFields({
+  search,
+  catalog,
+  onApply,
+}: {
+  search: Search;
+  catalog: RvCatalogOption[];
+  onApply: (patch: Partial<Search>) => void;
+}) {
+  const [make, setMake] = useState(search.make ?? "");
+  const [model, setModel] = useState(search.model ?? "");
+  const [trim, setTrim] = useState(search.trim ?? "");
+  const choices = rvCatalogChoices(catalog, {
+    make,
+    model,
+    type: search.itemDetailValue,
+    yearMin: search.yearMin,
+    yearMax: search.yearMax,
+  });
+  return (
+    <div className="w-full space-y-2.5">
+      <VehicleTextField
+        label="Make"
+        placeholder="Any make"
+        value={make}
+        onChange={(value) => {
+          setMake(value);
+          setModel("");
+          setTrim("");
+        }}
+        list="quick-rv-makes"
+        suggestions={choices.makes}
+      />
+      <VehicleTextField
+        label="Model / series"
+        placeholder="Any model / series"
+        value={model}
+        onChange={(value) => {
+          setModel(value);
+          setTrim("");
+        }}
+        list="quick-rv-models"
+        suggestions={choices.models}
+      />
+      <VehicleTextField
+        label="Floorplan"
+        placeholder="Any floorplan"
+        value={trim}
+        onChange={setTrim}
+        list="quick-rv-floorplans"
+        suggestions={choices.floorplans}
+      />
+      <InlineApplyButton
+        onClick={() =>
+          onApply({
+            make: make.trim() || undefined,
+            model: model.trim() || undefined,
+            trim: trim.trim() || undefined,
+          })
+        }
+      />
+    </div>
+  );
+}
+
+function InlineRvSpecs({
+  search,
+  onApply,
+}: {
+  search: Search;
+  onApply: (patch: Partial<Search>) => void;
+}) {
+  const [draft, setDraft] = useState(() => rvFilterDraft(search));
+  return (
+    <div className="space-y-2.5">
+      <RvSpecificationFields values={draft} onChange={setDraft} />
+      <InlineApplyButton onClick={() => onApply(parseRvFilters(draft))} />
+    </div>
+  );
+}
+
 function InlineVehicleMakeModelFields({
   search,
   catalog = [],
@@ -3791,6 +3934,7 @@ function InlineRangeFilter({
   secondValue,
   onApply,
   prefix = "",
+  suggestions,
 }: {
   firstLabel: string;
   secondLabel: string;
@@ -3798,6 +3942,7 @@ function InlineRangeFilter({
   secondValue: number | undefined;
   onApply: (first?: number, second?: number) => void;
   prefix?: string;
+  suggestions?: readonly string[];
 }) {
   const [first, setFirst] = useState(firstValue == null ? "" : String(firstValue));
   const [second, setSecond] = useState(secondValue == null ? "" : String(secondValue));
@@ -3830,6 +3975,7 @@ function InlineRangeFilter({
             value={first}
             onChange={(event) => setFirst(event.target.value)}
             placeholder={firstLabel}
+            list={suggestions ? "quick-rv-years" : undefined}
             className={`filter-input w-full ${prefix ? "pl-7" : ""}`}
           />
         </label>
@@ -3849,10 +3995,18 @@ function InlineRangeFilter({
             value={second}
             onChange={(event) => setSecond(event.target.value)}
             placeholder={secondLabel}
+            list={suggestions ? "quick-rv-years" : undefined}
             className={`filter-input w-full ${prefix ? "pl-7" : ""}`}
           />
         </label>
       </div>
+      {suggestions && (
+        <datalist id="quick-rv-years">
+          {suggestions.map((year) => (
+            <option key={year} value={year} />
+          ))}
+        </datalist>
+      )}
       <InlineApplyButton
         onClick={() => {
           const min = parse(first);
