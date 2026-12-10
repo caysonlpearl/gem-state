@@ -1,3 +1,8 @@
+import {
+  parseRvFilters,
+  rvSpecFilterKeys,
+  type RvSpecFilters,
+} from "../config/recreational-vehicles.ts";
 /** One website/app search contract. No router, server-function or tracking adapters. */
 import { normalizeBrowsePage } from "./classifieds-pagination.ts";
 import { isRecreationalVehicleCategory } from "../config/classifieds.ts";
@@ -31,7 +36,7 @@ export type PetMode = "landing" | "results";
 
 export type FirearmMode = "landing" | "results";
 
-export type Search = {
+export type Search = RvSpecFilters & {
   dealerSlug?: string | undefined;
   allCategories?: boolean | undefined;
   q?: string | undefined;
@@ -179,6 +184,7 @@ export const savedSearchFilterKeys: readonly (keyof Search)[] = [
   "engineCcMax",
   "engineHoursMax",
   "seatsMin",
+  ...rvSpecFilterKeys,
   "yearMin",
   "yearMax",
   "mileageMax",
@@ -407,6 +413,7 @@ export function inputFromSearch(search: Search): ClassifiedBrowseInput {
     engineCcMax: search.engineCcMax,
     engineHoursMax: search.engineHoursMax,
     seatsMin: search.seatsMin,
+    ...(search.category === "rvs-campers" && parseRvFilters(search)),
     yearMin: search.yearMin,
     yearMax: search.yearMax,
     mileageMax: mileageCeiling(search),
@@ -499,6 +506,7 @@ export const vehicleSearchKeys: readonly (keyof Search)[] = [
   "engineCcMax",
   "engineHoursMax",
   "seatsMin",
+  ...rvSpecFilterKeys,
   "yearMin",
   "yearMax",
   "mileageMax",
@@ -821,6 +829,7 @@ export function parseBrowseSearch(
     engineCcMax: integerParam(search, "engineCcMax"),
     engineHoursMax: numberParam(search, "engineHoursMax"),
     seatsMin: integerParam(search, "seatsMin"),
+    ...(search.category === "rvs-campers" && parseRvFilters(search)),
     yearMin: integerParam(search, "yearMin"),
     yearMax: integerParam(search, "yearMax"),
     mileageMax: integerParam(search, "mileageMax"),

@@ -1,3 +1,4 @@
+import { rvHasOdometer } from "@/config/recreational-vehicles";
 import {
   isPowersportsCategory,
   normalizePowersportsType,
@@ -18,6 +19,8 @@ export function VehicleFields({
   form: ListingFormState;
   set: (key: keyof ListingFormState, value: string) => void;
 }) {
+  const rv = form.category === "rvs-campers";
+  const motorized = !rv || rvHasOdometer(form.itemDetails.itemType);
   const powersports = isPowersportsCategory(form.category);
   const type = normalizePowersportsType(form.itemDetails.itemType ?? "");
   const types = type ? [type] : powersportsTypesForCategory(form.category);
@@ -25,6 +28,7 @@ export function VehicleFields({
     ? powersportsModels([form.make], types)
     : (vehicleModelsByMake[form.make] ?? []);
   const makes = powersports ? powersportsMakes(types) : vehicleOptions.makes;
+  const requireCarDetails = !rv && !powersports;
 
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -34,19 +38,19 @@ export function VehicleFields({
           required
           value={form.make}
           onChange={(event) => set("make", event.target.value)}
-          placeholder={powersports ? "Honda" : "Toyota"}
-          list="vehicle-make-options"
+          placeholder={rv ? "Keystone" : powersports ? "Honda" : "Toyota"}
+          list={rv ? undefined : "vehicle-make-options"}
           className={fieldClass}
         />
       </label>
       <label className="text-[12px] font-medium">
-        Model
+        {rv ? "Model / series" : "Model"}
         <input
           required
           value={form.model}
           onChange={(event) => set("model", event.target.value)}
-          placeholder={powersports ? "Pioneer 700" : "Tacoma"}
-          list="vehicle-model-options"
+          placeholder={rv ? "Cougar" : powersports ? "Pioneer 700" : "Tacoma"}
+          list={rv ? undefined : "vehicle-model-options"}
           className={fieldClass}
         />
       </label>
@@ -74,28 +78,31 @@ export function VehicleFields({
         />
       </label>
       <label className="text-[12px] font-medium">
-        Trim <span className="font-normal text-muted-foreground">(optional)</span>
+        {rv ? "Floorplan" : "Trim"}{" "}
+        <span className="font-normal text-muted-foreground">(optional)</span>
         <input
           value={form.trim}
           onChange={(event) => set("trim", event.target.value)}
-          placeholder={powersports ? "Deluxe" : "TRD Off-Road"}
+          placeholder={rv ? "30WFO" : powersports ? "Deluxe" : "TRD Off-Road"}
           className={fieldClass}
         />
       </label>
-      <label className="text-[12px] font-medium">
-        Mileage
-        <input
-          required={!powersports}
-          type="number"
-          min="0"
-          max="2000000"
-          value={form.mileage}
-          onChange={(event) => set("mileage", event.target.value)}
-          placeholder="85000"
-          className={`${fieldClass} numeric`}
-        />
-      </label>
-      {!powersports && (
+      {motorized && (
+        <label className="text-[12px] font-medium">
+          Mileage
+          <input
+            required={requireCarDetails}
+            type="number"
+            min="0"
+            max="2000000"
+            value={form.mileage}
+            onChange={(event) => set("mileage", event.target.value)}
+            placeholder="85000"
+            className={`${fieldClass} numeric`}
+          />
+        </label>
+      )}
+      {requireCarDetails && (
         <label className="text-[12px] font-medium">
           Body style
           <select
@@ -113,54 +120,60 @@ export function VehicleFields({
           </select>
         </label>
       )}
-      <label className="text-[12px] font-medium">
-        Drivetrain
-        <select
-          required={!powersports}
-          value={form.drivetrain}
-          onChange={(event) => set("drivetrain", event.target.value)}
-          className={fieldClass}
-        >
-          <option value="">Choose drivetrain</option>
-          {(powersports ? powersportsDriveTypes : vehicleOptions.drivetrains).map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="text-[12px] font-medium">
-        Transmission
-        <select
-          required={!powersports}
-          value={form.transmission}
-          onChange={(event) => set("transmission", event.target.value)}
-          className={fieldClass}
-        >
-          {powersports && <option value="">Not specified</option>}
-          {(powersports ? powersportsTransmissions : vehicleOptions.transmissions).map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="text-[12px] font-medium">
-        Fuel type
-        <select
-          required={!powersports}
-          value={form.fuelType}
-          onChange={(event) => set("fuelType", event.target.value)}
-          className={fieldClass}
-        >
-          {powersports && <option value="">Not specified</option>}
-          {vehicleOptions.fuelTypes.map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
-        </select>
-      </label>
+      {motorized && (
+        <>
+          <label className="text-[12px] font-medium">
+            Drivetrain
+            <select
+              required={requireCarDetails}
+              value={form.drivetrain}
+              onChange={(event) => set("drivetrain", event.target.value)}
+              className={fieldClass}
+            >
+              <option value="">Choose drivetrain</option>
+              {(powersports ? powersportsDriveTypes : vehicleOptions.drivetrains).map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-[12px] font-medium">
+            Transmission
+            <select
+              required={requireCarDetails}
+              value={form.transmission}
+              onChange={(event) => set("transmission", event.target.value)}
+              className={fieldClass}
+            >
+              {!requireCarDetails && <option value="">Not specified</option>}
+              {(powersports ? powersportsTransmissions : vehicleOptions.transmissions).map(
+                (option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
+          <label className="text-[12px] font-medium">
+            Fuel type
+            <select
+              required={requireCarDetails}
+              value={form.fuelType}
+              onChange={(event) => set("fuelType", event.target.value)}
+              className={fieldClass}
+            >
+              {!requireCarDetails && <option value="">Not specified</option>}
+              {vehicleOptions.fuelTypes.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
+      )}
       <label className="text-[12px] font-medium">
         Exterior color
         <select
@@ -179,12 +192,12 @@ export function VehicleFields({
       <label className="text-[12px] font-medium">
         Title status
         <select
-          required={!powersports}
+          required={requireCarDetails}
           value={form.titleStatus}
           onChange={(event) => set("titleStatus", event.target.value)}
           className={fieldClass}
         >
-          {powersports && <option value="">Not specified</option>}
+          {!requireCarDetails && <option value="">Not specified</option>}
           {vehicleOptions.titleStatuses.map((option) => (
             <option key={option} value={option}>
               {option}

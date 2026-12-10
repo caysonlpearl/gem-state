@@ -1,3 +1,4 @@
+import { rvSpecFilters, rvSpecFilterKeys } from "../config/recreational-vehicles.ts";
 import type { Search } from "./browse-search.ts";
 import { classifiedCategories, usStates, nearestClassifiedCity } from "../config/classifieds.ts";
 import { fieldsForClassifiedItem } from "../config/classified-item-fields.ts";
@@ -33,6 +34,7 @@ export function countActiveFilters(
       "engineCcMax",
       "engineHoursMax",
       "seatsMin",
+      ...rvSpecFilterKeys,
       "yearMin",
       "yearMax",
       "mileageMax",
@@ -113,6 +115,10 @@ export function activeFilterLabels(
     );
   if (motors) {
     if (search.trim) labels.push(search.trim);
+    for (const { key, label } of rvSpecFilters) {
+      const bound = search[key];
+      if (bound != null) labels.push(`${label} · ${bound.toLocaleString()}`);
+    }
     if (search.powersportsType) labels.push(search.powersportsType);
     if (search.powersportsSubtype) labels.push(search.powersportsSubtype);
     if (search.engineCcMin != null || search.engineCcMax != null)

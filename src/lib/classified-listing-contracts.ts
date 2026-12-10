@@ -1,4 +1,12 @@
 import {
+  normalizeRvSpecs,
+  rvHasOdometer,
+  rvMakeName,
+  rvSpecNumber,
+  rvSpecs,
+  rvType,
+} from "../config/recreational-vehicles.ts";
+import {
   isPowersportsCategory,
   powersportsTypeOptions,
   powersportsTypesForCategory,
@@ -223,6 +231,16 @@ export const classifiedListingSchema = z
               message: "Enter a valid number.",
             });
         }
+      } else if (listing.category === "rvs-campers") {
+        for (const spec of rvSpecs) {
+          const raw = listing.itemDetails?.[spec.key];
+          if (raw?.trim() && rvSpecNumber(raw, spec) == null)
+            context.addIssue({
+              code: "custom",
+              path: ["itemDetails", spec.key],
+              message: `Enter a valid ${spec.label.toLowerCase()}.`,
+            });
+        }
       } else {
         for (const key of [
           "mileage",
@@ -352,6 +370,30 @@ export const classifiedListingSchema = z
         ...located,
         itemDetails: { ...located.itemDetails, itemType: type },
         vehicle: { ...located.vehicle, make, model, trim: trim || undefined, bodyStyle: type },
+      };
+    }
+    if (located.category === "rvs-campers") {
+      const type = rvType(located.itemDetails?.itemType);
+      const motorized = !type || rvHasOdometer(type);
+      return {
+        ...located,
+        itemDetails: {
+          ...located.itemDetails,
+          ...normalizeRvSpecs(located.itemDetails),
+          ...(type ? { itemType: type } : {}),
+        },
+        vehicle: {
+          ...located.vehicle,
+          make: rvMakeName(located.vehicle.make),
+          ...(motorized
+            ? {}
+            : {
+                mileage: undefined,
+                transmission: undefined,
+                drivetrain: undefined,
+                fuelType: undefined,
+              }),
+        },
       };
     }
     const key = (value: string) => value.trim().toLowerCase();

@@ -1,4 +1,15 @@
 import {
+  parseRvFilters,
+  rvCatalogChoices,
+  rvCatalogOptions,
+  rvHasOdometer,
+  rvSpecFilters,
+  rvTypes,
+  type RvCatalogOption,
+  type RvSpecFilterKey,
+  type RvSpecFilters,
+} from "@/config/recreational-vehicles";
+import {
   isPowersportsCategory,
   normalizePowersportsType,
   powersportsMake,
@@ -51,6 +62,7 @@ export type BrowseFilterResult = {
   pageSize: number;
   incomplete?: boolean;
   powersportsCatalog?: PowersportsCatalogOption[];
+  rvCatalog?: RvCatalogOption[];
 };
 
 export const isPostalCode = (value: string) => /^\d{5}(?:-\d{4})?$/.test(value.trim());
@@ -1748,7 +1760,7 @@ export function VehicleResultsPage({
     (!search.category || search.category === "cars-trucks");
   const subtypeSuggestions = recreationalSubtypeSuggestions[search.category ?? ""];
   const parts = search.category === "auto-parts";
-  const hasMileage = automotive || commercial || powersports || search.category === "rvs-campers";
+  const rv = search.category === "rvs-campers";
   const scopeName = commercial
     ? "Industrial Vehicles"
     : (classifiedCategories.find((category) => category.slug === search.category)?.name ??
@@ -1761,6 +1773,9 @@ export function VehicleResultsPage({
   const [engineHoursMax, setEngineHoursMax] = useState(String(search.engineHoursMax ?? ""));
   const [seatsMin, setSeatsMin] = useState(String(search.seatsMin ?? ""));
   const [subtype, setSubtype] = useState(search.itemDetailValue ?? "");
+  const [rvDraft, setRvDraft] = useState(() => rvFilterDraft(search));
+  const hasMileage =
+    automotive || commercial || powersports || (rv && (!subtype || rvHasOdometer(subtype)));
   const [make, setMake] = useState(search.make ?? "");
   const [model, setModel] = useState(search.model ?? "");
   const [yearMin, setYearMin] = useState(search.yearMin == null ? "" : String(search.yearMin));
@@ -1790,6 +1805,13 @@ export function VehicleResultsPage({
   const [mapOpen, setMapOpen] = useState(false);
   const [pendingResultCount, setPendingResultCount] = useState<number | null>(null);
   const previewRequest = useRef(0);
+  const rvChoices = rvCatalogChoices(result.rvCatalog ?? rvCatalogOptions(result.listings), {
+    make,
+    model,
+    type: subtype,
+    yearMin: Number(yearMin),
+    yearMax: Number(yearMax),
+  });
   const selectedMakes = splitVehicleFilter(make);
   const availableModels = modelsForMakes(selectedMakes);
   const selectedType = normalizePowersportsType(powersportsType);
@@ -1834,6 +1856,7 @@ export function VehicleResultsPage({
   useEffect(() => {
     setTerm(search.q ?? "");
     setSubtype(search.itemDetailValue ?? "");
+    setRvDraft(rvFilterDraft(search));
     setPowersportsType(search.powersportsType ?? "");
     setPowersportsSubtype(search.powersportsSubtype ?? "");
     setTrim(search.trim ?? "");
@@ -1893,11 +1916,13 @@ export function VehicleResultsPage({
       engineCcMax: powersports ? integerValue(engineCcMax) : undefined,
       engineHoursMax: powersports ? numberValue(engineHoursMax) : undefined,
       seatsMin: powersports ? integerValue(seatsMin) : undefined,
+      ...parseRvFilters(rv ? rvDraft : undefined),
       yearMin: integerValue(yearMin),
       yearMax: integerValue(yearMax),
       priceMin: numberValue(priceMin),
       priceMax: numberValue(priceMax),
-      mileageBands: mileageBands || undefined,
+      mileageBands: hasMileage ? mileageBands || undefined : undefined,
+      mileageMax: hasMileage ? search.mileageMax : undefined,
       bodyStyle: powersports ? undefined : bodyStyle || undefined,
       condition: condition || undefined,
       fulfillment: fulfillment || undefined,
@@ -1948,6 +1973,8 @@ export function VehicleResultsPage({
   }, [
     loadPreview,
     subtype,
+    rvDraft,
+    hasMileage,
     trim,
     powersports,
     powersportsType,
@@ -2129,7 +2156,32 @@ export function VehicleResultsPage({
                 )}
               </VehicleFilterGroup>
             )}
-            {search.category && !powersports && (
+            {rv && (
+              <VehicleFilterGroup title="RV type">
+                <select
+                  aria-label="RV type"
+                  className="filter-input w-full"
+                  value={subtype}
+                  onChange={(event) => {
+                    const type = event.target.value;
+                    setSubtype(type);
+                    setMake("");
+                    setModel("");
+                    setTrim("");
+                    if (type && !rvHasOdometer(type)) setMileageBands("");
+                  }}
+                >
+                  <option value="">All RV types</option>
+                  {subtype && !rvTypes.some((type) => type === subtype) && (
+                    <option value={subtype}>{subtype}</option>
+                  )}
+                  {rvTypes.map((type) => (
+                    <option key={type}>{type}</option>
+                  ))}
+                </select>
+              </VehicleFilterGroup>
+            )}
+            {search.category && !powersports && !rv && (
               <VehicleFilterGroup title="Category details">
                 <VehicleTextField
                   label={subtypeField.label}
@@ -2154,19 +2206,27 @@ export function VehicleResultsPage({
                         setModel("");
                         setTrim("");
                       }}
-                      list={usePowersportsCatalog ? "powersports-makes" : undefined}
-                      suggestions={usePowersportsCatalog ? makeSuggestions : undefined}
+                      list={
+                        rv ? "rv-makes" : usePowersportsCatalog ? "powersports-makes" : undefined
+                      }
+                      suggestions={
+                        rv ? rvChoices.makes : usePowersportsCatalog ? makeSuggestions : undefined
+                      }
                     />
                     <VehicleTextField
-                      label="Model"
-                      placeholder="Any model"
+                      label={rv ? "Model / series" : "Model"}
+                      placeholder={rv ? "Any model / series" : "Any model"}
                       value={model}
                       onChange={(value) => {
                         setModel(value);
                         setTrim("");
                       }}
-                      list={usePowersportsCatalog ? "powersports-models" : undefined}
-                      suggestions={usePowersportsCatalog ? modelSuggestions : undefined}
+                      list={
+                        rv ? "rv-models" : usePowersportsCatalog ? "powersports-models" : undefined
+                      }
+                      suggestions={
+                        rv ? rvChoices.models : usePowersportsCatalog ? modelSuggestions : undefined
+                      }
                     />
                   </div>
                 </VehicleFilterGroup>
@@ -2197,8 +2257,8 @@ export function VehicleResultsPage({
                     onChange={setYearMin}
                     placeholder="From"
                     numeric
-                    list={powersports ? "powersports-years-from" : undefined}
-                    suggestions={powersports ? yearSuggestions : undefined}
+                    list={rv || powersports ? "vehicle-years-from" : undefined}
+                    suggestions={rv ? rvChoices.years : powersports ? yearSuggestions : undefined}
                   />
                   <VehicleTextField
                     label="Year to"
@@ -2206,21 +2266,21 @@ export function VehicleResultsPage({
                     onChange={setYearMax}
                     placeholder="To"
                     numeric
-                    list={powersports ? "powersports-years-to" : undefined}
-                    suggestions={powersports ? yearSuggestions : undefined}
+                    list={rv || powersports ? "vehicle-years-to" : undefined}
+                    suggestions={rv ? rvChoices.years : powersports ? yearSuggestions : undefined}
                   />
                 </div>
               </VehicleFilterGroup>
             )}
             {!parts && (
-              <VehicleFilterGroup title="Trim">
+              <VehicleFilterGroup title={rv ? "Floorplan" : "Trim"}>
                 <VehicleTextField
-                  label="Trim"
-                  placeholder="Any trim"
+                  label={rv ? "Floorplan" : "Trim"}
+                  placeholder={rv ? "Any floorplan" : "Any trim"}
                   value={trim}
                   onChange={setTrim}
                   list="vehicle-trims"
-                  suggestions={trimSuggestions}
+                  suggestions={rv ? rvChoices.floorplans : trimSuggestions}
                 />
               </VehicleFilterGroup>
             )}
@@ -2243,6 +2303,11 @@ export function VehicleResultsPage({
                 />
               </div>
             </VehicleFilterGroup>
+            {rv && (
+              <VehicleFilterGroup title="RV specifications">
+                <RvSpecificationFields values={rvDraft} onChange={setRvDraft} />
+              </VehicleFilterGroup>
+            )}
             {hasMileage && (
               <VehicleFilterGroup title="Mileage">
                 <VehicleSingleSelectList
@@ -2587,6 +2652,36 @@ export function VehicleSingleSelectList({
           </label>
         );
       })}
+    </div>
+  );
+}
+
+export function rvFilterDraft(filters: RvSpecFilters) {
+  return Object.fromEntries(
+    rvSpecFilters.map(({ key }) => [key, String(filters[key] ?? "")]),
+  ) as Record<RvSpecFilterKey, string>;
+}
+
+export function RvSpecificationFields({
+  values,
+  onChange,
+}: {
+  values: ReturnType<typeof rvFilterDraft>;
+  onChange: (values: ReturnType<typeof rvFilterDraft>) => void;
+}) {
+  return (
+    <div className="grid gap-2">
+      {rvSpecFilters.map(({ key, label, spec }) => (
+        <VehicleTextField
+          key={key}
+          label={label}
+          placeholder={label}
+          value={values[key]}
+          numeric
+          decimal={spec.step < 1}
+          onChange={(value) => onChange({ ...values, [key]: value })}
+        />
+      ))}
     </div>
   );
 }

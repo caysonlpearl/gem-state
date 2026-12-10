@@ -1,4 +1,11 @@
 import {
+  matchesRvSpecs,
+  rvCatalogOptions,
+  rvMakeKey,
+  rvSpecFilters,
+  type RvCatalogOption,
+} from "../config/recreational-vehicles.ts";
+import {
   isPowersportsCategory,
   matchesPowersportsDetails,
   powersportsCatalogOptions,
@@ -243,6 +250,7 @@ export type ClassifiedBrowseResult = {
   /** A bounded in-memory search omitted native rows; totals cover the pageable window only. */
   limitedResults?: boolean;
   powersportsCatalog?: PowersportsCatalogOption[];
+  rvCatalog?: RvCatalogOption[];
 };
 
 export type ClassifiedCategoryOption = {
@@ -1493,6 +1501,7 @@ function mockMatches(
   if (data.vehicleSection === "cars" && isCommercialTruck(listing)) return false;
   if (data.powersportsOnly && !isPowersportsCategory(listing.categorySlug)) return false;
   if (!matchesPowersportsDetails(firearmDetails ?? {}, data)) return false;
+  if (!matchesRvSpecs(firearmDetails, data)) return false;
   if (
     data.trim &&
     !filterValues(data.trim).some(
@@ -1500,7 +1509,14 @@ function mockMatches(
     )
   )
     return false;
-  if (data.make && !filterValues(data.make).includes(listing.vehicle?.make ?? "")) return false;
+  if (data.make) {
+    const make = listing.vehicle?.make ?? "";
+    const matches =
+      data.category === "rvs-campers"
+        ? filterValues(data.make).map(rvMakeKey).includes(rvMakeKey(make))
+        : filterValues(data.make).includes(make);
+    if (!matches) return false;
+  }
   if (data.model && !filterValues(data.model).includes(listing.vehicle?.model ?? "")) return false;
   if (data.yearMin != null && (listing.vehicle?.year ?? -1) < data.yearMin) return false;
   if (data.yearMax != null && (listing.vehicle?.year ?? -1) > data.yearMax) return false;
@@ -1728,6 +1744,7 @@ async function runBrowseClassifieds(
       isInvertedRange(data.priceMin, data.priceMax) ||
       isInvertedRange(data.yearMin, data.yearMax) ||
       isInvertedRange(data.engineCcMin, data.engineCcMax) ||
+      isInvertedRange(data.rvLengthMin, data.rvLengthMax) ||
       isInvertedRange(data.jobPayMin, data.jobPayMax)
     ) {
       return empty;
@@ -1994,12 +2011,22 @@ async function runBrowseClassifieds(
     if (data.hasPhotos) query = query.gt("public_media_count", 0);
     const createdAfter = postedSince(data.postedWithin);
     if (createdAfter) query = query.gte("created_at", createdAfter);
+    const rvSearch = data.category === "rvs-campers";
+    if (rvSearch) {
+      const makes = filterValues(data.make).map(rvMakeKey);
+      if (makes.length) query = applyReferencedFilter(query, "rv_make_key", makes);
+      for (const { key, column, op } of rvSpecFilters) {
+        if (data[key] != null)
+          query = query.filter(`classified_listing_details.${column}`, op, data[key]);
+      }
+    }
     const flexibleVehicleSearch =
+      rvSearch ||
       data.vehicleSection === "commercial" ||
       data.powersportsOnly ||
       isPowersportsCategory(data.category);
     for (const [value, column, looseCase] of [
-      [data.make, "vehicle_make", flexibleVehicleSearch],
+      [rvSearch ? undefined : data.make, "vehicle_make", flexibleVehicleSearch],
       [data.model, "vehicle_model", flexibleVehicleSearch],
       [data.trim, "vehicle_trim", true],
     ] as const) {
@@ -2228,7 +2255,9 @@ async function runBrowseClassifieds(
         ? rescueGroups.rescueGroupsCards(data, { cacheOnly: options.readOnlyProviders })
         : [],
       includeMerchandise ? merchandise.merchandiseCards(data) : { cards: [], limited: false },
-      includeDealerFeed ? dealerFeed.dealerFeedCards(data) : { cards: [], dealers: [] },
+      includeDealerFeed
+        ? dealerFeed.dealerFeedCards(data)
+        : { cards: [], dealers: [], rvCatalogCards: [] },
     ]);
     const externalVehicles = (await import("./dealer-feed-contract")).mergeDealerFeedVehicles(
       directVehicles.cards,
@@ -2422,6 +2451,9 @@ async function runBrowseClassifieds(
         data.powersportsOnly ||
         isPowersportsCategory(data.category)) && {
         powersportsCatalog: powersportsCatalogOptions(orderedListings),
+      }),
+      ...(data.category === "rvs-campers" && {
+        rvCatalog: rvCatalogOptions([...orderedListings, ...directVehicles.rvCatalogCards]),
       }),
       listings: options.selectHomePhotos
         ? await measure("leadPhotos", async () =>

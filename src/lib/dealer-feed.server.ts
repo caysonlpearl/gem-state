@@ -1,6 +1,7 @@
 import { isCommercialTruck } from "@/config/commercial-trucks";
 import { isRecreationalVehicleCategory } from "@/config/classifieds";
 import { isPowersportsCategory, matchesPowersportsDetails } from "@/config/powersports";
+import { matchesRvSpecs, rvMakeKey } from "@/config/recreational-vehicles";
 import { dealerInventoryPage } from "./vehicle-shopping";
 /* eslint-disable @typescript-eslint/no-explicit-any -- publication RPC is migration-backed */
 import { publicServerClient } from "./supabase-public.server";
@@ -21,14 +22,17 @@ import type {
 
 type Feed = { dealers: PublishedFeedDealer[]; vehicles: PublishedFeedVehicle[] };
 async function readFeed(slug?: string, id?: string, fullPhotos = false): Promise<Feed> {
-  const { data, error } = await (publicServerClient() as any)
-    .rpc("read_published_dealer_inventory", {
-      _dealer_slug: slug ?? null,
-      _record_id: id ?? null,
-      _full_photos: fullPhotos,
-    })
-    .abortSignal(AbortSignal.timeout(8000))
-    .retry(false);
+  const client = publicServerClient() as any;
+  const signal = AbortSignal.timeout(8000);
+  const args = {
+    _dealer_slug: slug ?? null,
+    _record_id: id ?? null,
+    _full_photos: fullPhotos,
+  };
+  const read = (params: typeof args & { _rv_specs?: boolean }) =>
+    client.rpc("read_published_dealer_inventory", params).abortSignal(signal).retry(false);
+  let { data, error } = await read({ ...args, _rv_specs: true });
+  if (error?.code === "PGRST202") ({ data, error } = await read(args));
   if (error) throw Error("Published dealer inventory is temporarily unavailable.");
   return data ?? { dealers: [], vehicles: [] };
 }
@@ -56,6 +60,8 @@ function cards(feed: Feed, data: ClassifiedBrowseInput): ClassifiedCard[] {
     if (data.category && classification.categorySlug !== data.category) return [];
     if (data.powersportsOnly && !isPowersportsCategory(classification.categorySlug)) return [];
     if (!matchesPowersportsDetails(classification.itemDetails, data)) return [];
+    const rv = classification.categorySlug === "rvs-campers";
+    if (rv && !matchesRvSpecs(classification.itemDetails, data)) return [];
     if (
       data.itemDetailKey &&
       data.itemDetailValue &&
@@ -64,7 +70,10 @@ function cards(feed: Feed, data: ClassifiedBrowseInput): ClassifiedCard[] {
         .includes(data.itemDetailValue.toLowerCase())
     )
       return [];
-    if (!vehicle || !matchesProviderFilters(vehicle, data)) return [];
+    if (!vehicle) return [];
+    const rvMakes = rv ? data.make?.split("||").map(rvMakeKey).filter(Boolean) : undefined;
+    if (rvMakes?.length && !rvMakes.includes(rvMakeKey(vehicle.build.make ?? ""))) return [];
+    if (!matchesProviderFilters(vehicle, rv ? { ...data, make: undefined } : data)) return [];
     const card = marketCheckCard(vehicle);
     if (
       data.vehicleSection &&
@@ -84,9 +93,13 @@ function cards(feed: Feed, data: ClassifiedBrowseInput): ClassifiedCard[] {
   });
 }
 export async function dealerFeedCards(data: ClassifiedBrowseInput) {
-  if (!canIncludeDealerFeed(data)) return { cards: [], dealers: [] };
+  if (!canIncludeDealerFeed(data)) return { cards: [], dealers: [], rvCatalogCards: [] };
   const feed = await readFeed(data.dealerSlug);
-  return { cards: cards(feed, data), dealers: feed.dealers };
+  return {
+    cards: cards(feed, data),
+    dealers: feed.dealers,
+    rvCatalogCards: data.category === "rvs-campers" ? cards(feed, { category: "rvs-campers" }) : [],
+  };
 }
 export async function dealerFeedDetail(id: string): Promise<ClassifiedDetail | null> {
   if (!DEALER_FEED_ID.test(id)) return null;

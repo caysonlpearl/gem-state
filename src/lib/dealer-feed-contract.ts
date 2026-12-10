@@ -1,4 +1,5 @@
 import { dealerRvSubtype } from "./dealer-rv-types.ts";
+import { normalizeRvSpecs } from "../config/recreational-vehicles.ts";
 import { normalizeMarketCheckListing, type MarketCheckListing } from "./marketcheck-contract.ts";
 
 export const DEALER_FEED_ID =
@@ -48,7 +49,10 @@ export function dealerFeedClassification(row: PublishedFeedVehicle) {
       if (typeof fact === "string" && fact.trim()) itemDetails[key] = fact.trim().slice(0, 80);
     }
   }
-  if (categorySlug === "rvs-campers" && rvSubtype) itemDetails.itemType ||= rvSubtype;
+  if (categorySlug === "rvs-campers") {
+    if (rvSubtype) itemDetails.itemType = rvSubtype;
+    Object.assign(itemDetails, normalizeRvSpecs(facts as Record<string, unknown> | undefined));
+  }
   return { categorySlug, categoryName, itemDetails };
 }
 
