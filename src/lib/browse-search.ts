@@ -829,7 +829,7 @@ export function parseBrowseSearch(
     engineCcMax: integerParam(search, "engineCcMax"),
     engineHoursMax: numberParam(search, "engineHoursMax"),
     seatsMin: integerParam(search, "seatsMin"),
-    ...(search.category === "rvs-campers" && parseRvFilters(search)),
+    ...parseRvFilters(search.category === "rvs-campers" ? search : undefined),
     yearMin: integerParam(search, "yearMin"),
     yearMax: integerParam(search, "yearMax"),
     mileageMax: integerParam(search, "mileageMax"),

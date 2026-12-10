@@ -221,7 +221,7 @@ export const normalizeClassifiedBrowseInput = (
   engineCcMax: integerNum(input?.engineCcMax),
   engineHoursMax: num(input?.engineHoursMax),
   seatsMin: integerNum(input?.seatsMin),
-  ...(input?.category === "rvs-campers" && parseRvFilters(input)),
+  ...parseRvFilters(input?.category === "rvs-campers" ? input : undefined),
   yearMin: integerNum(input?.yearMin),
   yearMax: integerNum(input?.yearMax),
   mileageMax: integerNum(input?.mileageMax),

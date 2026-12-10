@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { matchesShoppingSearch } from "../src/lib/shopping-contract.ts";
 import {
   matchesRvSpecs,
   parseRvFilters,
@@ -119,4 +120,28 @@ test("RV filters treat Keystone and Keystone RV alike and expose stock-dependent
     false,
   );
   assert.equal(matchesRvSpecs({ rvLength: "31.17", rvSleeps: "4" }, bounds), false);
+});
+
+test("saved RV searches retain make aliases and numeric specifications", () => {
+  const search = {
+    category: "rvs-campers",
+    make: "Keystone",
+    model: "cougar",
+    rvLengthMax: 32,
+    rvSleepsMin: 4,
+  };
+  const listing = {
+    id: "fixture-rv",
+    title: "2024 Keystone RV Cougar",
+    categorySlug: "rvs-campers",
+    createdAt: "2026-12-09T12:00:00Z",
+    vehicle: { make: "Keystone RV", model: "Cougar" },
+    itemDetails: { rvLength: "31.17", rvSleeps: "4" },
+  };
+  assert.equal(matchesShoppingSearch(listing, search), true);
+  assert.equal(
+    matchesShoppingSearch({ ...listing, itemDetails: { rvLength: "31.17" } }, search),
+    false,
+  );
+  assert.equal(matchesShoppingSearch(listing, { ...search, rvLengthMax: 30 }), false);
 });
