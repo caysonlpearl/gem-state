@@ -800,6 +800,7 @@ export function parseAndNormalizeInventoryXml(
   mapping: InventoryMapping = {},
 ): InventoryParseResult {
   if (mapping.__provider === "dealerspike") return parseDealerSpikeInventory(input, mapping);
+  if (mapping.__provider === "rvonedata") return parseRvOneDataInventory(input, mapping);
   const rows = rowsFromXml(input);
   if (mapping.__provider !== "motive") return normalizeInventoryRows(rows, mapping);
   if (!mapping.__dealer_id || rows.some((row) => row.dealerid !== mapping.__dealer_id))
@@ -827,6 +828,102 @@ export function parseAndNormalizeInventoryXml(
       ...mapping,
       photos: "photos",
     },
+    { allowUnpriced: true },
+  );
+}
+
+const RV_ONE_DATA_TYPES = new Map([
+  ["motor home class a", "Class A"],
+  ["motor home class b", "Class B"],
+  ["motor home class c", "Class C"],
+  ["toy hauler travel trailer", "Toy hauler"],
+  ["toy hauler fifth wheel", "Toy hauler"],
+]);
+
+function parseRvOneDataInventory(input: string, mapping: InventoryMapping): InventoryParseResult {
+  if (/<!DOCTYPE|<!ENTITY/i.test(input) || XMLValidator.validate(input) !== true)
+    throw Error("RVOneData inventory XML is unsafe or incomplete.");
+  type XmlNode = Record<string, unknown>;
+  type Location = XmlNode & { units?: { unit?: XmlNode | XmlNode[] } };
+  const field = (node: XmlNode | undefined, key: string) =>
+    typeof node?.[key] === "string" ? clean(node[key]) : "";
+  const list = <T>(value: T | T[] | undefined): T[] =>
+    Array.isArray(value) ? value : value == null || value === "" ? [] : [value];
+  const { account } = new XMLParser({ parseTagValue: false }).parse(input) as {
+    account?: XmlNode & {
+      locations?: { location?: Location | Location[] };
+    };
+  };
+  const locations = list<Location>(account?.locations?.location);
+  const location = locations[0];
+  if (
+    !mapping.__dealer_id ||
+    !mapping.__dealer_location ||
+    field(account, "id") !== mapping.__dealer_id ||
+    locations.length !== 1 ||
+    field(location, "id") !== mapping.__dealer_location
+  )
+    throw Error("RVOneData feed does not match the configured account and location.");
+  const units = list(location.units?.unit);
+  if (!units.length) throw Error("RVOneData XML contains no inventory units.");
+
+  const rows = units.map((unit) => {
+    const id = field(unit, "id");
+    if (!id) throw Error("RVOneData contains a unit without a stable ID.");
+    const rawType = field(unit, "productType");
+    const bodyStyle = RV_ONE_DATA_TYPES.get(rawType.toLowerCase()) ?? rawType;
+    const itemType = dealerRvSubtype(bodyStyle);
+    if (!itemType) throw Error("RVOneData contains an unmapped RV type.");
+
+    const isNew = field(unit, "isNew").toLowerCase();
+    if (isNew !== "true" && isNew !== "false")
+      throw Error("RVOneData contains an unmapped inventory condition.");
+    const providerStatus = field(unit, "status").toLowerCase();
+    const status = Object.hasOwn(STATUS_ALIASES, providerStatus)
+      ? STATUS_ALIASES[providerStatus]
+      : null;
+    if (!status) throw Error("RVOneData contains an unmapped inventory status.");
+    // The feed labels some order-only and sale-pending units Active.
+    const pitch = field(unit, "salesPitch");
+    const pending = /\b(?:on order|available to order|not in stock|sale pending)\b/i.test(pitch);
+    const photos = list((unit.assets as { asset?: XmlNode | XmlNode[] })?.asset)
+      .filter((asset) => field(asset, "assetType") === "Unit Photo")
+      .map((asset) => field(asset, "url"))
+      .filter(
+        (url) => /^https:\/\//i.test(url) && !/[?&](?:api_?key|key|token|access_token)=/i.test(url),
+      );
+    const description = field(unit, "details")
+      .replace(/<\/?(?:p|li|h[1-6])\b[^>]*>|<br\s*\/?\s*>/gi, "\n")
+      .replace(/<[^>]*>/g, "")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    const url = field(unit, "itemDetailUrl");
+    return {
+      source_record_key: id,
+      stock_number: field(unit, "stockNumber"),
+      make: field(unit, "manufacturer"),
+      model: field(unit, "make"),
+      trim: field(unit, "model"),
+      year: field(unit, "year"),
+      price: field(unit.prices as XmlNode, "sales"),
+      msrp: field(unit.prices as XmlNode, "msrp"),
+      condition: isNew === "true" ? "new" : "used",
+      status: status === "active" && pending ? "pending" : status,
+      city: field(location, "city"),
+      state: field(location, "state"),
+      postal_code: field(location, "zip"),
+      body_style: bodyStyle,
+      category_slug: "rvs-campers",
+      item_type: itemType,
+      url: /^https:\/\//i.test(url) ? url : "",
+      description: description || pitch,
+      photos: [...new Set(photos)].slice(0, 80).join("|"),
+    };
+  });
+  return normalizeInventoryRows(
+    rows,
+    { source_record_key: "source_record_key" },
     { allowUnpriced: true },
   );
 }
