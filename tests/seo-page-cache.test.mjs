@@ -224,3 +224,18 @@ test("shared data excludes raw provider payloads, private fields and expanded ga
   );
   assert.equal(safe.listings[0].externalVehicle.sourceKind, "dealer");
 });
+
+test("public place pages preserve the difference between quote-only and free inventory", () => {
+  const quote = { id: "schows-150723", title: "Segway", priceCents: 0, priceOnRequest: true };
+  const free = { id: "free", title: "Free item", priceCents: 0 };
+  const source = {
+    ...page(),
+    listings: [quote, free],
+    regionGroups: [{ listings: [quote, free] }],
+  };
+  const projected = JSON.parse(JSON.stringify(publicSeoPage(source)));
+  for (const cards of [projected.listings, projected.regionGroups[0].listings]) {
+    assert.equal(cards[0].priceOnRequest, true);
+    assert.equal(cards[1].priceOnRequest, undefined);
+  }
+});
