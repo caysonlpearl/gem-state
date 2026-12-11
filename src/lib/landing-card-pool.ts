@@ -330,6 +330,14 @@ export function matchesLandingCard(listing: ListingCardSummary, data: Classified
   return true;
 }
 
+function lacksComparablePrice(card: ListingCardSummary) {
+  return (
+    card.priceOnRequest === true ||
+    (Boolean(card.externalVehicle) && card.priceCents <= 0) ||
+    Boolean(card.job && card.job.payMin == null)
+  );
+}
+
 /** One shared saved pool supplies every landing row. No row starts its own search. */
 export function landingCards(cards: readonly ListingCardSummary[], input: ClassifiedBrowseInput) {
   const matches = [...new Map(cards.map((card) => [card.id, card])).values()].filter((card) =>
@@ -338,11 +346,9 @@ export function landingCards(cards: readonly ListingCardSummary[], input: Classi
   return matches.sort((a, b) => {
     if (a.isFeatured !== b.isFeatured) return Number(b.isFeatured) - Number(a.isFeatured);
     if (input.sort === "price_low" || input.sort === "price_high") {
-      const unpriced = (c: ListingCardSummary) =>
-        c.priceOnRequest ||
-        (Boolean(c.externalVehicle) && c.priceCents <= 0) ||
-        Boolean(c.job && c.job.payMin == null);
-      if (unpriced(a) !== unpriced(b)) return unpriced(a) ? 1 : -1;
+      const aUnpriced = lacksComparablePrice(a);
+      const bUnpriced = lacksComparablePrice(b);
+      if (aUnpriced !== bUnpriced) return aUnpriced ? 1 : -1;
       const price = (c: ListingCardSummary) =>
         c.job ? comparableJobPay(c.job.payType, c.job.payMin) : c.priceCents;
       const diff = input.sort === "price_low" ? price(a) - price(b) : price(b) - price(a);
@@ -363,6 +369,7 @@ export function landingPreviewCards(
   input: ClassifiedBrowseInput,
 ) {
   return landingCards(cards, input).filter((card) => {
+    if (input.sort === "price_low" && lacksComparablePrice(card)) return false;
     if (card.categorySlug === "jobs" || card.job || card.externalJob)
       return input.category === "jobs";
     if (card.categorySlug === "services" || card.service || card.directory)

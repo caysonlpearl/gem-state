@@ -14,6 +14,8 @@ import {
   matchesLandingCard,
 } from "../src/lib/landing-card-pool.ts";
 
+import { homepageCard } from "../src/lib/homepage-snapshot-contract.ts";
+import { dealerContactPriceLabel } from "../src/lib/vehicle-shopping.ts";
 import { LISTING_PREVIEW_LIMIT } from "../src/lib/listing-preview.ts";
 import { classifiedShowcaseRows } from "../src/config/landing-preview-rows.ts";
 
@@ -246,6 +248,23 @@ test("saved pools deduplicate, prefer fresh primary cards, and sort prices witho
     ["free", "old", "unknown"],
   );
   assert.equal(result[1].priceCents, 10000);
+});
+
+test("quoted dealer stock survives the public card projection but never enters Lowest prices", () => {
+  const quote = homepageCard(card("schows-150723", { priceCents: 0, priceOnRequest: true }));
+  const secondQuote = homepageCard(card("schows-150725", { priceCents: 0, priceOnRequest: true }));
+  const free = homepageCard(card("genuinely-free", { priceCents: 0 }));
+  const priced = homepageCard(card("priced", { priceCents: 125000 }));
+  const cards = [quote, secondQuote, free, priced];
+  assert.equal(dealerContactPriceLabel(quote), "Call for price");
+  assert.equal(dealerContactPriceLabel(secondQuote), "Call for price");
+  assert.equal(dealerContactPriceLabel(free), null);
+  assert.equal(dealerContactPriceLabel(priced), null);
+  assert.equal(landingPreviewCards(cards, {}).length, 4);
+  assert.deepEqual(
+    landingPreviewCards(cards, { sort: "price_low" }).map((item) => item.id),
+    [free.id, priced.id],
+  );
 });
 
 test("landing rows render real cards on the server without scroll observers or per-row searches", () => {
