@@ -154,7 +154,7 @@ async function inspect(browser, origin, width, baseline = false) {
   await page.locator("#bluebird-launch").waitFor({ state: "detached" });
   await page.evaluate(() => document.fonts.ready);
   if (!baseline) {
-    await page.getByText("Find your next gem in the gem state 😁", { exact: true }).waitFor();
+    await page.getByText("Good things are closer than you think.", { exact: true }).waitFor();
     assert.notEqual(
       await page.locator(".native-search-field").evaluate((e) => getComputedStyle(e).boxShadow),
       "none",
