@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { inventoryDatabase, importSftpSource } from "./sftp-import.mjs";
+import { inventoryDatabase, importSftpSource, isPinnedSftpCsvPath } from "./sftp-import.mjs";
 
 const directory = process.env.CREDENTIALS_DIRECTORY;
 if (!directory) throw Error("Run through the SFTP inventory systemd service.");
@@ -8,7 +8,7 @@ const files = JSON.parse(await readFile(`${directory}/sftp.json`, "utf8"));
 const database = inventoryDatabase(config);
 let failed = false;
 for (const source of files.sources ?? []) {
-  if (!/^\/srv\/bluebird-sftp\/[a-z0-9_]+\/incoming\/[A-Za-z0-9_.-]+\.csv$/.test(source.path))
+  if (!isPinnedSftpCsvPath(source.path))
     throw Error("SFTP inventory paths must be pinned in the private service configuration.");
   try {
     console.log(
