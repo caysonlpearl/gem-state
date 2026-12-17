@@ -173,20 +173,30 @@ function readFailure(reason) {
 /** One bounded pool for a whole import or a mixed-source Refresh all. */
 async function readListingJobs(
   jobs,
-  { onItemDone, blockedSites = new Map(), concurrency = LISTING_READER_CONCURRENCY } = {},
+  {
+    onItemDone,
+    blockedSites = new Map(),
+    concurrency = LISTING_READER_CONCURRENCY,
+    readerWindow,
+  } = {},
 ) {
   const queue = jobs.slice();
   let humanGate = null;
-  async function worker() {
-    const win = await chrome.windows.create({
-      url: "about:blank",
-      focused: false,
-      type: "popup",
-      width: 900,
-      height: 1000,
-    });
+  async function worker(index) {
+    // Group discovery already owns one window. Reuse it to keep the whole
+    // group scan within the same two-window limit as the other readers.
+    const borrowed = index === 0 ? readerWindow : undefined;
+    const win =
+      borrowed ??
+      (await chrome.windows.create({
+        url: "about:blank",
+        focused: false,
+        type: "popup",
+        width: 900,
+        height: 1000,
+      }));
     const tabId = win.tabs[0].id;
-    typeof trackImportReader === "function" && trackImportReader(tabId, true);
+    if (!borrowed && typeof trackImportReader === "function") trackImportReader(tabId, true);
     try {
       while (queue.length) {
         if (humanGate) await humanGate.catch(() => {});
@@ -230,12 +240,14 @@ async function readListingJobs(
               if (!(await waitForPage(tabId, (url) => url === "about:blank", 5000, 0)))
                 return false;
             }
+            if (blockedSites.has(siteName)) throw readFailure(blockedSites.get(siteName));
             await chrome.tabs.update(tabId, { url: item.sourceUrl });
             return waitForListing();
           };
           const opened = await open();
           if (!opened && !sourceAccessCheck) throw readFailure("page_timeout");
           const checkAccess = async () => {
+            if (blockedSites.has(siteName)) throw readFailure(blockedSites.get(siteName));
             const reason = sourceAccessCheck
               ? await sourceAccessCheck(tabId)
               : await exec(tabId, readerAccessRestriction).catch(() => null);
@@ -351,8 +363,10 @@ async function readListingJobs(
         }
       }
     } finally {
-      typeof trackImportReader === "function" && trackImportReader(tabId, false);
-      await chrome.windows.remove(win.id).catch(() => {});
+      if (!borrowed) {
+        if (typeof trackImportReader === "function") trackImportReader(tabId, false);
+        await chrome.windows.remove(win.id).catch(() => {});
+      }
     }
   }
   // Wait for every worker to close before releasing the run lock. A popup
@@ -367,7 +381,7 @@ async function readListingJobs(
           queue.length,
         ),
       },
-      worker,
+      (_, index) => worker(index),
     ),
   );
   if (queue.length) {
