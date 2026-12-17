@@ -117,6 +117,64 @@ test("versioned envelopes preserve domain auth status and suppress private diagn
     console.error = previous;
   }
 });
+
+test("Bluebird Native Quick view can read only public guest catalog routes", async () => {
+  const project = "1af983a9-b177-43fb-8cdf-fa102da43772";
+  const base = "https://onbluebird.com/api/mobile/v1/";
+  const origin = `https://${project}-devserver-test123.lovableproject.com`;
+  const calls = [];
+  const read = createMobileHandler(async (request, route) => {
+    calls.push({ route, install: request.headers.get("X-Bluebird-Install") });
+    return {};
+  });
+  for (const [path, allowedOrigin] of [
+    ["bootstrap", origin],
+    ["home", `https://${project}.lovableproject.com`],
+    ["search?category=cars-trucks", origin],
+    ["listings/dealerfeed-abc/detail", origin],
+    ["similar?listingId=dealerfeed-abc", `https://id-preview--${project}.lovable.app`],
+  ]) {
+    const response = await read(new Request(base + path, { headers: { Origin: allowedOrigin } }));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("access-control-allow-origin"), allowedOrigin);
+    assert.equal(response.headers.get("access-control-allow-methods"), "GET, OPTIONS");
+    assert.equal(response.headers.get("access-control-allow-credentials"), null);
+  }
+  assert.equal(calls[0].install, null);
+  assert.match(calls[4].install, /^[0-9a-f-]{36}$/);
+
+  for (const [path, method, extra] of [
+    ["account", "GET", {}],
+    ["recommendations", "GET", {}],
+    ["activity", "POST", {}],
+    ["home", "GET", { Authorization: "Bearer test" }],
+    ["search", "GET", { Cookie: "session=test" }],
+    ["similar", "GET", { "X-Bluebird-Install": "test" }],
+    ["search", "OPTIONS", { "Access-Control-Request-Method": "POST" }],
+    [
+      "search",
+      "OPTIONS",
+      { "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "Authorization" },
+    ],
+    ["home", "GET", { Origin: `https://${project}.lovableproject.com.example.com` }],
+    ["home", "GET", { Origin: "https://another-project.lovableproject.com" }],
+  ]) {
+    const response = await read(
+      new Request(base + path, { method, headers: { Origin: origin, ...extra } }),
+    );
+    assert.equal(response.status, 403);
+    assert.equal(response.headers.get("access-control-allow-origin"), null);
+  }
+  const preflight = await read(
+    new Request(base + "home", {
+      method: "OPTIONS",
+      headers: { Origin: origin, "Access-Control-Request-Method": "GET" },
+    }),
+  );
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
+  assert.equal(calls.length, 5);
+});
 test("JSON parsing bounds streamed bodies, rejects arrays and requires content type", async () => {
   const req = (body) =>
     new Request("https://onbluebird.com/api/mobile/v1/consent", {
