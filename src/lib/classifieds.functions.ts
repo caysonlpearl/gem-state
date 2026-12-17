@@ -1807,12 +1807,30 @@ async function runBrowseClassifieds(
 
     let query = client
       .from("asks")
-      .select(selection, options.includeExactCount === false ? {} : { count: "exact" })
+      .select(
+        selection,
+        options.unfilteredCountOnly
+          ? { count: "exact", head: true }
+          : options.includeExactCount === false
+            ? {}
+            : { count: "exact" },
+      )
       .eq("status", "active")
       .eq("is_demo", false)
       .not("approved_at", "is", null)
       .gt("expires_at", nowIso)
       .eq("products.status", "published");
+
+    if (options.unfilteredCountOnly) {
+      const excludedTitles = [...RELEASE_QA_LISTING_NAMES].map((name) =>
+        name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+      );
+      query = query.not(
+        "products.name",
+        "imatch",
+        `^[[:space:]]*(${excludedTitles.join("|")})[[:space:]]*$`,
+      );
+    }
 
     if (categorySlugs.length) query = query.in("products.categories.slug", categorySlugs);
     if (data.q) {
@@ -2222,11 +2240,35 @@ async function runBrowseClassifieds(
       merchandiseResult,
       directVehicles,
     ] = await Promise.all([
-      (async () => {
-        return await measure("nativeRead", () =>
-          withCatalogReadDeadline(query.range(resultRange.from, resultRange.to)),
-        );
-      })(),
+      measure("nativeRead", () => {
+        if (options.unfilteredCountOnly) return withCatalogReadDeadline(query.range(0, 0));
+        if (!mergeBeforePaging || options.readOnlyHome || options.includeExactCount === false) {
+          return withCatalogReadDeadline(query.range(resultRange.from, resultRange.to));
+        }
+        return withCatalogReadDeadline(async (signal) => {
+          // PostgREST caps each response at 1,000 rows even when asked for more.
+          // Read the existing bounded window before sorting and slicing it.
+          const batchSize = 1_000;
+          const first = await query.abortSignal(signal).retry(false).range(0, batchSize - 1);
+          if (first.error || !first.data?.length) return first;
+
+          const rows = [...first.data];
+          const end = Math.min(
+            first.count ?? CLASSIFIEDS_MERGE_READ_LIMIT,
+            CLASSIFIEDS_MERGE_READ_LIMIT,
+          );
+          // The first response already supplied the exact count for the window.
+          query.setHeader("Prefer", "");
+          for (let offset = rows.length; offset < end; ) {
+            const next = await query.range(offset, Math.min(offset + batchSize, end) - 1);
+            if (next.error) return { ...first, data: rows, error: next.error };
+            if (!next.data?.length) break;
+            rows.push(...next.data);
+            offset += next.data.length;
+          }
+          return { ...first, data: rows };
+        });
+      }),
       includeAdzuna
         ? adzuna.adzunaCards(
             data,
@@ -2294,9 +2336,9 @@ async function runBrowseClassifieds(
       return {
         ...empty,
         total:
-          (mergeBeforePaging ? visibleRows.length : (count ?? visibleRows.length)) +
+          (mergeBeforePaging ? Math.min(count ?? 0, CLASSIFIEDS_MERGE_READ_LIMIT) : (count ?? 0)) +
           externalListings.length,
-        incomplete,
+        incomplete: incomplete || count == null,
         limitedResults,
       };
     }
