@@ -8,7 +8,8 @@ const files = JSON.parse(await readFile(`${directory}/sftp.json`, "utf8"));
 const database = inventoryDatabase(config);
 let failed = false;
 for (const source of files.sources ?? []) {
-  if (!/^\/srv\/bluebird-sftp\/[a-z0-9_]+\/incoming\/[A-Za-z0-9_.-]+\.csv$/.test(source.path))
+  const allowedPath = /^\/srv\/bluebird-sftp\/[a-z0-9_]+\/incoming\/[A-Za-z0-9_. -]+\.csv$/;
+  if (allowedPath.exec(source.path)?.[0] !== source.path)
     throw Error("SFTP inventory paths must be pinned in the private service configuration.");
   try {
     console.log(
