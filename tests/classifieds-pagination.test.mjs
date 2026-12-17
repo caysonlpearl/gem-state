@@ -82,13 +82,15 @@ function harness({
   realDirectoryEligibility = false,
   directoryError = false,
   rowLimit = Infinity,
+  failNativeAt = -1,
   radiusMatch = () => true,
   beforeProvider = async () => {},
   cleanup = async () => {},
   onNative = () => {},
   beforeCategory = async () => {},
   prepareVehicleCache = () => undefined,
-  deadlineRead = async (query) => await query,
+  deadlineRead = async (query) =>
+    typeof query === "function" ? await query(new AbortController().signal) : await query,
 } = {}) {
   const includes = new Set(enabled);
   const adapterCalls = [];
@@ -106,6 +108,10 @@ function harness({
   const nativeFilters = [];
   const nativeSelections = [];
   let exactCount = true;
+  let countOnly = false;
+  let excludeQa = false;
+  const qaTitles = new Set(["qa messaging test"]);
+  const isReleaseQaListing = (row) => qaTitles.has(row.title.trim().toLowerCase());
   const ranges = [];
   const providerReads = [];
   const query = new Proxy(
@@ -117,6 +123,7 @@ function harness({
               selections.push(options);
               nativeSelections.push(_fields);
               exactCount = options?.count === "exact";
+              countOnly = options?.head === true;
               return query;
             }
           : key === "range"
@@ -127,15 +134,26 @@ function harness({
                   .then(() => {
                     onNative();
                     ranges.push([from, to]);
+                    if (from === failNativeAt)
+                      return { data: null, count: null, error: { message: "Database read failed" } };
+                    const matching = excludeQa ? records.filter((row) => !isReleaseQaListing(row)) : records;
                     return {
-                      data: records.slice(from, Math.min(to + 1, from + rowLimit)),
-                      count: exactCount ? records.length : null,
+                      data: countOnly ? null : matching.slice(from, Math.min(to + 1, from + rowLimit)),
+                      count: exactCount ? matching.length : null,
                       error: null,
                     };
                   })
                   .then(resolve, reject);
               },
             })
+          : key === "not"
+          ? (field, operator, value) => {
+              if (field === "products.name" && operator === "imatch") {
+                assert.match(value, /qa messaging test/);
+                excludeQa = true;
+              }
+              return query;
+            }
           : key === "in" || key === "eq"
           ? (field, value) => { nativeFilters.push([field,value]); return query; }
           : () => query,
@@ -222,7 +240,8 @@ function harness({
     postedSince: () => undefined,
     isInvertedRange: () => false,
     filterValues: () => [],
-    isReleaseQaListing: () => false,
+    isReleaseQaListing,
+    RELEASE_QA_LISTING_NAMES: qaTitles,
     sortedMedia: () => [],
     toCard: (row) => row,
     isWithinClassifiedRadius: radiusMatch,
@@ -571,7 +590,9 @@ for (const scenario of mergedScenarios) {
     const h = harness({ ...scenario, records: manyRecords });
     for (const page of [1000000, 100000000000, 1, 51, 209, 210]) {
       const result = await h.browse(page);
-      assert.deepEqual(h.ranges.at(-1), [0, 4999]);
+      assert.deepEqual(h.ranges.slice(-5), [
+        [0, 999], [1000, 1999], [2000, 2999], [3000, 3999], [4000, 4999],
+      ]);
       assert.equal(result.page, page);
       assert.equal(result.total, 5000);
       assert.equal(result.limitedResults, true);
@@ -596,13 +617,21 @@ for (const scenario of mergedScenarios) {
   });
 }
 
-test("merged totals reflect the actual returned window when the database imposes a smaller row cap", async () => {
-  const h = harness({ records: manyRecords, filters: { radiusMiles: 25 }, rowLimit: 1000 });
-  const last = await h.browse(42);
-  assert.equal(last.total, 1000);
-  assert.equal(last.listings.length, 16);
-  assert.equal(last.limitedResults, true);
-  await assert.rejects(h.load(43), (error) => error.isNotFound === true);
+test("merged browse pages through the database cap and exposes older listings", async () => {
+  const h = harness({ filters: { radiusMiles: 25 }, rowLimit: 1000 });
+  const last = await h.browse(51);
+  assert.deepEqual(h.ranges, [[0, 999], [1000, 1200]]);
+  assert.equal(last.total, 1201);
+  assert.deepEqual(Array.from(last.listings, ({ id }) => id), ["1201"]);
+  assert.equal(last.limitedResults, false);
+});
+
+test("a failed browse batch is marked incomplete and its listings are excluded from the total", async () => {
+  const h = harness({ filters: { radiusMiles: 25 }, failNativeAt: 1000 });
+  const result = await h.browse(1);
+  assert.equal(result.total, 1000);
+  assert.equal(result.incomplete, true);
+  assert.equal(result.limitedResults, true);
 });
 
 test("provider results remain pageable after the bounded native window without phantom native pages", async () => {
@@ -690,7 +719,7 @@ for (const sort of ["price_low", "price_high"]) {
       Array.from(result.listings, (item) => item.id),
       sort === "price_low" ? ["salary", "hourly"] : ["hourly", "salary"],
     );
-    assert.deepEqual(h.ranges, [[0, 4999]]);
+    assert.deepEqual(h.ranges, [[0, 999]]);
   });
 }
 
@@ -760,12 +789,14 @@ test("internal homepage count omission preserves merged cards while public brows
   assert.equal(publicBrowse.selections[0].count, "exact");
   assert.equal(internal.selections[0].count, undefined);
   assert.deepEqual(JSON.parse(JSON.stringify(leadResult.listings)), JSON.parse(JSON.stringify(publicResult.listings)));
-  assert.deepEqual(internal.ranges, publicBrowse.ranges);
+  assert.deepEqual(internal.ranges, [[0, 4999]]);
   assert.deepEqual(internal.adapterCalls, publicBrowse.adapterCalls);
 });
 
-test("the homepage count matches unfiltered browse while skipping card and photo work", async () => {
+test("the homepage count skips row fetching and agrees with merged browse above the database cap", async () => {
   const settings = {
+    records: [...fixtures, { ...fixtures[0], id: "QA", title: " QA Messaging Test " }],
+    rowLimit: 1000,
     enabled: ["adzuna", "dealerfeed", "avantlink"],
     external: [{ id: "provider-listing", createdAt: "2026-10-20T00:00:00Z" }],
   };
@@ -778,7 +809,10 @@ test("the homepage count matches unfiltered browse while skipping card and photo
     timingsMs,
   });
   assert.equal(count.total, expected.total);
+  assert.equal(count.total, 1204);
   assert.equal(count.listings.length, 0);
+  assert.deepEqual(h.ranges, [[0, 0]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.selections[0])), { count: "exact", head: true });
   assert.match(h.nativeSelections[0], /products!inner\(name,status\)/);
   assert.equal(
     h.adapterArguments.find(({ name }) => name === "adzuna").args[2].searchCacheOnly,
