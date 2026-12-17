@@ -39,6 +39,32 @@ export async function mobileJson(request: Request): Promise<Record<string, unkno
     reader.releaseLock();
   }
 }
+// The separately hosted Bluebird Native editor reads the public guest catalog.
+// Lovable gives its development server a temporary suffix on the same project hostname.
+const bluebirdNativePreviewOrigin =
+  /^https:\/\/(?:1af983a9-b177-43fb-8cdf-fa102da43772(?:-devserver-[a-z0-9]+)?\.lovableproject\.com|id-preview--1af983a9-b177-43fb-8cdf-fa102da43772\.lovable\.app)$/;
+const previewGuestPath =
+  /^(?:bootstrap|home|search|similar|listings\/[a-z0-9][a-z0-9._:-]{0,199}\/detail)$/i;
+
+function mobileApiPath(request: Request) {
+  return new URL(request.url).pathname.replace(/^\/api\/mobile\/v1\/?/, "").replace(/\/$/, "");
+}
+
+function previewGuestRead(request: Request, origin: string | null, path: string) {
+  if (!origin || !bluebirdNativePreviewOrigin.test(origin) || !previewGuestPath.test(path))
+    return false;
+  if (
+    ["Authorization", "Cookie", "X-Bluebird-Install"].some((header) => request.headers.has(header))
+  )
+    return false;
+  return (
+    request.method === "GET" ||
+    (request.method === "OPTIONS" &&
+      request.headers.get("Access-Control-Request-Method") === "GET" &&
+      !request.headers.get("Access-Control-Request-Headers"))
+  );
+}
+
 export function createMobileHandler(
   dispatch: (request: Request, path: string) => Promise<unknown>,
   development = false,
@@ -46,6 +72,8 @@ export function createMobileHandler(
   return async (request: Request): Promise<Response> => {
     const origin = request.headers.get("origin"),
       requestId = crypto.randomUUID();
+    const path = mobileApiPath(request);
+    const preview = previewGuestRead(request, origin, path);
     const headers = new Headers({
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
@@ -57,22 +85,30 @@ export function createMobileHandler(
       "Access-Control-Expose-Headers":
         "X-Request-Id, X-Bluebird-API-Version, X-Bluebird-API-Release",
     });
-    if (!mobileOriginAllowed(origin, development))
+    if (!preview && !mobileOriginAllowed(origin, development))
       return Response.json(
         { error: { code: "origin_denied", message: "This origin is not supported." }, requestId },
         { status: 403, headers },
       );
     if (origin) headers.set("Access-Control-Allow-Origin", origin);
-    headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
     headers.set(
-      "Access-Control-Allow-Headers",
-      "Authorization, Content-Type, Idempotency-Key, X-Bluebird-Install",
+      "Access-Control-Allow-Methods",
+      preview ? "GET, OPTIONS" : "GET, POST, PUT, DELETE, OPTIONS",
     );
+    if (preview)
+      headers.set("Vary", "Origin, Access-Control-Request-Method, Access-Control-Request-Headers");
+    else
+      headers.set(
+        "Access-Control-Allow-Headers",
+        "Authorization, Content-Type, Idempotency-Key, X-Bluebird-Install",
+      );
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
     try {
-      const path = new URL(request.url).pathname
-        .replace(/^\/api\/mobile\/v1\/?/, "")
-        .replace(/\/$/, "");
+      if (preview && path === "similar") {
+        const guestHeaders = new Headers(request.headers);
+        guestHeaders.set("X-Bluebird-Install", crypto.randomUUID());
+        request = new Request(request, { headers: guestHeaders });
+      }
       const data = await dispatch(request, path);
       return Response.json({ data, requestId }, { headers });
     } catch (error) {
