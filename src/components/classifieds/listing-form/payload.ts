@@ -56,7 +56,8 @@ export function buildVehicle(
   if (!isMotorsCategory(form.category)) return undefined;
   const powersports = isPowersportsCategory(form.category);
   const rv = form.category === "rvs-campers";
-  const motorized = !rv || rvHasOdometer(form.itemDetails.itemType);
+  const marine = form.category === "boats";
+  const motorized = !marine && (!rv || rvHasOdometer(form.itemDetails.itemType));
   return {
     make: form.make,
     model: form.model,
@@ -68,7 +69,7 @@ export function buildVehicle(
         : Number(form.mileage),
     bodyStyle: (powersports
       ? normalizePowersportsType(form.itemDetails.itemType ?? "")
-      : rv
+      : rv || marine
         ? undefined
         : form.bodyStyle) as NonNullable<ClassifiedListingInput["vehicle"]>["bodyStyle"],
     transmission: (motorized ? form.transmission : undefined) as NonNullable<
@@ -82,7 +83,7 @@ export function buildVehicle(
     >["fuelType"],
     exteriorColor: form.exteriorColor || undefined,
     titleStatus: form.titleStatus as NonNullable<ClassifiedListingInput["vehicle"]>["titleStatus"],
-    vin: form.vin || undefined,
+    vin: marine ? undefined : form.vin || undefined,
   };
 }
 

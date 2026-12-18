@@ -834,6 +834,7 @@ export const classifiedCategories = [
   { slug: "cars-trucks", name: "Cars & Trucks", group: "motors" },
   { slug: "motorcycles", name: "Motorcycles", group: "motors" },
   { slug: "rvs-campers", name: "RVs & Campers", group: "motors" },
+  { slug: "boats", name: "Boats & Marine", group: "motors" },
   { slug: "powersports", name: "Powersports", group: "motors" },
   { slug: "auto-parts", name: "Auto Parts", group: "motors" },
   { slug: "trailers", name: "Trailers", group: "motors" },
@@ -867,6 +868,7 @@ export const recreationalVehicleSlugs = [
   "motorcycles",
   "powersports",
   "rvs-campers",
+  "boats",
   "trailers",
 ] as const;
 

@@ -17,6 +17,9 @@ export const powersportsTypes = {
   "Side-by-side": ["Recreation", "Sport", "Utility", "Youth"],
   Snowmobile: ["Crossover", "Mountain", "Trail", "Utility", "Youth"],
   "Personal watercraft": ["Performance", "Recreation", "Stand-up", "Touring"],
+  "Golf cart": ["Electric", "Gas"],
+  "E-bike": ["Commuter", "Mountain", "Folding", "Cargo"],
+  "Personal transporter": ["Electric scooter", "Self-balancing"],
   "Off-road buggy": ["Recreation", "Sport", "Youth"],
   "Motorcycle trailer": ["Enclosed", "Open", "Single axle"],
 } as const;
@@ -60,6 +63,9 @@ export function normalizePowersportsType(input: string): PowersportsType | undef
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
   if (/\btrailer(?:s)?\b/.test(value)) return "Motorcycle trailer";
+  if (/\bgolf carts?\b/.test(value)) return "Golf cart";
+  if (/\b(e bikes?|ebikes?|electric bicycl(?:e|es)|electric bikes?)\b/.test(value)) return "E-bike";
+  if (/\bpersonal transporters?\b/.test(value)) return "Personal transporter";
   if (/\b(scooters?|mopeds?)\b/.test(value)) return "Scooter";
   if (
     /\b(side (?:by|x) side|sxs|utvs?|utility task vehicle|utility terrain vehicle|rzr|talon)\b/.test(

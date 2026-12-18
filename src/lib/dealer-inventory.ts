@@ -858,6 +858,16 @@ export function parseAndNormalizeInventoryXml(
 
 type Dx1XmlNode = { [key: string]: Dx1XmlNode | Dx1XmlNode[] | string | undefined };
 
+const dx1BoatCategories = new Set(["power boats outboard", "power boats inboard", "small boats"]);
+const dx1BoatTypes = new Map([
+  ["outboards 4 stroke", "Outboard motor"],
+  ["pontoon boats", "Pontoon boat"],
+  ["jet boats", "Jet boat"],
+  ["runabouts", "Runabout"],
+  ["utility boats", "Utility boat"],
+  ["jon boats", "Jon boat"],
+]);
+
 function parseDx1Inventory(input: string, mapping: InventoryMapping): InventoryParseResult {
   if (/<!DOCTYPE|<!ENTITY/i.test(input) || XMLValidator.validate(input) !== true)
     throw Error("DX1 inventory XML is unsafe or incomplete.");
@@ -900,6 +910,9 @@ function parseDx1Inventory(input: string, mapping: InventoryMapping): InventoryP
     const typeLabel = field(unit, "type");
     const category = field(unit, "category");
     const catalogType = field(unit, "manufacturerCategory");
+    const boat = dx1BoatCategories.has(category.toLowerCase())
+      ? (dx1BoatTypes.get(typeLabel.toLowerCase()) ?? "Powerboat")
+      : "";
     const exactModel = field(unit, "modelName");
     const rv = /\btoy haulers?\b/i.test(catalogType + " " + exactModel)
       ? "Toy hauler"
@@ -921,18 +934,31 @@ function parseDx1Inventory(input: string, mapping: InventoryMapping): InventoryP
       ? "rvs-campers"
       : isTrailer
         ? "trailers"
-        : type
-          ? categoryForPowersportsType(type)
-          : "";
-    const itemType = rv || (isTrailer ? trailer : type || typeLabel);
+        : boat
+          ? "boats"
+          : type
+            ? categoryForPowersportsType(type)
+            : "";
+    const itemType = rv || (isTrailer ? trailer : boat || type || typeLabel);
+    const powersportsSubtype =
+      type === "Golf cart" && /electric/i.test(typeLabel)
+        ? "Electric"
+        : type === "E-bike" && /mountain/i.test(typeLabel)
+          ? "Mountain"
+          : type === "Personal transporter" && /electric scooter/i.test(catalogType)
+            ? "Electric scooter"
+            : "";
     const make = powersportsMake(field(unit, "make"));
     const { model, trim } =
       type && !isTrailer && !rv
         ? powersportsModelAndTrim(make, type, exactModel, "")
         : { model: exactModel, trim: "" };
+    const rentalFlag = field(unit, "isRental");
     const pricing = unit.pricing as Dx1XmlNode | undefined;
     const showPrice =
-      field(pricing, "@_currency") === "USD" && field(pricing, "isPriceHidden") === "false";
+      rentalFlag === "false" &&
+      field(pricing, "@_currency") === "USD" &&
+      field(pricing, "isPriceHidden") === "false";
     const price = showPrice
       ? (["totalPrice", "specialPrice", "currentPrice"]
           .map((key) => field(pricing, key))
@@ -962,11 +988,8 @@ function parseDx1Inventory(input: string, mapping: InventoryMapping): InventoryP
       year,
       condition: field(unit, "condition"),
       description: field(unit, "description") || field(unit, "tagline"),
-      // Keep unsupported categories and rentals in the snapshot for review.
-      status:
-        categorySlug && Number(year) > 0 && field(unit, "isRental") === "false"
-          ? "active"
-          : "pending",
+      status: categorySlug && /^(true|false)$/.test(rentalFlag) ? "active" : "pending",
+      listing_mode: rentalFlag === "true" ? "rent" : "",
       price,
       msrp: showPrice ? field(pricing, "retailPrice") : "",
       city: field(location, "city") || clean(mapping.__dealer_city),
@@ -977,6 +1000,7 @@ function parseDx1Inventory(input: string, mapping: InventoryMapping): InventoryP
       ),
       category_slug: categorySlug,
       item_type: itemType,
+      powersports_subtype: powersportsSubtype,
       body_style: itemType,
       provider_category: category,
       exterior_color: field(unit, "primaryColor"),

@@ -3,7 +3,9 @@ export function dealerContactPriceLabel(listing: {
   id?: string;
   priceCents: number;
   priceOnRequest?: boolean;
+  itemDetails?: Record<string, string> | null;
 }) {
+  if (listing.itemDetails?.listingMode === "rent") return "Contact for rental rate";
   if (listing.priceOnRequest && listing.priceCents === 0) return "Call for price";
   return /^(dealerfeed|marketcheck)-/.test(listing.id ?? "") && listing.priceCents <= 0
     ? "Contact For Price"

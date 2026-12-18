@@ -2,8 +2,13 @@ import { listingIdFromParam, listingParam } from "../src/lib/listing-url.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { dealerContactPriceLabel } from "../src/lib/vehicle-shopping.ts";
 import { PGlite } from "@electric-sql/pglite";
-import { publishedFeedVehicle, mergeDealerFeedVehicles } from "../src/lib/dealer-feed-contract.ts";
+import {
+  dealerFeedClassification,
+  publishedFeedVehicle,
+  mergeDealerFeedVehicles,
+} from "../src/lib/dealer-feed-contract.ts";
 const dealer = {
   slug: "authorized-dealer",
   display_name: "Authorized Dealer",
@@ -112,6 +117,7 @@ test("public RPC requires authorization and exposes only safe current eligible i
       CREATE TABLE account_contact_preferences(user_id uuid,allow_internal_messages boolean);
       ALTER TABLE dealer_feed_publications ADD COLUMN dealer_id uuid, ADD COLUMN inbox_enabled boolean DEFAULT true;`);
     await db.exec(`
+      CREATE TABLE categories(slug text PRIMARY KEY,name text,position integer);
       CREATE TABLE classified_listing_details(item_details jsonb,vehicle_trim text);
       CREATE TABLE dealer_inventory_controls(dealer_id uuid,vehicle_key text,visibility text);
       CREATE FUNCTION public.assert_current_account_access() RETURNS void LANGUAGE plpgsql AS $$
@@ -131,6 +137,19 @@ test("public RPC requires authorization and exposes only safe current eligible i
         ),
         "utf8",
       ),
+    );
+    await db.exec(
+      await readFile(
+        new URL(
+          "../supabase/migrations/20261218230000_publish_boats_and_dealer_rentals.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
+    assert.equal(
+      (await db.query("SELECT name FROM categories WHERE slug='boats'")).rows[0].name,
+      "Boats & Marine",
     );
     await db.exec("SET bluebird_test.account_access = 'blocked'; SET ROLE authenticated;");
     await assert.rejects(
@@ -243,6 +262,40 @@ test("public RPC requires authorization and exposes only safe current eligible i
       assert.equal((await read()).vehicles.length, eligible ? 2 : 1);
       await db.query("DELETE FROM dealer_inventory_records WHERE id=$1", [extra]);
     }
+    for (const [category, itemType, mode] of [
+      ["boats", "Outboard motor", ""],
+      ["motorcycles", "Dirt bike", "rent"],
+    ]) {
+      await db.query("UPDATE dealer_inventory_records SET raw_record=$2 WHERE id=$1", [
+        rec,
+        {
+          category_slug: category,
+          item_type: itemType,
+          listing_mode: mode,
+          msrp: "40000",
+          secret: "never-public",
+        },
+      ]);
+      const [row] = (await read()).vehicles;
+      const classification = dealerFeedClassification(row);
+      const vehicle = publishedFeedVehicle(row, dealer);
+      assert.equal(classification.categorySlug, category);
+      assert.equal(classification.itemDetails.itemType, itemType);
+      assert.equal(row.price_cents, mode ? null : 3500000);
+      assert.equal(row.msrp, mode ? null : 40000);
+      assert.equal(vehicle.price, mode ? null : 35000);
+      assert.ok(!JSON.stringify(row).includes("never-public"));
+      if (mode)
+        assert.equal(
+          dealerContactPriceLabel({ ...classification, priceCents: 0 }),
+          "Contact for rental rate",
+        );
+    }
+    await db.query(
+      "UPDATE dealer_inventory_records SET raw_record=raw_record || $2::jsonb WHERE id=$1",
+      [rec, { native_listing_id: id }],
+    );
+    assert.equal((await read()).vehicles.length, 0, "the native listing remains the public entry");
     const completed = (
       await db.query(
         `INSERT INTO dealer_inventory_sync_runs(source_id,mode,status) VALUES ($1,'apply','completed') RETURNING id`,

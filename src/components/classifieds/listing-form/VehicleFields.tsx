@@ -20,7 +20,8 @@ export function VehicleFields({
   set: (key: keyof ListingFormState, value: string) => void;
 }) {
   const rv = form.category === "rvs-campers";
-  const motorized = !rv || rvHasOdometer(form.itemDetails.itemType);
+  const marine = form.category === "boats";
+  const showRoadSpecs = !marine && (!rv || rvHasOdometer(form.itemDetails.itemType));
   const powersports = isPowersportsCategory(form.category);
   const type = normalizePowersportsType(form.itemDetails.itemType ?? "");
   const types = type ? [type] : powersportsTypesForCategory(form.category);
@@ -28,7 +29,7 @@ export function VehicleFields({
     ? powersportsModels([form.make], types)
     : (vehicleModelsByMake[form.make] ?? []);
   const makes = powersports ? powersportsMakes(types) : vehicleOptions.makes;
-  const requireCarDetails = !rv && !powersports;
+  const requireCarDetails = !marine && !rv && !powersports;
 
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -38,8 +39,8 @@ export function VehicleFields({
           required
           value={form.make}
           onChange={(event) => set("make", event.target.value)}
-          placeholder={rv ? "Keystone" : powersports ? "Honda" : "Toyota"}
-          list={rv ? undefined : "vehicle-make-options"}
+          placeholder={marine ? "Lund" : rv ? "Keystone" : powersports ? "Honda" : "Toyota"}
+          list={rv || marine ? undefined : "vehicle-make-options"}
           className={fieldClass}
         />
       </label>
@@ -49,8 +50,10 @@ export function VehicleFields({
           required
           value={form.model}
           onChange={(event) => set("model", event.target.value)}
-          placeholder={rv ? "Cougar" : powersports ? "Pioneer 700" : "Tacoma"}
-          list={rv ? undefined : "vehicle-model-options"}
+          placeholder={
+            marine ? "Adventure 1675" : rv ? "Cougar" : powersports ? "Pioneer 700" : "Tacoma"
+          }
+          list={rv || marine ? undefined : "vehicle-model-options"}
           className={fieldClass}
         />
       </label>
@@ -87,7 +90,7 @@ export function VehicleFields({
           className={fieldClass}
         />
       </label>
-      {motorized && (
+      {showRoadSpecs && (
         <label className="text-[12px] font-medium">
           Mileage
           <input
@@ -120,7 +123,7 @@ export function VehicleFields({
           </select>
         </label>
       )}
-      {motorized && (
+      {showRoadSpecs && (
         <>
           <label className="text-[12px] font-medium">
             Drivetrain

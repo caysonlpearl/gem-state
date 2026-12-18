@@ -45,14 +45,14 @@ test("DX1 maps off-road bikes, hours, displayed pricing, and ordered photos", ()
   );
 });
 
-test("DX1 uses the display special when total is absent and withholds hidden prices and rentals", () => {
-  const [rental] = parseAndNormalizeInventoryXml(
-    feed({ hidden: "true", rental: "true" }),
-    mapping,
-  ).records;
+test("DX1 keeps rental prices private and uses the display special for sales", () => {
+  const [rental] = parseAndNormalizeInventoryXml(feed({ rental: "true" }), mapping).records;
   assert.equal(rental.priceCents, null);
   assert.equal(rental.rawRecord.msrp, "");
-  assert.equal(rental.inventoryStatus, "pending");
+  assert.equal(rental.inventoryStatus, "active");
+  assert.equal(rental.rawRecord.listing_mode, "rent");
+  const [hidden] = parseAndNormalizeInventoryXml(feed({ hidden: "true" }), mapping).records;
+  assert.equal(hidden.priceCents, null);
   const [utility] = parseAndNormalizeInventoryXml(
     feed({ type: "Utility Sport", category: "Utility Vehicles", omitTotal: true }),
     mapping,
@@ -74,11 +74,28 @@ test("DX1 rejects unexpected sites, unsafe XML, and incomplete snapshots", () =>
   assert.throws(() => parseAndNormalizeInventoryXml(feed().slice(0, -15), mapping), /incomplete/);
 });
 
-test("DX1 preserves unsupported units and unknown model years for private review", () => {
-  const boat = feed({ category: "Small Boats", type: "Jon Boats" });
-  const boatResult = parseAndNormalizeInventoryXml(boat, mapping);
-  assert.deepEqual(boatResult.errors, []);
-  assert.equal(boatResult.records[0].inventoryStatus, "pending");
+test("DX1 publishes marine and small electric units in their own types", () => {
+  for (const [category, type, slug, itemType, subtype] of [
+    ["Small Boats", "Jon Boats", "boats", "Jon boat", ""],
+    ["Power Boats Outboard", "Pontoon Boats", "boats", "Pontoon boat", ""],
+    ["Power Boats Outboard", "Outboards 4 Stroke", "boats", "Outboard motor", ""],
+    ["Golf Carts", "Electric Golf Carts", "powersports", "Golf cart", "Electric"],
+    ["Electric Bicycles", "E-Bikes Mountain", "powersports", "E-bike", "Mountain"],
+    ["Scooters", "Personal Transporters", "powersports", "Personal transporter", ""],
+  ]) {
+    const {
+      records: [unit],
+      errors,
+    } = parseAndNormalizeInventoryXml(feed({ category, type }), mapping);
+    assert.deepEqual(errors, []);
+    assert.equal(unit.inventoryStatus, "active");
+    assert.equal(unit.rawRecord.category_slug, slug);
+    assert.equal(unit.rawRecord.item_type, itemType);
+    assert.equal(unit.rawRecord.powersports_subtype, subtype);
+  }
+});
+
+test("DX1 publishes a trailer with an unknown year and holds unrecognized categories", () => {
   const trailer = feed({ category: "Equipment Trailers", type: "Gooseneck Trailers" }).replace(
     "<year>2026</year>",
     "<year>0</year>",
@@ -87,5 +104,10 @@ test("DX1 preserves unsupported units and unknown model years for private review
   assert.deepEqual(trailerResult.errors, []);
   assert.equal(trailerResult.records[0].vehicleYear, null);
   assert.equal(trailerResult.records[0].rawRecord.item_type, "Gooseneck trailer");
-  assert.equal(trailerResult.records[0].inventoryStatus, "pending");
+  assert.equal(trailerResult.records[0].inventoryStatus, "active");
+  const [unknown] = parseAndNormalizeInventoryXml(
+    feed({ category: "Unknown", type: "Unknown" }),
+    mapping,
+  ).records;
+  assert.equal(unknown.inventoryStatus, "pending");
 });

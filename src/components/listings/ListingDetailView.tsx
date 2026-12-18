@@ -1309,7 +1309,12 @@ function ListingDetailContent({
               )}
             </div>
           </div>
-          <div aria-label="Asking price" className="pt-1 lg:hidden">
+          <div
+            aria-label={
+              listing.itemDetails?.listingMode === "rent" ? "Rental rate" : "Asking price"
+            }
+            className="pt-1 lg:hidden"
+          >
             <VehiclePrice listing={listing} compact inlineComparison />
           </div>
         </header>
@@ -1505,7 +1510,7 @@ function ListingDetailContent({
               className="floating-card border-foreground/20 px-5 py-5"
             >
               <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                Seller price
+                {listing.itemDetails?.listingMode === "rent" ? "For rent" : "Seller price"}
               </p>
               <div className="mt-3">
                 <VehiclePrice listing={listing} />
@@ -1523,9 +1528,12 @@ function ListingDetailContent({
             <VehiclePriceInsight key={listing.id} listingId={listing.id} />
           ) : null}
 
-          {!towableRv && !powersports && listing.itemDetails?.itemType !== "Motorcycle trailer" && (
-            <VehicleHistoryCard vehicle={vehicle} />
-          )}
+          {!towableRv &&
+            !powersports &&
+            listing.categorySlug !== "boats" &&
+            listing.itemDetails?.itemType !== "Motorcycle trailer" && (
+              <VehicleHistoryCard vehicle={vehicle} />
+            )}
 
           <TrustSafetyCard listing={listing} />
         </aside>

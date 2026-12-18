@@ -42,7 +42,7 @@ export function canIncludeDealerFeed(data: ClassifiedBrowseInput) {
     !data.sellerSlug &&
     (!data.group || data.group === "motors" || data.group === "recreational") &&
     (!data.category ||
-      ["cars-trucks", "motorcycles", "powersports", "rvs-campers", "trailers"].includes(
+      ["cars-trucks", "motorcycles", "powersports", "rvs-campers", "boats", "trailers"].includes(
         data.category,
       ))
   );

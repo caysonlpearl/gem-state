@@ -29,6 +29,7 @@ export function dealerFeedClassification(row: PublishedFeedVehicle) {
     slug === "motorcycles" ||
     slug === "powersports" ||
     slug === "trailers" ||
+    slug === "boats" ||
     slug === "rvs-campers"
       ? slug
       : rvSubtype
@@ -38,12 +39,14 @@ export function dealerFeedClassification(row: PublishedFeedVehicle) {
     motorcycles: "Motorcycles",
     powersports: "Powersports",
     trailers: "Trailers",
+    boats: "Boats & Marine",
     "rvs-campers": "RVs & Campers",
     "cars-trucks": "Cars & Trucks",
   }[categorySlug];
   const facts = row.item_details;
   const itemDetails: Record<string, string> = {};
   if (categorySlug !== "cars-trucks" && facts && typeof facts === "object") {
+    if ("listingMode" in facts && facts.listingMode === "rent") itemDetails.listingMode = "rent";
     for (const key of ["itemType", "powersportsSubtype", "engineCc", "engineHours", "seats"]) {
       const fact = (facts as Record<string, unknown>)[key];
       if (typeof fact === "string" && fact.trim()) itemDetails[key] = fact.trim().slice(0, 80);

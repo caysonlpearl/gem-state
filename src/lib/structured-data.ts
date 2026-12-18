@@ -298,7 +298,7 @@ export function listingStructuredData(listing: ClassifiedDetail): JsonLd[] {
   if (listing.ended || listing.isMock) return [crumbs];
   const item = listing.job
     ? jobPosting(listing, url)
-    : listing.vehicle
+    : listing.vehicle && listing.categorySlug !== "boats"
       ? vehicle(listing, url)
       : listing.home
         ? realEstate(listing, url)
