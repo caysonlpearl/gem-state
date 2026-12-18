@@ -60,6 +60,7 @@ export type InventoryMapping = Partial<Record<InventoryField, string>> & {
   __provider?: string;
   __dealer_id?: string;
   __dealer_location?: string;
+  __dealer_website?: string;
   __dealer_city?: string;
   __dealer_state?: string;
   __dealer_postal_code?: string;
@@ -111,7 +112,7 @@ export type NormalizedInventoryRecord = {
   inventoryStatus: InventoryStatus;
   vehicleMake: string;
   vehicleModel: string;
-  vehicleYear: number;
+  vehicleYear: number | null;
   vehicleTrim: string | null;
   vehicleMileage: number | null;
   vehicleBodyStyle: string | null;
@@ -427,7 +428,7 @@ function errorFor(rowNumber: number, field: InventoryField, message: string): In
 export function normalizeInventoryRows(
   rows: Record<string, string>[],
   mapping: InventoryMapping = {},
-  options: { allowUnpriced?: boolean } = {},
+  options: { allowUnpriced?: boolean; allowUnknownYear?: boolean } = {},
 ): InventoryParseResult {
   const errors: InventoryRowError[] = [];
   const records: NormalizedInventoryRecord[] = [];
@@ -443,8 +444,11 @@ export function normalizeInventoryRows(
       valueFor(row, "stock_number", mapping) ||
       valueFor(row, "vin", mapping);
     const vin = normalizeVin(valueFor(row, "vin", mapping));
+    const yearText = valueFor(row, "year", mapping);
+    const unknownYear = options.allowUnknownYear && /^(?:0+)?$/.test(yearText);
     for (const [field, label] of REQUIRED_FIELDS) {
       if (field === "price" && options.allowUnpriced) continue;
+      if (field === "year" && unknownYear) continue;
       const value = field === "source_record_key" ? sourceRecordKey : valueFor(row, field, mapping);
       if (!value) errors.push(errorFor(rowNumber, field, `Missing ${label}.`));
     }
@@ -465,8 +469,8 @@ export function normalizeInventoryRows(
     if (sourceRecordKey) seenKeys.add(sourceRecordKey);
     if (vin) seenVins.add(vin);
 
-    const year = normalizeInteger(valueFor(row, "year", mapping));
-    if (year == null || year < 1900 || year > 2100)
+    const year = unknownYear ? null : normalizeInteger(yearText);
+    if (!unknownYear && (year == null || year < 1900 || year > 2100))
       errors.push(errorFor(rowNumber, "year", "Year must be between 1900 and 2100."));
     const mileage = normalizeInteger(valueFor(row, "mileage", mapping));
     if (mileage != null && (mileage < 0 || mileage > 2000000))
@@ -525,7 +529,7 @@ export function normalizeInventoryRows(
       inventoryStatus: normalizeStatus(statusValue),
       vehicleMake: make,
       vehicleModel: model,
-      vehicleYear: year!,
+      vehicleYear: year,
       vehicleTrim: trim,
       vehicleMileage: mileage,
       vehicleBodyStyle: valueFor(row, "body_style", mapping) || null,
@@ -820,6 +824,7 @@ export function parseAndNormalizeInventoryXml(
 ): InventoryParseResult {
   if (mapping.__provider === "dealerspike") return parseDealerSpikeInventory(input, mapping);
   if (mapping.__provider === "rvonedata") return parseRvOneDataInventory(input, mapping);
+  if (mapping.__provider === "dx1") return parseDx1Inventory(input, mapping);
   const rows = rowsFromXml(input);
   if (mapping.__provider !== "motive") return normalizeInventoryRows(rows, mapping);
   if (!mapping.__dealer_id || rows.some((row) => row.dealerid !== mapping.__dealer_id))
@@ -848,6 +853,147 @@ export function parseAndNormalizeInventoryXml(
       photos: "photos",
     },
     { allowUnpriced: true },
+  );
+}
+
+type Dx1XmlNode = { [key: string]: Dx1XmlNode | Dx1XmlNode[] | string | undefined };
+
+function parseDx1Inventory(input: string, mapping: InventoryMapping): InventoryParseResult {
+  if (/<!DOCTYPE|<!ENTITY/i.test(input) || XMLValidator.validate(input) !== true)
+    throw Error("DX1 inventory XML is unsafe or incomplete.");
+  const field = (node: Dx1XmlNode | undefined, name: string) =>
+    typeof node?.[name] === "string" ? clean(node[name]) : "";
+  const list = (value: Dx1XmlNode | Dx1XmlNode[] | string | undefined): Dx1XmlNode[] =>
+    typeof value === "object" ? (Array.isArray(value) ? value : [value]) : [];
+  const website = (value: string) => {
+    try {
+      const url = new URL(value);
+      return /^https?:$/.test(url.protocol) && !url.username && !url.password
+        ? url.hostname.replace(/^www\./, "")
+        : "";
+    } catch {
+      return "";
+    }
+  };
+  const tree = new XMLParser({ ignoreAttributes: false, parseTagValue: false }).parse(input) as {
+    inventoryFeed?: Dx1XmlNode;
+  };
+  const feed = tree.inventoryFeed;
+  const dealer = feed?.dealer as Dx1XmlNode | undefined;
+  const expectedSite = website(clean(mapping.__dealer_website));
+  if (
+    field(feed, "@_version") !== "2.0" ||
+    field(feed?.provider as Dx1XmlNode, "name") !== "DX1" ||
+    !expectedSite ||
+    website(field(dealer, "websiteUrl")) !== expectedSite ||
+    (mapping.__dealer_id && field(dealer, "@_id") !== mapping.__dealer_id)
+  )
+    throw Error("DX1 feed does not match the configured dealership website or format.");
+
+  const location = dealer?.location as Dx1XmlNode | undefined;
+  const units = list((feed?.inventoryUnits as Dx1XmlNode | undefined)?.inventoryUnit);
+  if (!units.length) throw Error("DX1 XML contains no inventory units.");
+
+  const rows = units.map((unit) => {
+    const id = field(unit, "@_id");
+    if (!id) throw Error("DX1 contains a unit without a stable ID.");
+    const typeLabel = field(unit, "type");
+    const category = field(unit, "category");
+    const catalogType = field(unit, "manufacturerCategory");
+    const exactModel = field(unit, "modelName");
+    const rv = /\btoy haulers?\b/i.test(catalogType + " " + exactModel)
+      ? "Toy hauler"
+      : /\bcamp(?:er|ing)\b/i.test(typeLabel + " " + catalogType)
+        ? "Travel trailer"
+        : dealerRvSubtype(typeLabel) || dealerRvSubtype(catalogType);
+    const isTrailer = /\btrailers?\b/i.test(category);
+    const trailer = /\bboat\b/i.test(typeLabel)
+      ? "Boat trailer"
+      : /\bsnowmobile\b/i.test(catalogType)
+        ? "Snowmobile trailer"
+        : /\bgoosenecks?\b/i.test(typeLabel)
+          ? "Gooseneck trailer"
+          : "Utility trailer";
+    const type =
+      normalizePowersportsType(typeLabel.replace(/^motorcycle\s+off[ -]road$/i, "Dirt bike")) ??
+      normalizePowersportsType(category.replace(/^utility vehicles?$/i, "Side-by-side"));
+    const categorySlug = rv
+      ? "rvs-campers"
+      : isTrailer
+        ? "trailers"
+        : type
+          ? categoryForPowersportsType(type)
+          : "";
+    const itemType = rv || (isTrailer ? trailer : type || typeLabel);
+    const make = powersportsMake(field(unit, "make"));
+    const { model, trim } =
+      type && !isTrailer && !rv
+        ? powersportsModelAndTrim(make, type, exactModel, "")
+        : { model: exactModel, trim: "" };
+    const pricing = unit.pricing as Dx1XmlNode | undefined;
+    const showPrice =
+      field(pricing, "@_currency") === "USD" && field(pricing, "isPriceHidden") === "false";
+    const price = showPrice
+      ? (["totalPrice", "specialPrice", "currentPrice"]
+          .map((key) => field(pricing, key))
+          .find((value) => normalizePriceCents(value) !== null) ?? "")
+      : "";
+    const odometer = unit.odometer as Dx1XmlNode | undefined;
+    const reading = field(odometer, "value");
+    const unitOfMeasure = field(odometer, "unit");
+    const miles = unitOfMeasure === "km" ? Number(reading) / 1.609344 : Number(reading);
+    const photos = list((unit.media as Dx1XmlNode | undefined)?.mediaItem)
+      .filter((media) => field(media, "type") === "image")
+      .sort((a, b) => Number(field(a, "seq")) - Number(field(b, "seq")))
+      .map((media) => field(media, "url"))
+      .filter(
+        (url) => /^https:\/\//i.test(url) && !/[?&](?:api_?key|key|token|access_token)=/i.test(url),
+      );
+    const vin = normalizeVin(field(unit, "vin"));
+    const detailUrl = field(unit, "detailUrl");
+    const year = field(unit, "year");
+    return {
+      source_record_key: id,
+      stock_number: field(unit, "stockNumber"),
+      vin: vin && /^[A-HJ-NPR-Z0-9]{17}$/.test(vin) ? vin : "",
+      make,
+      model,
+      trim,
+      year,
+      condition: field(unit, "condition"),
+      description: field(unit, "description") || field(unit, "tagline"),
+      // Keep unsupported categories and rentals in the snapshot for review.
+      status:
+        categorySlug && Number(year) > 0 && field(unit, "isRental") === "false"
+          ? "active"
+          : "pending",
+      price,
+      msrp: showPrice ? field(pricing, "retailPrice") : "",
+      city: field(location, "city") || clean(mapping.__dealer_city),
+      state: field(location, "state") || clean(mapping.__dealer_state),
+      postal_code: (field(location, "postalCode") || clean(mapping.__dealer_postal_code)).replace(
+        /^(\d{5})-\d{4}$/,
+        "$1",
+      ),
+      category_slug: categorySlug,
+      item_type: itemType,
+      body_style: itemType,
+      provider_category: category,
+      exterior_color: field(unit, "primaryColor"),
+      source_updated_at: field(unit, "updatedAt") || field(unit, "createdAt"),
+      mileage:
+        reading && ["mi", "km"].includes(unitOfMeasure) && Number.isFinite(miles)
+          ? String(Math.round(miles))
+          : "",
+      engine_hours: unitOfMeasure === "hr" && /^\d+(?:\.\d+)?$/.test(reading) ? reading : "",
+      url: website(detailUrl) === expectedSite && /^https:\/\//i.test(detailUrl) ? detailUrl : "",
+      photos: [...new Set(photos)].slice(0, 80).join("|"),
+    };
+  });
+  return normalizeInventoryRows(
+    rows,
+    { source_record_key: "source_record_key" },
+    { allowUnpriced: true, allowUnknownYear: true },
   );
 }
 
