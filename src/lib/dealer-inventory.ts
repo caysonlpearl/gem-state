@@ -60,6 +60,7 @@ export type InventoryMapping = Partial<Record<InventoryField, string>> & {
   __provider?: string;
   __dealer_id?: string;
   __dealer_location?: string;
+  __dealer_website?: string;
   __dealer_city?: string;
   __dealer_state?: string;
   __dealer_postal_code?: string;
@@ -820,6 +821,7 @@ export function parseAndNormalizeInventoryXml(
 ): InventoryParseResult {
   if (mapping.__provider === "dealerspike") return parseDealerSpikeInventory(input, mapping);
   if (mapping.__provider === "rvonedata") return parseRvOneDataInventory(input, mapping);
+  if (mapping.__provider === "dx1") return parseDx1Inventory(input, mapping);
   const rows = rowsFromXml(input);
   if (mapping.__provider !== "motive") return normalizeInventoryRows(rows, mapping);
   if (!mapping.__dealer_id || rows.some((row) => row.dealerid !== mapping.__dealer_id))
@@ -847,6 +849,116 @@ export function parseAndNormalizeInventoryXml(
       ...mapping,
       photos: "photos",
     },
+    { allowUnpriced: true },
+  );
+}
+
+type Dx1XmlNode = { [key: string]: Dx1XmlNode | Dx1XmlNode[] | string | undefined };
+
+function parseDx1Inventory(input: string, mapping: InventoryMapping): InventoryParseResult {
+  if (/<!DOCTYPE|<!ENTITY/i.test(input) || XMLValidator.validate(input) !== true)
+    throw Error("DX1 inventory XML is unsafe or incomplete.");
+  const field = (node: Dx1XmlNode | undefined, name: string) =>
+    typeof node?.[name] === "string" ? clean(node[name]) : "";
+  const list = (value: Dx1XmlNode | Dx1XmlNode[] | string | undefined): Dx1XmlNode[] =>
+    typeof value === "object" ? (Array.isArray(value) ? value : [value]) : [];
+  const website = (value: string) => {
+    try {
+      const url = new URL(value);
+      return /^https?:$/.test(url.protocol) && !url.username && !url.password
+        ? url.hostname.replace(/^www\./, "")
+        : "";
+    } catch {
+      return "";
+    }
+  };
+  const tree = new XMLParser({ ignoreAttributes: false, parseTagValue: false }).parse(input) as {
+    inventoryFeed?: Dx1XmlNode;
+  };
+  const feed = tree.inventoryFeed;
+  const dealer = feed?.dealer as Dx1XmlNode | undefined;
+  const expectedSite = website(clean(mapping.__dealer_website));
+  if (
+    field(feed, "@_version") !== "2.0" ||
+    field(feed?.provider as Dx1XmlNode, "name") !== "DX1" ||
+    !expectedSite ||
+    website(field(dealer, "websiteUrl")) !== expectedSite ||
+    (mapping.__dealer_id && field(dealer, "@_id") !== mapping.__dealer_id)
+  )
+    throw Error("DX1 feed does not match the configured dealership website or format.");
+
+  const location = dealer?.location as Dx1XmlNode | undefined;
+  const units = list((feed?.inventoryUnits as Dx1XmlNode | undefined)?.inventoryUnit);
+  if (!units.length) throw Error("DX1 XML contains no inventory units.");
+
+  const rows = units.map((unit) => {
+    const id = field(unit, "@_id");
+    if (!id) throw Error("DX1 contains a unit without a stable ID.");
+    const typeLabel = field(unit, "type");
+    const category = field(unit, "category");
+    const type =
+      normalizePowersportsType(typeLabel.replace(/^motorcycle\s+off[ -]road$/i, "Dirt bike")) ??
+      normalizePowersportsType(category.replace(/^utility vehicles?$/i, "Side-by-side"));
+    if (!type) throw Error("DX1 contains an unmapped vehicle type.");
+    const make = powersportsMake(field(unit, "make"));
+    const { model, trim } = powersportsModelAndTrim(make, type, field(unit, "modelName"), "");
+    const pricing = unit.pricing as Dx1XmlNode | undefined;
+    const showPrice =
+      field(pricing, "@_currency") === "USD" && field(pricing, "isPriceHidden") === "false";
+    const price = showPrice
+      ? (["totalPrice", "specialPrice", "currentPrice"]
+          .map((key) => field(pricing, key))
+          .find((value) => normalizePriceCents(value) !== null) ?? "")
+      : "";
+    const odometer = unit.odometer as Dx1XmlNode | undefined;
+    const reading = field(odometer, "value");
+    const unitOfMeasure = field(odometer, "unit");
+    const miles = unitOfMeasure === "km" ? Number(reading) / 1.609344 : Number(reading);
+    const photos = list((unit.media as Dx1XmlNode | undefined)?.mediaItem)
+      .filter((media) => field(media, "type") === "image")
+      .sort((a, b) => Number(field(a, "seq")) - Number(field(b, "seq")))
+      .map((media) => field(media, "url"))
+      .filter(
+        (url) => /^https:\/\//i.test(url) && !/[?&](?:api_?key|key|token|access_token)=/i.test(url),
+      );
+    const vin = normalizeVin(field(unit, "vin"));
+    const detailUrl = field(unit, "detailUrl");
+    return {
+      source_record_key: id,
+      stock_number: field(unit, "stockNumber"),
+      vin: vin && /^[A-HJ-NPR-Z0-9]{17}$/.test(vin) ? vin : "",
+      make,
+      model,
+      trim,
+      year: field(unit, "year"),
+      condition: field(unit, "condition"),
+      description: field(unit, "description") || field(unit, "tagline"),
+      status: field(unit, "isRental") === "false" ? "active" : "pending",
+      price,
+      msrp: showPrice ? field(pricing, "retailPrice") : "",
+      city: field(location, "city") || clean(mapping.__dealer_city),
+      state: field(location, "state") || clean(mapping.__dealer_state),
+      postal_code: (field(location, "postalCode") || clean(mapping.__dealer_postal_code)).replace(
+        /^(\d{5})-\d{4}$/,
+        "$1",
+      ),
+      category_slug: categoryForPowersportsType(type),
+      item_type: type,
+      body_style: type,
+      exterior_color: field(unit, "primaryColor"),
+      source_updated_at: field(unit, "updatedAt") || field(unit, "createdAt"),
+      mileage:
+        reading && ["mi", "km"].includes(unitOfMeasure) && Number.isFinite(miles)
+          ? String(Math.round(miles))
+          : "",
+      engine_hours: unitOfMeasure === "hr" && /^\d+(?:\.\d+)?$/.test(reading) ? reading : "",
+      url: website(detailUrl) === expectedSite && /^https:\/\//i.test(detailUrl) ? detailUrl : "",
+      photos: [...new Set(photos)].slice(0, 80).join("|"),
+    };
+  });
+  return normalizeInventoryRows(
+    rows,
+    { source_record_key: "source_record_key" },
     { allowUnpriced: true },
   );
 }
