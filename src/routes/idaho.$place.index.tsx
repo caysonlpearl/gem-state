@@ -26,9 +26,9 @@ export const Route = createFileRoute("/idaho/$place/")({
     loaderData?.browseSearch.city === "Boise" && !loaderData.browseSearch.category
       ? {
           ...loaderData,
-          title: "Boise Marketplace Classifieds — Bluebird",
+          title: "Boise Marketplace Classifieds | Buy & Sell on Bluebird",
           description:
-            "Browse Boise-area classifieds on Bluebird. Explore current listings by category, narrow your search by price and location, and contact sellers directly.",
+            "Find used cars, furniture and local listings in Boise, Meridian and nearby towns. Compare prices, contact sellers or post a free listing on Bluebird.",
         }
       : loaderData,
   ),
