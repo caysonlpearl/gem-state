@@ -130,7 +130,7 @@ export const Route = createFileRoute("/sitemap.xml")({
             "@/lib/adzuna-listings.server"
           );
           cachedHomes = homes;
-          const jobCards = jobs.jobs.map(adzunaCard).filter((card) => isIndexablePartnerDetail(card));
+          const jobCards = jobs.jobs.map(adzunaCard);
           const removedJobs = new Set<string>();
           for (let offset = 0; offset < jobCards.length; offset += 200) {
             const ids = jobCards.slice(offset, offset + 200).map((card) => card.id);
@@ -229,7 +229,9 @@ export const Route = createFileRoute("/sitemap.xml")({
           return unavailable("articles");
         }
         const entries = [
-          ...cachedJobCards.map((card) => urlEntry(listingPath(card), { priority: "0.7" })),
+          ...cachedJobCards
+            .filter((card) => isIndexablePartnerDetail(card))
+            .map((card) => urlEntry(listingPath(card), { priority: "0.7" })),
           ...[...cachedVehicles, ...cachedHomes, ...cachedPets].map((card) =>
             urlEntry(listingPath(card), { priority: "0.7" }),
           ),
