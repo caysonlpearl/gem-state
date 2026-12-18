@@ -73,3 +73,19 @@ test("DX1 rejects unexpected sites, unsafe XML, and incomplete snapshots", () =>
   );
   assert.throws(() => parseAndNormalizeInventoryXml(feed().slice(0, -15), mapping), /incomplete/);
 });
+
+test("DX1 preserves unsupported units and unknown model years for private review", () => {
+  const boat = feed({ category: "Small Boats", type: "Jon Boats" });
+  const boatResult = parseAndNormalizeInventoryXml(boat, mapping);
+  assert.deepEqual(boatResult.errors, []);
+  assert.equal(boatResult.records[0].inventoryStatus, "pending");
+  const trailer = feed({ category: "Equipment Trailers", type: "Gooseneck Trailers" }).replace(
+    "<year>2026</year>",
+    "<year>0</year>",
+  );
+  const trailerResult = parseAndNormalizeInventoryXml(trailer, mapping);
+  assert.deepEqual(trailerResult.errors, []);
+  assert.equal(trailerResult.records[0].vehicleYear, null);
+  assert.equal(trailerResult.records[0].rawRecord.item_type, "Gooseneck trailer");
+  assert.equal(trailerResult.records[0].inventoryStatus, "pending");
+});

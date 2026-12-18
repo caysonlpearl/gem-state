@@ -112,7 +112,7 @@ export type NormalizedInventoryRecord = {
   inventoryStatus: InventoryStatus;
   vehicleMake: string;
   vehicleModel: string;
-  vehicleYear: number;
+  vehicleYear: number | null;
   vehicleTrim: string | null;
   vehicleMileage: number | null;
   vehicleBodyStyle: string | null;
@@ -428,7 +428,7 @@ function errorFor(rowNumber: number, field: InventoryField, message: string): In
 export function normalizeInventoryRows(
   rows: Record<string, string>[],
   mapping: InventoryMapping = {},
-  options: { allowUnpriced?: boolean } = {},
+  options: { allowUnpriced?: boolean; allowUnknownYear?: boolean } = {},
 ): InventoryParseResult {
   const errors: InventoryRowError[] = [];
   const records: NormalizedInventoryRecord[] = [];
@@ -444,8 +444,11 @@ export function normalizeInventoryRows(
       valueFor(row, "stock_number", mapping) ||
       valueFor(row, "vin", mapping);
     const vin = normalizeVin(valueFor(row, "vin", mapping));
+    const yearText = valueFor(row, "year", mapping);
+    const unknownYear = options.allowUnknownYear && /^(?:0+)?$/.test(yearText);
     for (const [field, label] of REQUIRED_FIELDS) {
       if (field === "price" && options.allowUnpriced) continue;
+      if (field === "year" && unknownYear) continue;
       const value = field === "source_record_key" ? sourceRecordKey : valueFor(row, field, mapping);
       if (!value) errors.push(errorFor(rowNumber, field, `Missing ${label}.`));
     }
@@ -466,8 +469,8 @@ export function normalizeInventoryRows(
     if (sourceRecordKey) seenKeys.add(sourceRecordKey);
     if (vin) seenVins.add(vin);
 
-    const year = normalizeInteger(valueFor(row, "year", mapping));
-    if (year == null || year < 1900 || year > 2100)
+    const year = unknownYear ? null : normalizeInteger(yearText);
+    if (!unknownYear && (year == null || year < 1900 || year > 2100))
       errors.push(errorFor(rowNumber, "year", "Year must be between 1900 and 2100."));
     const mileage = normalizeInteger(valueFor(row, "mileage", mapping));
     if (mileage != null && (mileage < 0 || mileage > 2000000))
@@ -526,7 +529,7 @@ export function normalizeInventoryRows(
       inventoryStatus: normalizeStatus(statusValue),
       vehicleMake: make,
       vehicleModel: model,
-      vehicleYear: year!,
+      vehicleYear: year,
       vehicleTrim: trim,
       vehicleMileage: mileage,
       vehicleBodyStyle: valueFor(row, "body_style", mapping) || null,
@@ -896,12 +899,37 @@ function parseDx1Inventory(input: string, mapping: InventoryMapping): InventoryP
     if (!id) throw Error("DX1 contains a unit without a stable ID.");
     const typeLabel = field(unit, "type");
     const category = field(unit, "category");
+    const catalogType = field(unit, "manufacturerCategory");
+    const exactModel = field(unit, "modelName");
+    const rv = /\btoy haulers?\b/i.test(catalogType + " " + exactModel)
+      ? "Toy hauler"
+      : /\bcamp(?:er|ing)\b/i.test(typeLabel + " " + catalogType)
+        ? "Travel trailer"
+        : dealerRvSubtype(typeLabel) || dealerRvSubtype(catalogType);
+    const isTrailer = /\btrailers?\b/i.test(category);
+    const trailer = /\bboat\b/i.test(typeLabel)
+      ? "Boat trailer"
+      : /\bsnowmobile\b/i.test(catalogType)
+        ? "Snowmobile trailer"
+        : /\bgoosenecks?\b/i.test(typeLabel)
+          ? "Gooseneck trailer"
+          : "Utility trailer";
     const type =
       normalizePowersportsType(typeLabel.replace(/^motorcycle\s+off[ -]road$/i, "Dirt bike")) ??
       normalizePowersportsType(category.replace(/^utility vehicles?$/i, "Side-by-side"));
-    if (!type) throw Error("DX1 contains an unmapped vehicle type.");
+    const categorySlug = rv
+      ? "rvs-campers"
+      : isTrailer
+        ? "trailers"
+        : type
+          ? categoryForPowersportsType(type)
+          : "";
+    const itemType = rv || (isTrailer ? trailer : type || typeLabel);
     const make = powersportsMake(field(unit, "make"));
-    const { model, trim } = powersportsModelAndTrim(make, type, field(unit, "modelName"), "");
+    const { model, trim } =
+      type && !isTrailer && !rv
+        ? powersportsModelAndTrim(make, type, exactModel, "")
+        : { model: exactModel, trim: "" };
     const pricing = unit.pricing as Dx1XmlNode | undefined;
     const showPrice =
       field(pricing, "@_currency") === "USD" && field(pricing, "isPriceHidden") === "false";
@@ -923,6 +951,7 @@ function parseDx1Inventory(input: string, mapping: InventoryMapping): InventoryP
       );
     const vin = normalizeVin(field(unit, "vin"));
     const detailUrl = field(unit, "detailUrl");
+    const year = field(unit, "year");
     return {
       source_record_key: id,
       stock_number: field(unit, "stockNumber"),
@@ -930,10 +959,14 @@ function parseDx1Inventory(input: string, mapping: InventoryMapping): InventoryP
       make,
       model,
       trim,
-      year: field(unit, "year"),
+      year,
       condition: field(unit, "condition"),
       description: field(unit, "description") || field(unit, "tagline"),
-      status: field(unit, "isRental") === "false" ? "active" : "pending",
+      // Keep unsupported categories and rentals in the snapshot for review.
+      status:
+        categorySlug && Number(year) > 0 && field(unit, "isRental") === "false"
+          ? "active"
+          : "pending",
       price,
       msrp: showPrice ? field(pricing, "retailPrice") : "",
       city: field(location, "city") || clean(mapping.__dealer_city),
@@ -942,9 +975,10 @@ function parseDx1Inventory(input: string, mapping: InventoryMapping): InventoryP
         /^(\d{5})-\d{4}$/,
         "$1",
       ),
-      category_slug: categoryForPowersportsType(type),
-      item_type: type,
-      body_style: type,
+      category_slug: categorySlug,
+      item_type: itemType,
+      body_style: itemType,
+      provider_category: category,
       exterior_color: field(unit, "primaryColor"),
       source_updated_at: field(unit, "updatedAt") || field(unit, "createdAt"),
       mileage:
@@ -959,7 +993,7 @@ function parseDx1Inventory(input: string, mapping: InventoryMapping): InventoryP
   return normalizeInventoryRows(
     rows,
     { source_record_key: "source_record_key" },
-    { allowUnpriced: true },
+    { allowUnpriced: true, allowUnknownYear: true },
   );
 }
 
