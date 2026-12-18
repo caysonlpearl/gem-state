@@ -2,6 +2,7 @@
 export function vehicleLandingReferences(cards: readonly {
   id: string;
   createdAt: string;
+  categorySlug?: string | null;
   city: string;
   state: string;
   region: string;
@@ -14,6 +15,7 @@ export function vehicleLandingReferences(cards: readonly {
     return true;
   }).map((card) => ({
     createdAt: card.createdAt,
+    categorySlug: card.categorySlug ?? "cars-trucks",
     details: {
       city: card.city,
       state: card.state,
