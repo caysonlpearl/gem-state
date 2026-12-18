@@ -241,7 +241,7 @@ export const classifiedListingSchema = z
               message: `Enter a valid ${spec.label.toLowerCase()}.`,
             });
         }
-      } else {
+      } else if (listing.category !== "boats") {
         for (const key of [
           "mileage",
           "bodyStyle",
@@ -396,6 +396,7 @@ export const classifiedListingSchema = z
         },
       };
     }
+    if (located.category === "boats") return located;
     const key = (value: string) => value.trim().toLowerCase();
     const make = vehicleOptions.makes.find((name) => key(name) === key(located.vehicle!.make));
     const model = make

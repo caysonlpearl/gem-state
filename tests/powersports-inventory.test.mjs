@@ -56,7 +56,7 @@ test("browse suggestions are type specific and cover the Honda gaps and major ma
   assert.ok(!honda.includes("Accord") && !honda.includes("Talon 1000R"));
 });
 
-test("seller listings accept exact powersports specs while car fields remain required", () => {
+test("seller listings accept powersports and marine details while car fields remain required", () => {
   const { classifiedListingSchema } = loadSourceModule("lib/classified-listing-contracts.ts");
   const draft = {
     title: "2026 Honda Pioneer",
@@ -82,6 +82,15 @@ test("seller listings accept exact powersports specs while car fields remain req
     classifiedListingSchema.safeParse({ ...draft, category: "cars-trucks" }).success,
     false,
   );
+  const boat = classifiedListingSchema.parse({
+    ...draft,
+    category: "boats",
+    title: "2026 Lowe Jon Boat",
+    vehicle: { make: "Lowe", model: "L1648", year: 2026 },
+    itemDetails: { itemType: "Jon boat" },
+  });
+  assert.equal(boat.itemDetails.itemType, "Jon boat");
+  assert.equal(boat.vehicle.mileage, undefined);
   for (const invalid of [{ itemType: "Street bike" }, { seats: "3.5" }, { engineHours: "-4" }]) {
     assert.equal(
       classifiedListingSchema.safeParse({

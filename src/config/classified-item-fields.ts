@@ -1,3 +1,4 @@
+import { classifiedCategories } from "./classifieds.ts";
 import { powersportsTypesForCategory } from "./powersports.ts";
 import { normalizeRvSpecs, rvSpecs, rvType, rvTypes } from "./recreational-vehicles.ts";
 
@@ -119,9 +120,20 @@ function powersportsItemFields(category: string): ClassifiedItemField[] {
   ];
 }
 
+const boatTypes = [
+  "Powerboat",
+  "Pontoon boat",
+  "Jet boat",
+  "Runabout",
+  "Utility boat",
+  "Jon boat",
+  "Outboard motor",
+] as const;
+
 // Suggestions for browse. Sellers can still describe less common styles in their own words.
 export const recreationalSubtypeSuggestions: Record<string, readonly string[]> = {
   "rvs-campers": rvTypes,
+  boats: boatTypes,
   trailers: [
     "Utility trailer",
     "Enclosed cargo trailer",
@@ -131,6 +143,7 @@ export const recreationalSubtypeSuggestions: Record<string, readonly string[]> =
     "ATV trailer",
     "UTV trailer",
     "Boat trailer",
+    "Gooseneck trailer",
     "Snowmobile trailer",
   ],
 };
@@ -142,6 +155,7 @@ export const classifiedItemFields: Record<string, ClassifiedItemField[]> = {
     { key: "itemType", label: "RV type", options: rvTypes },
     ...rvSpecs.map(({ key, label, unit }) => ({ key, label: unit ? `${label} (${unit})` : label })),
   ],
+  boats: [{ key: "itemType", label: "Boat or marine type", options: boatTypes, required: true }],
   powersports: powersportsItemFields("powersports"),
   "auto-parts": [{ key: "itemType", label: "Part or accessory type" }],
   trailers: [{ key: "itemType", label: "Trailer type" }],
@@ -381,14 +395,7 @@ export function classifiedSubcategorySearch(category: string, value: string) {
     category,
     itemDetailKey: classifiedSubcategoryField(category).key,
     itemDetailValue: value,
-    ...([
-      "cars-trucks",
-      "motorcycles",
-      "rvs-campers",
-      "powersports",
-      "auto-parts",
-      "trailers",
-    ].includes(category)
+    ...(classifiedCategories.some(({ slug, group }) => slug === category && group === "motors")
       ? { vehicleMode: "results" as const }
       : {}),
   };
