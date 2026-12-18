@@ -85,7 +85,8 @@ test("the latest 50 are selected in each group even when Chrome interrupts the l
     readerForSource: () => ({}),
     listingIdFromUrl: (url) => url.split("/").at(-2),
     inferCategory: () => "furniture",
-    readListingJobs: async (jobs) => {
+    readListingJobs: async (jobs, { readerWindow }) => {
+      assert.equal(readerWindow.id, 1, "reuse the discovery window for listing details");
       assert.equal(
         opened.length,
         3,

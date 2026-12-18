@@ -1,8 +1,10 @@
-# Bluebird Listing Import 1.5.29
+# Bluebird Listing Import 1.5.36
 
 The Chrome extension reads authorized listings in the operator's browser session. Seller imports run on demand. Bluebird admins can also enable a daily scan of the three configured groups. Publication happens in Bluebird's review queue.
 
 ## Update
+
+Version 1.5.36 reads Facebook group listing details in two windows, including the window used for group discovery. Both readers stop opening Facebook listings when the scan encounters a rate limit or verification request.
 
 Version 1.5.29 reads the photo controls in Facebook listings that begin with a video. It keeps version 1.5.28's listing-only photo capture and resumable group scans.
 
