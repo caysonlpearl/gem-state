@@ -81,7 +81,6 @@ export const Route = createFileRoute("/sitemap.xml")({
           const [aggregated, direct] = await Promise.all([
             marketCheckCards({ category: "cars-trucks", state: "ID" }, { cacheOnly: true }),
             (await import("@/lib/dealer-feed.server")).dealerFeedCards({
-              category: "cars-trucks",
               state: "ID",
             }),
           ]);
@@ -95,7 +94,7 @@ export const Route = createFileRoute("/sitemap.xml")({
           return unavailable("vehicles");
         }
         for (const reference of vehicleLandingReferences(cachedVehicles)) {
-          for (const { path, minimum } of landingPathsFor("cars-trucks", reference.details)) {
+          for (const { path, minimum } of landingPathsFor(reference.categorySlug, reference.details)) {
             // Seen dates qualify freshness but are not content-modification timestamps.
             pages.add(path, reference.createdAt, "", minimum);
           }
@@ -237,12 +236,6 @@ export const Route = createFileRoute("/sitemap.xml")({
               { lastmod: row.updated_at, priority: "0.7" },
             );
           }),
-          ...directVehicles.cards.map((card) =>
-            urlEntry(listingPath({ id: card.id, title: card.title, city: card.city }), {
-              changefreq: "daily",
-              priority: "0.7",
-            }),
-          ),
           ...directVehicles.dealers
             .filter((dealer) =>
               directVehicles.cards.some((card) => card.dealer?.slug === dealer.slug),
