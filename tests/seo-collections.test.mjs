@@ -210,3 +210,19 @@ test("unclaimed businesses need verified useful facts; ownership alone is not an
     false,
   );
 });
+
+test("ordinary search accepts a current partner job with real local details and apply link", () => {
+  const job = {
+    city: "Boise",
+    state: "ID",
+    externalJob: { source: "Adzuna", url: "https://example.com/apply" },
+    job: { employerName: "Example employer", jobSummary: "Repair equipment in Boise." },
+  };
+  assert.equal(isIndexablePartnerDetail(job), true);
+  assert.equal(isIndexablePartnerDetail({ ...job, job: undefined }), false);
+  assert.equal(isIndexablePartnerDetail({ ...job, city: "" }), false);
+  assert.equal(
+    isIndexablePartnerDetail({ ...job, externalJob: { url: "javascript:alert(1)" } }),
+    false,
+  );
+});
