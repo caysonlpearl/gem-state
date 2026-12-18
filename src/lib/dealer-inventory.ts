@@ -825,6 +825,7 @@ export function parseAndNormalizeInventoryXml(
   if (mapping.__provider === "dealerspike") return parseDealerSpikeInventory(input, mapping);
   if (mapping.__provider === "rvonedata") return parseRvOneDataInventory(input, mapping);
   if (mapping.__provider === "dx1") return parseDx1Inventory(input, mapping);
+  if (mapping.__provider === "automanager") return parseAutoManagerInventory(input, mapping);
   const rows = rowsFromXml(input);
   if (mapping.__provider !== "motive") return normalizeInventoryRows(rows, mapping);
   if (!mapping.__dealer_id || rows.some((row) => row.dealerid !== mapping.__dealer_id))
@@ -857,6 +858,91 @@ export function parseAndNormalizeInventoryXml(
 }
 
 type Dx1XmlNode = { [key: string]: Dx1XmlNode | Dx1XmlNode[] | string | undefined };
+
+function parseAutoManagerInventory(input: string, mapping: InventoryMapping): InventoryParseResult {
+  if (/<!DOCTYPE|<!ENTITY/i.test(input) || XMLValidator.validate(input) !== true)
+    throw Error("AutoManager inventory XML is unsafe or incomplete.");
+
+  type Vehicle = Record<string, string | { PhotoURL?: string | string[] } | undefined>;
+  const { Inventory: inventory } = new XMLParser({
+    ignoreAttributes: false,
+    parseTagValue: false,
+  }).parse(input) as {
+    Inventory?: { "@_clientId"?: string; Vehicle?: Vehicle | Vehicle[] };
+  };
+  if (!mapping.__dealer_id || inventory?.["@_clientId"] !== mapping.__dealer_id)
+    throw Error("AutoManager inventory does not match the configured dealership.");
+  const vehicles = [inventory.Vehicle ?? []].flat();
+  if (!vehicles.length) throw Error("AutoManager XML contains no vehicles.");
+
+  const website = new URL(mapping.__dealer_website ?? "");
+  const rows = vehicles.map((vehicle) => {
+    const field = (name: string) => (typeof vehicle[name] === "string" ? clean(vehicle[name]) : "");
+    const id = field("ID");
+    if (!id) throw Error("AutoManager contains a vehicle without a stable ID.");
+    const saleStatus = field("SaleStatus").toLowerCase();
+    const status =
+      field("DateSold") || saleStatus === "sold"
+        ? "sold"
+        : saleStatus === "available" && field("Status1") === "A"
+          ? "active"
+          : "pending";
+    const photoList = typeof vehicle.PhotoURLs === "object" ? vehicle.PhotoURLs.PhotoURL : null;
+    const photos = [photoList ?? []].flat().filter((photo) => {
+      try {
+        const url = new URL(photo);
+        return url.protocol === "https:" && !url.username && !url.password && !url.search;
+      } catch {
+        return false;
+      }
+    });
+    const detailUrl = field("VdpUrl");
+    let url = "";
+    if (detailUrl) {
+      const detail = new URL(detailUrl);
+      if (detail.hostname.replace(/^www\./, "") !== website.hostname.replace(/^www\./, ""))
+        throw Error("AutoManager returned an inventory link for another dealership.");
+      if (
+        website.protocol === "https:" &&
+        /^https?:$/.test(detail.protocol) &&
+        !detail.username &&
+        !detail.password &&
+        /^\/vehicle-details\/[a-z0-9-]+\/?$/i.test(detail.pathname)
+      )
+        url = new URL(detail.pathname, website).href;
+    }
+    return {
+      source_record_key: id,
+      stock_number: field("StockNum"),
+      vin: field("VIN"),
+      year: field("Year"),
+      make: field("Make"),
+      model: field("Model"),
+      trim: field("ModelNum") || field("SubModel"),
+      description: field("Description") || field("Tagline"),
+      condition: field("Type"),
+      status,
+      price: field("InternetPrice"),
+      city: field("City") || clean(mapping.__dealer_city),
+      state: field("State") || clean(mapping.__dealer_state),
+      postal_code: field("Zip") || clean(mapping.__dealer_postal_code),
+      body_style: field("Style"),
+      transmission: field("Transmission"),
+      drivetrain: field("Drivetrain"),
+      fuel_type: field("Fuel"),
+      exterior_color: field("ExtColor_Factory") || field("ExtColor"),
+      mileage: field("Mileage"),
+      source_updated_at: field("InventoryModified"),
+      url,
+      photos: [...new Set(photos)].slice(0, 80).join("|"),
+    };
+  });
+  return normalizeInventoryRows(
+    rows,
+    { source_record_key: "source_record_key" },
+    { allowUnpriced: true },
+  );
+}
 
 const dx1BoatCategories = new Set(["power boats outboard", "power boats inboard", "small boats"]);
 const dx1BoatTypes = new Map([
