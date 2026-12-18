@@ -63,6 +63,15 @@ export async function installListingManagementFixture(db) {
   );
   await db.exec("select public.protect_account_access_boundaries()");
   await db.exec(readFileSync(managementMigration, "utf8"));
+  await db.exec(
+    readFileSync(
+      new URL(
+        "../../supabase/migrations/20261218233000_allow_boats_in_mobile_listing_management.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
   return db;
 }
 export async function listingManagementDatabase() {

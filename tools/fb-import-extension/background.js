@@ -327,6 +327,8 @@ function inferCategory(title, description) {
   if (matches(/\b(car seat|stroller|crib|baby carrier)\b/)) return "baby-kids";
   if (matches(/\b(rv|camper|motorhome|fifth wheel|travel trailer)\b/)) return "rvs-campers";
   if (matches(/\b(bicycle|mountain bike|road bike)\b/)) return "outdoor-sporting";
+  if (matches(/\b(?:pontoon|jon|jet|fishing|utility) boats?\b(?!\s+trailers?\b)|\b(?:powerboats?|outboard motors?)\b/))
+    return "boats";
   if (
     matches(
       /\b(car parts?|auto parts?|brake|bumper|alternator|engine|transmission|tire|tyre|wheel|rim|catalytic converter)\b/,

@@ -78,6 +78,12 @@ export function inferFacebookCategorySlug(
   if (matches(/\b(car seat|stroller|crib|baby carrier)\b/)) return "baby-kids";
   if (matches(/\b(rv|camper|motorhome|fifth wheel|travel trailer)\b/)) return "rvs-campers";
   if (matches(/\b(bicycle|mountain bike|road bike)\b/)) return "outdoor-sporting";
+  if (
+    matches(
+      /\b(?:pontoon|jon|jet|fishing|utility) boats?\b(?!\s+trailers?\b)|\b(?:powerboats?|outboard motors?)\b/,
+    )
+  )
+    return "boats";
   // Specific categories run before broad words such as "ring", "bike", or
   // "garden" so ordinary products do not get mistaken for a nearby category.
   if (
