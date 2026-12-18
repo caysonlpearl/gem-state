@@ -33,6 +33,7 @@ const samples = {
   "cars-trucks": "2014 Toyota Tacoma",
   motorcycles: "Honda motorcycle",
   "rvs-campers": "Travel trailer",
+  boats: "Sun Tracker Pontoon Boat",
   powersports: "Polaris ATV",
   "auto-parts": "Brake rotor",
   trailers: "Utility trailer",
@@ -64,6 +65,14 @@ test("each current category has a representative extraction and server inference
   assert.deepEqual(Object.keys(samples).sort(), [...new Set(slugs)].sort());
   for (const [category, title] of Object.entries(samples))
     for (const infer of classify) assert.equal(infer(title, ""), category, title);
+});
+test("marine listings keep related trailers and personal watercraft in their own categories", () => {
+  for (const infer of classify) {
+    assert.equal(infer("Yamaha outboard motor", ""), "boats");
+    assert.equal(infer("Pontoon boat with trailer", ""), "boats");
+    assert.equal(infer("Pontoon boat trailer", ""), "trailers");
+    assert.equal(infer("Yamaha Jet Ski", ""), "powersports");
+  }
 });
 test("category signals in titles take priority over incidental description words", () => {
   for (const infer of classify) {
