@@ -208,6 +208,13 @@ export function homepagePayload(
       totalActive,
       motors,
       recent,
+      ...(!regionalPreviews
+        ? {
+            regionalPets: rows("pets")
+              .filter((card) => card.pet && card.state && card.state !== "ID")
+              .sort(newest),
+          }
+        : {}),
       onlineMerchandise: rows("merchandise"),
       seasonalThemes: activeSeasonalThemes(now),
     },

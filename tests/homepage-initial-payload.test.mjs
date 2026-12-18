@@ -164,6 +164,46 @@ test("empty, sparse and expired sources stay honest in both initial and continua
   assert.deepEqual(initialHomepagePayload(empty.home, empty.lead).recent, []);
 });
 
+test("the default pet row mixes nearby species into the visible cards when Idaho has only cats", () => {
+  const now = Date.now();
+  const pet = (id, state, species, subcategory) =>
+    card(id, "pets", { state, pet: { species, subcategory } });
+  const saved = {
+    version: 1,
+    generatedAt: now,
+    sections: {
+      pets: {
+        updatedAt: now,
+        cards: [
+          ...Array.from({ length: 20 }, (_, i) => pet(`id-cat-${i}`, "ID", "Cat", "cats")),
+          pet("ut-cat", "UT", "Cat", "cats"),
+          pet("ut-dog", "UT", "Dog", "dogs"),
+          pet("wy-rabbit", "WY", "Rabbit", "other-pets"),
+          pet("mt-guinea-pig", "MT", "Guinea Pig", "other-pets"),
+        ],
+      },
+    },
+  };
+  const { home, lead } = homepagePayload(saved, now);
+  const options = { rowSize: LISTING_PREVIEW_LIMIT };
+  const rows = allocateHomepageRows(home, lead, options);
+  assert.equal(rows.petListings[0].state, "ID");
+  assert.deepEqual(
+    new Set(rows.petListings.slice(0, 4).map((c) => c.pet.species)),
+    new Set(["Cat", "Dog", "Rabbit", "Guinea Pig"]),
+  );
+  assert.equal(rows.shownIds.has("ut-cat"), false);
+  assert.ok(rows.feedStart.every((c) => c.state === "ID"));
+  const initial = initialHomepagePayload(home, lead, options.rowSize);
+  assert.deepEqual(allocateHomepageRows(initial, lead, options).petListings, rows.petListings);
+  assert.ok(initial.recent.every((c) => c.state === "ID"));
+
+  const narrowed = allocateHomepageRows(initial, lead, { ...options, allowRegionalPets: false });
+  assert.ok(narrowed.petListings.length > 0);
+  assert.ok(narrowed.petListings.every((c) => c.state === "ID"));
+  assert.deepEqual(homepagePayload(saved, now + HOME_MAX_STALE_MS + 1).home.regionalPets, []);
+});
+
 test("a refreshed snapshot excludes already displayed cards and can supply newly available ones", () => {
   const { home } = inventory();
   const first = homepageFeedPage(home, []);

@@ -8,6 +8,7 @@ import {
   isHomepageVehicleListing,
 } from "./homepage-listing-rows.ts";
 import { seasonalListingRow } from "./seasonal-listings.ts";
+import { mixPetSpecies, petSpeciesKey } from "./pet-mix.ts";
 
 const HOMEPAGE_ROW_SIZE = 4;
 export const HOMEPAGE_FEED_SIZE = 24;
@@ -20,10 +21,12 @@ export function allocateHomepageRows(
   {
     matchesLocation = (card) => card.state === "ID",
     hasLocalArea = false,
+    allowRegionalPets = !hasLocalArea,
     rowSize = HOMEPAGE_ROW_SIZE,
   }: {
     matchesLocation?: (card: ListingCardSummary) => boolean;
     hasLocalArea?: boolean;
+    allowRegionalPets?: boolean;
     rowSize?: number;
   } = {},
 ) {
@@ -68,7 +71,12 @@ export function allocateHomepageRows(
     return unseen;
   };
   // Reserve dedicated-category inventory before broad rows consume it.
-  const petListings = pick(localRecent.filter((listing) => listing.pet));
+  const localPets = localRecent.filter((listing) => listing.pet);
+  const localPetSpecies = new Set(localPets.map(petSpeciesKey));
+  const regionalPets = allowRegionalPets
+    ? (home.regionalPets ?? []).filter((listing) => !localPetSpecies.has(petSpeciesKey(listing)))
+    : [];
+  const petListings = mixPetSpecies(pick([...localPets, ...regionalPets]));
   // Member firearms lead; Guns.com firearms and gear fill the rest.
   const firearmListings = pick([
     ...localRecent.filter((listing) => listing.categorySlug === "firearms"),
@@ -172,6 +180,7 @@ export function initialHomepagePayload(
     ...home,
     motors: home.motors.filter((card) => keep.has(card.id)),
     recent: home.recent.filter((card) => keep.has(card.id)),
+    regionalPets: home.regionalPets?.filter((card) => keep.has(card.id)),
     onlineMerchandise: (home.onlineMerchandise ?? []).filter((card) => keep.has(card.id)),
     cachedFeedHasMore: rows.feedStart.length > HOMEPAGE_FEED_SIZE,
     // Preserve the previous browse-continuation predicate before projection.
