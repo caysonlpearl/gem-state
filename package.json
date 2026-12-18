@@ -46,7 +46,7 @@
     "test:marketplace:ui": "node scripts/marketplace-interactions-ui.mjs"
   },
   "overrides": {
-    "rolldown": "1.2.1"
+    "rolldown": "1.1.8"
   },
   "dependencies": {
     "@cf-wasm/photon": "0.4.0",
@@ -148,7 +148,7 @@
     "prettier": "^3.7.3",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.56.1",
-    "vite": "8.1.6",
+    "vite": "8.1.7",
     "vite-tsconfig-paths": "^6.0.2"
   },
   "pnpm": {
