@@ -37,12 +37,18 @@ globalThis.fetch = async (input, init = {}) => {
         id: sourceId,
         dealer_id: null,
         file_format: "xml",
-        mapping_profile: { __provider: "motive", __dealer_id: "2592" },
+        mapping_profile: mode.startsWith("automanager-")
+          ? { __provider: "automanager", __dealer_id: "014421" }
+          : { __provider: "motive", __dealer_id: "2592" },
         minimum_row_count: 1,
         status: "error",
         feed_url: feedUrl,
         schedule: "hourly",
-        last_success_at: null,
+        last_success_at:
+          mode === "automanager-recent-success"
+            ? new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
+            : null,
+        last_error_at: mode === "automanager-recent-error" ? new Date().toISOString() : null,
       },
     ]);
   }
@@ -108,6 +114,13 @@ try {
   assert.equal(blockedResult[0].status, "failed");
   assert.match(blockedResult[0].message, /browser-check page/);
   assert.equal(reconciled, null);
+  for (const cooldown of ["automanager-recent-success", "automanager-recent-error"]) {
+    mode = cooldown;
+    const priorRequests = requests;
+    const result = await invoke();
+    assert.equal((await result.json())[0].status, "skipped");
+    assert.equal(requests - priorRequests, 1, "the cooldown skips the provider request");
+  }
   mode = "query-failure";
   const failed = await invoke();
   assert.equal(failed.status, 500);
@@ -124,6 +137,7 @@ try {
         "unpriced vehicles",
         "truncated snapshot",
         "lease release",
+        "AutoManager cooldown after success and failure",
         "redacted runtime failure",
       ],
     }),

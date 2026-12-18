@@ -147,6 +147,15 @@ test("public RPC requires authorization and exposes only safe current eligible i
         "utf8",
       ),
     );
+    await db.exec(
+      await readFile(
+        new URL(
+          "../supabase/migrations/20261218234500_project_automanager_vehicle_detail_links.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
     assert.equal(
       (await db.query("SELECT name FROM categories WHERE slug='boats'")).rows[0].name,
       "Boats & Marine",
@@ -199,6 +208,20 @@ test("public RPC requires authorization and exposes only safe current eligible i
     assert.equal(data.vehicles.length, 1);
     assert.equal(data.vehicles[0].photos.length, 1);
     assert.equal(data.vehicles[0].source_url, "https://dealer.example/inventory/car");
+    for (const [url, expected] of [
+      [
+        "https://dealer.example/vehicle-details/car-1?token=private",
+        "https://dealer.example/vehicle-details/car-1",
+      ],
+      ["https://dealer.example.evil.test/vehicle-details/car-1", "https://dealer.example"],
+      ["https://dealer.example/vehicle-details/car-1#fragment", "https://dealer.example"],
+    ]) {
+      await db.query(
+        "UPDATE dealer_inventory_records SET raw_record=jsonb_set(raw_record,'{url}',to_jsonb($2::text)) WHERE id=$1",
+        [rec, url],
+      );
+      assert.equal((await read()).vehicles[0].source_url, expected);
+    }
     assert.equal((await read(true)).vehicles[0].photos.length, 2);
     assert.ok(!JSON.stringify(data).includes("never-public"));
     assert.ok(!JSON.stringify(data).includes("Private written approval"));

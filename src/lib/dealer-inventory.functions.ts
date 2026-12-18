@@ -463,7 +463,7 @@ export async function processScheduledDealerInventorySources(now = new Date()) {
   const { data: sources, error } = await admin
     .from("dealer_inventory_sources")
     .select(
-      "id,dealer_id,file_format,mapping_profile,minimum_row_count,status,feed_url,schedule,last_success_at",
+      "id,dealer_id,file_format,mapping_profile,minimum_row_count,status,feed_url,schedule,last_success_at,last_error_at",
     )
     .in("status", ["active", "error"])
     .not("feed_url", "is", null)
@@ -476,7 +476,13 @@ export async function processScheduledDealerInventorySources(now = new Date()) {
     message?: string;
   }> = [];
   for (const source of sources ?? []) {
-    if (!scheduleIsDue(source.schedule, source.last_success_at, now)) {
+    // AutoManager's daily allowance includes unsuccessful pulls.
+    if (
+      !scheduleIsDue(source.schedule, source.last_success_at, now) ||
+      (source.mapping_profile?.__provider === "automanager" &&
+        (!scheduleIsDue("every 8 hours", source.last_success_at, now) ||
+          !scheduleIsDue("every 8 hours", source.last_error_at, now)))
+    ) {
       results.push({ sourceId: source.id, status: "skipped" });
       continue;
     }
