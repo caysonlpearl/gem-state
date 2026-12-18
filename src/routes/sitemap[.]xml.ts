@@ -6,6 +6,7 @@ import { isSitemapAllowedPath, hasCurrentHomeCache } from "@/lib/seo-policy";
 import { guides } from "@/content/guides";
 import { dealerSitemapEntries } from "@/lib/dealer-sitemap.server";
 import { listingPath } from "@/lib/listing-url";
+import { isIndexablePartnerDetail } from "@/lib/partner-seo";
 import { fetchLiveListings, tallyLandingPages, landingPathsFor } from "@/lib/landing-pages.server";
 import { vehicleLandingReferences } from "@/lib/vehicle-sitemap";
 import { reportMonthOf } from "@/lib/market-stats";
@@ -24,6 +25,10 @@ const STATIC_PATHS: { path: string; changefreq: string; priority: string }[] = [
   { path: "/news/about", changefreq: "monthly", priority: "0.4" },
   { path: "/policies", changefreq: "monthly", priority: "0.3" },
   { path: "/contact", changefreq: "yearly", priority: "0.3" },
+  { path: "/advertise", changefreq: "monthly", priority: "0.5" },
+  { path: "/for-dealers", changefreq: "monthly", priority: "0.5" },
+  { path: "/privacy", changefreq: "yearly", priority: "0.3" },
+  { path: "/terms", changefreq: "yearly", priority: "0.3" },
 ];
 
 function xmlEscape(value: string) {
@@ -121,9 +126,18 @@ export const Route = createFileRoute("/sitemap.xml")({
             import("@/lib/rescuegroups.server").then((module) => module.cachedRescueGroupsCards()),
           ]);
           if (jobs.status !== "ok") return unavailable("jobs");
-          const { adzunaCard } = await import("@/lib/adzuna-listings.server");
+          const { adzunaCard, removedPartnerJobIds } = await import(
+            "@/lib/adzuna-listings.server"
+          );
           cachedHomes = homes;
-          cachedJobCards = jobs.jobs.map(adzunaCard).filter((card) => card.state === "ID");
+          const jobCards = jobs.jobs.map(adzunaCard).filter((card) => isIndexablePartnerDetail(card));
+          const removedJobs = new Set<string>();
+          for (let offset = 0; offset < jobCards.length; offset += 200) {
+            const ids = jobCards.slice(offset, offset + 200).map((card) => card.id);
+            for (const id of await removedPartnerJobIds(ids, { requireSuccessfulRead: true }))
+              removedJobs.add(id);
+          }
+          cachedJobCards = jobCards.filter((card) => !removedJobs.has(card.id));
           directoryReferences = directory;
           cachedPets = pets.filter((card) =>
             Boolean(
@@ -215,6 +229,7 @@ export const Route = createFileRoute("/sitemap.xml")({
           return unavailable("articles");
         }
         const entries = [
+          ...cachedJobCards.map((card) => urlEntry(listingPath(card), { priority: "0.7" })),
           ...[...cachedVehicles, ...cachedHomes, ...cachedPets].map((card) =>
             urlEntry(listingPath(card), { priority: "0.7" }),
           ),
