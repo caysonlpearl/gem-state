@@ -1,4 +1,5 @@
 import type { ListingCardSummary } from "./listing-card-summary";
+import { petSpeciesKey } from "./pet-mix.ts";
 
 type DiscoveryCard = Pick<ListingCardSummary, "id" | "title"> &
   Partial<
@@ -118,7 +119,7 @@ export function selectDiscoveryCards<T extends DiscoveryCard>(
     }
   }
   if (count > 1 && unique.length && unique.every((card) => card.pet)) {
-    const species = (card: T) => card.pet?.subcategory ?? "other";
+    const species = petSpeciesKey;
     const available = [...new Set(unique.map(species))];
     for (const kind of available) {
       if (selected.some((card) => species(card) === kind)) continue;

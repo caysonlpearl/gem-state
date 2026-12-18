@@ -803,6 +803,7 @@ function HomeSections({ where }: { where: ReturnType<typeof homeLocation> }) {
   } = allocateHomepageRows(home, homeLead, {
     matchesLocation,
     hasLocalArea,
+    allowRegionalPets: !hasLocalArea && !where.parsedLocation.state,
     rowSize: LISTING_PREVIEW_LIMIT,
   });
   const seasonal = seasonalTheme ? seasonalThemes[seasonalTheme] : undefined;
@@ -949,7 +950,11 @@ function HomeSections({ where }: { where: ReturnType<typeof homeLocation> }) {
         eyebrow="Bluebird pets"
         title="Pets & adoption"
         listings={petListings}
-        search={withLocation({ category: "pets" })}
+        search={
+          petListings.every(matchesLocation)
+            ? withLocation({ category: "pets" })
+            : { category: "pets" }
+        }
         action="Browse pets"
       />
 

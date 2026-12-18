@@ -3044,6 +3044,8 @@ export type ClassifiedsHome = {
   cachedFeedHasMore?: boolean;
   nativeFeedHasMore?: boolean;
   forYouFallback?: ListingCardSummary[];
+  /** Nearby-state adoption listings reserved for the default homepage pet row. */
+  regionalPets?: ListingCardSummary[];
   onlineMerchandise?: ListingCardSummary[];
   seasonalThemes?: import("./seasonal-listings.ts").SeasonalTheme[];
   totalActive: number;
