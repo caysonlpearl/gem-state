@@ -37,6 +37,10 @@ type ListingPlace = {
   state: string | null;
   vehicle_make: string | null;
   vehicle_model: string | null;
+  vehicle_year?: number | null;
+  vehicle_body_style?: string | null;
+  item_type?: string | null;
+  listing_type?: string | null;
   home_mode?: string | null;
   home_property_type?: string | null;
   service_subcategory?: string | null;
@@ -91,7 +95,7 @@ export async function fetchLiveListings(admin: any): Promise<LiveListingRow[] | 
     const { data, error } = await admin
       .from("asks")
       .select(
-        "id, seller_id, dealer_id, created_at, updated_at, products!inner(name, status, categories!inner(slug)), classified_listing_details!inner(listing_id, city, region, state, vehicle_make, vehicle_model, home_mode, home_property_type, service_subcategory, job_employment_type)",
+        "id, seller_id, dealer_id, created_at, updated_at, products!inner(name, status, categories!inner(slug)), classified_listing_details!inner(listing_id, city, region, state, vehicle_make, vehicle_model, vehicle_year, vehicle_body_style, item_type:item_details->>itemType, listing_type:item_details->>listingType, home_mode, home_property_type, service_subcategory, job_employment_type)",
       )
       .eq("status", "active")
       .eq("is_demo", false)

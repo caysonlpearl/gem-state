@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { brand } from "@/config/brand";
-import { classifiedCategories, marketplaceStateCodes } from "@/config/classifieds";
+import { marketplaceStateCodes } from "@/config/classifieds";
+import { browseSitemapPaths } from "@/lib/browse-sitemap";
 import { withCatalogReadDeadline } from "@/lib/catalog-read-deadline";
 import {
   canonicalPagePath,
   isSitemapAllowedPath,
-  isIndexableCollection,
   isSeoTestListing,
   hasCurrentHomeCache,
 } from "@/lib/seo-policy";
@@ -137,7 +137,7 @@ export const Route = createFileRoute("/sitemap.xml")({
         // Public browse includes cached dealer/private vehicles that are not asks.
         // Reuse that cache without provider requests or writes. Failure is not an empty catalog.
         const { marketCheckCards } = await import("@/lib/marketcheck.server");
-        let cachedVehicles;
+        let cachedVehicles, browseVehicles;
         let directVehicles: Awaited<
           ReturnType<(typeof import("@/lib/dealer-feed.server"))["dealerFeedCards"]>
         >;
@@ -147,6 +147,7 @@ export const Route = createFileRoute("/sitemap.xml")({
           // Reuse the published regional caches. Process states separately to
           // keep outgoing database reads within the server's connection budget.
           const aggregated: Awaited<ReturnType<typeof marketCheckCards>> = [];
+          let defaultState: typeof aggregated = [];
           for (let offset = 0; offset < marketplaceStateCodes.length; offset += 2) {
             const batch = await Promise.all(
               marketplaceStateCodes
@@ -158,14 +159,13 @@ export const Route = createFileRoute("/sitemap.xml")({
                   ),
                 ),
             );
+            if (offset === 0) [defaultState] = batch;
             aggregated.push(...batch.flat());
           }
           directVehicles = direct;
-          cachedVehicles = (await import("@/lib/dealer-feed-contract")).mergeDealerFeedVehicles(
-            direct.cards,
-            aggregated,
-            direct.dealers,
-          );
+          const { mergeDealerFeedVehicles } = await import("@/lib/dealer-feed-contract");
+          cachedVehicles = mergeDealerFeedVehicles(direct.cards, aggregated, direct.dealers);
+          browseVehicles = mergeDealerFeedVehicles(direct.cards, defaultState, direct.dealers);
         } catch {
           return unavailable("vehicles");
         }
@@ -328,29 +328,51 @@ export const Route = createFileRoute("/sitemap.xml")({
           return unavailable("articles");
         }
 
-        const categoryTotals = new Map<string, number>();
-        const categories = [
-          ...listings.map((row) => row.products?.categories?.slug),
-          ...[...cachedVehicles, ...cachedHomes, ...cachedJobCards, ...cachedPets].map(
-            (card) => card.categorySlug,
-          ),
-        ];
-        for (const category of categories)
-          if (category) categoryTotals.set(category, (categoryTotals.get(category) ?? 0) + 1);
-        categoryTotals.set(
-          "services",
-          (categoryTotals.get("services") ?? 0) + directoryReferences.length,
-        );
-        const browseCollections = classifiedCategories
-          .filter(({ slug }) =>
-            isIndexableCollection({ category: slug }, categoryTotals.get(slug) ?? 0),
-          )
-          .map(({ slug }) =>
-            urlEntry(canonicalPagePath("/browse", { category: slug }), {
-              changefreq: "daily",
-              priority: "0.7",
-            }),
-          );
+        const browseSources = await shortCache(
+          "sitemap-browse-sources",
+          PUBLIC_PAGE_CACHE_MS,
+          async () => {
+            const [{ adzunaCards }, { merchandiseCards }] = await Promise.all([
+              import("@/lib/adzuna-listings.server"),
+              import("@/lib/avantlink-listings.server"),
+            ]);
+            const [jobs, retailer] = await Promise.all([
+              adzunaCards({ sort: "newest" }, undefined, { searchCacheOnly: true }),
+              merchandiseCards({ sort: "newest" }),
+            ]);
+            return { jobs: jobs.length, retailer: retailer.cards };
+          },
+        ).catch(() => null);
+        if (!browseSources) return unavailable("browse");
+
+        const browseCollections = browseSitemapPaths({
+          ...browseSources,
+          native: listings.map((row) => {
+            const details = Array.isArray(row.classified_listing_details)
+              ? row.classified_listing_details[0]
+              : row.classified_listing_details;
+            return {
+              title: row.products?.name,
+              categorySlug: row.products?.categories?.slug,
+              itemDetails: {
+                ...(details?.item_type && { itemType: details.item_type }),
+                ...(details?.listing_type && { listingType: details.listing_type }),
+              },
+              vehicle: {
+                make: details?.vehicle_make,
+                model: details?.vehicle_model,
+                year: details?.vehicle_year,
+                bodyStyle: details?.vehicle_body_style,
+              },
+              home: { mode: details?.home_mode },
+            };
+          }),
+          vehicles: browseVehicles,
+          directVehicles: directVehicles.cards,
+          homes: cachedHomes,
+          adoptions: cachedPets,
+          directory: directoryReferences.length,
+        }).map((path) => urlEntry(path, { changefreq: "daily", priority: "0.7" }));
         const entries = [
           ...listingEntries,
           ...products,
