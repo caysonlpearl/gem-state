@@ -282,6 +282,22 @@ try {
     2,
     "Idaho SEO pages should share one saved search per vehicle source",
   );
+  mode = "healthy";
+  calls.length = 0;
+  const weiser = await worker.fetch(
+    new Request("https://onbluebird.com/idaho/weiser"),
+    {},
+    { waitUntil: (task) => pending.push(task) },
+  );
+  assert.equal(weiser.status, 200);
+  const weiserQueries = calls.filter((call) => call.path === "/rest/v1/asks");
+  assert.ok(weiserQueries.some((call) => {
+    const near = new URLSearchParams(call.search).get("classified_listing_details.or");
+    return near?.includes("city.ilike.%weiser%") &&
+      near.includes("city.ilike.%payette%") &&
+      !near.includes("city.ilike.%boise%");
+  }), "local native inventory should be narrowed before the row cap");
+  results.push({ path: "/idaho/weiser", mode, status: weiser.status });
   // Stable photo routes have their own server handler, outside listing-page
   // loaders. Exercise the actual built handler rather than only its mock.
   for (const [path, expected, photoMode] of [
