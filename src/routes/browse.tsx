@@ -490,11 +490,12 @@ export const Route = createFileRoute("/browse")({
         : undefined,
     ]);
     const outOfRange = isOutOfRangePage(deps.page ?? 1, result.total, result.pageSize);
-    requireReliableIndexing(
-      !outOfRange &&
-        (!isIndexableCollectionSearch(deps) || isIndexableCollection(deps, result.total)),
-      Boolean(result.incomplete),
-    );
+    if (result.incomplete)
+      requireReliableIndexing(
+        !outOfRange &&
+          (!isIndexableCollectionSearch(deps) || isIndexableCollection(deps, result.total)),
+        true,
+      );
     if (outOfRange) throw notFound();
     return { total: result.total };
   },

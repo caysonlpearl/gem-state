@@ -22,6 +22,7 @@ type BrowseSources = {
   homes: Inventory[];
   adoptions: Inventory[];
   retailer: Inventory[];
+  retailerCategoryTotals?: ReadonlyMap<string, number>;
   jobs: number;
   directory: number;
 };
@@ -89,11 +90,13 @@ export function browseSitemapPaths(sources: BrowseSources) {
       ...(group === "motors" ? sources.vehicles : []),
       ...sources.homes,
       ...sources.adoptions,
-      ...sources.retailer,
     ].filter(matchesCategory).length;
+    const retailerTotal =
+      sources.retailerCategoryTotals?.get(slug) ?? sources.retailer.filter(matchesCategory).length;
     const total =
       nativeCount(matchesCategory) +
       external +
+      retailerTotal +
       (slug === "services" ? sources.directory : 0) +
       (slug === "jobs" ? sources.jobs : 0);
     add({ category: slug }, total);

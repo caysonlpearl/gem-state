@@ -103,7 +103,16 @@ function browseSitemapSources() {
       adzunaCards({ sort: "newest" }, undefined, { searchCacheOnly: true }),
       merchandiseCards({ sort: "newest" }),
     ]);
-    return { jobs: jobs.length, retailer: retailer.cards };
+    const retailerCategoryTotals = new Map<string, number>();
+    if (retailer.limited) {
+      // A category's own result window can reach products that the combined
+      // Browse window does not. Use the same saved data and category filters.
+      for (const category of ["apparel-accessories", "outdoor-sporting", "tools-equipment"]) {
+        const result = await merchandiseCards({ category, sort: "newest" });
+        retailerCategoryTotals.set(category, result.cards.length);
+      }
+    }
+    return { jobs: jobs.length, retailer: retailer.cards, retailerCategoryTotals };
   });
 }
 
