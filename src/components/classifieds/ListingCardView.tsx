@@ -421,13 +421,15 @@ export function ListingCardPhoto({
     phase: "waiting" | "retry" | "unavailable";
   }>();
   const phase = failure?.url === imageUrl ? failure?.phase : undefined;
-  const fallback = imageUrl ? listingCardImageFallbackUrl(imageUrl) : null;
-  const src =
-    phase === "retry"
-      ? fallback
-      : onHomepage
-        ? homepageListingImage(listing)
-        : imageUrl && listingCardImageUrl(imageUrl);
+  const preferred = onHomepage
+    ? homepageListingImage(listing)
+    : imageUrl && listingCardImageUrl(imageUrl);
+  const fallback = imageUrl
+    ? preferred && preferred !== imageUrl
+      ? imageUrl
+      : listingCardImageFallbackUrl(imageUrl)
+    : null;
+  const src = phase === "retry" ? fallback : preferred;
   const recoverPhoto = useCallback(() => {
     if (!imageUrl || phase === "waiting" || phase === "unavailable") return;
     setFailure({

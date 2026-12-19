@@ -3374,10 +3374,7 @@ export const getClassifiedsHome = createServerFn({ method: "GET" }).handler(
     const payload = homepagePayload(snapshot);
     return {
       ...initialHomepagePayload(payload.home, payload.lead, HOMEPAGE_ROW_SIZE),
-      forYouFallback: homepageForYou(payload.home, snapshot.popularListingIds).slice(
-        0,
-        HOMEPAGE_ROW_SIZE,
-      ),
+      forYouFallback: homepageForYou(payload.home, snapshot.popularListingIds),
     };
   },
 );
