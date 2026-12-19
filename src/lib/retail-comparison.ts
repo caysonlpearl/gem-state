@@ -52,6 +52,8 @@ export function retailComparisonKind(card: Pick<ClassifiedCard, "title" | "exter
       return comparisonKind(card.title, ["beanies", "hats"]);
     case "Drinkware":
       return comparisonKind(card.title, ["water bottles", "tumblers", "mugs"]);
+    default:
+      return undefined;
   }
 }
 
@@ -67,6 +69,8 @@ function localComparisonKind(title: string, category: string) {
     case "outdoor-sporting":
     case "collectibles":
       return comparisonKind(title, ["water bottles", "tumblers", "mugs"]);
+    default:
+      return undefined;
   }
 }
 
