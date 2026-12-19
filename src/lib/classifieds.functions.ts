@@ -30,6 +30,7 @@ import { nativeListingCoverUrl } from "./listing-card-image";
 import { listingCoverRevision } from "./listing-cover-revision.server";
 import { selectLandingCoverage } from "./landing-coverage";
 import { withCatalogReadDeadline } from "./catalog-read-deadline";
+import { retailComparisonKind, type RetailComparison } from "./retail-comparison";
 import { LISTING_PREVIEW_LIMIT, listingPreviewCards } from "./listing-preview.ts";
 import { listingCardSummary, type ListingCardSummary } from "./listing-card-summary";
 /* eslint-disable @typescript-eslint/no-explicit-any -- the generated client types lag the classified listing RPC additions */
@@ -206,6 +207,7 @@ export type ClassifiedCard = {
 };
 
 export type ClassifiedDetail = ClassifiedCard & {
+  retailComparison?: RetailComparison;
   catalogBrand?: string;
   description: string | null;
   postalCode: string | null;
@@ -2653,7 +2655,14 @@ export const getClassifiedListing = createServerFn({ method: "GET" })
   }))
   .handler(async ({ data }): Promise<ClassifiedDetail | null> => {
     if (data.id.startsWith("avantlink-")) {
-      return (await import("./avantlink-listings.server")).merchandiseDetail(data.id);
+      const { merchandiseDetail } = await import("./avantlink-listings.server");
+      const listing = await merchandiseDetail(data.id);
+      if (!listing || !retailComparisonKind(listing)) return listing;
+      const comparisons = await import("./retail-comparison.server")
+        .then(({ savedRetailComparisons }) => savedRetailComparisons())
+        .catch(() => null);
+      const retailComparison = comparisons?.get(listing.id)?.comparison;
+      return retailComparison ? { ...listing, retailComparison } : listing;
     }
     // Local businesses from the services directory open on the service page.
     if (data.id.startsWith("fsq-")) {
