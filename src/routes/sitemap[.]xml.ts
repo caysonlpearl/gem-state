@@ -222,6 +222,10 @@ export const Route = createFileRoute("/sitemap.xml")({
         } catch {
           return unavailable("provider-inventory");
         }
+        const retailComparisons = await import("@/lib/retail-comparison.server")
+          .then(({ savedRetailComparisons }) => savedRetailComparisons(listings))
+          .catch(() => null);
+        if (!retailComparisons) return unavailable("retail-comparisons");
         const listingEntries = [
           ...cachedJobCards
             .filter((card) => isIndexablePartnerDetail(card))
@@ -229,6 +233,9 @@ export const Route = createFileRoute("/sitemap.xml")({
           ...[...cachedVehicles, ...cachedHomes, ...cachedPets].map((card) =>
             urlEntry(listingPath(card), { priority: "0.7" }),
           ),
+          ...[...retailComparisons.values()]
+            .filter(({ card, comparison }) => isIndexablePartnerDetail({ ...card, retailComparison: comparison }))
+            .map(({ card }) => urlEntry(listingPath(card), { priority: "0.7" })),
           ...listings.map((row) => {
             const details = Array.isArray(row.classified_listing_details)
               ? row.classified_listing_details[0]

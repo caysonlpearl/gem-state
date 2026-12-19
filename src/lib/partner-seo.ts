@@ -1,15 +1,15 @@
-import type { ClassifiedCard } from "./classifieds.functions";
+import type { ClassifiedDetail } from "./classifieds.functions";
 
 /** Public detail pages need useful listing-specific information. Partner jobs
  * can appear in ordinary search without advertising a full JobPosting. */
 export function isIndexablePartnerDetail(
   listing: Pick<
-    ClassifiedCard,
-    "directory" | "service" | "externalJob" | "externalMerchandise" | "job" | "city" | "state"
+    ClassifiedDetail,
+    "directory" | "service" | "externalJob" | "externalMerchandise" | "job" | "city" | "state" | "retailComparison"
   >,
   now = Date.now(),
 ) {
-  if (listing.externalMerchandise) return false;
+  if (listing.externalMerchandise) return (listing.retailComparison?.alternatives.length ?? 0) >= 2;
   if (listing.externalJob) {
     return Boolean(
       listing.city.trim() &&

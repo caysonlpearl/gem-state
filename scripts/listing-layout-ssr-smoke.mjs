@@ -24,13 +24,12 @@ const raw = {
   txtVariants: "Size M",
 };
 const now = new Date().toISOString();
-const payload = { raw };
 const rows = Array.from({ length: 30 }, (_, i) => ({
   payload: {
     raw: {
       ...raw,
       lngProductId: String(1067506 + i),
-      strProductName: `Example shirt ${i + 1}`,
+      strProductName: i < 2 ? raw.strProductName : `Example shirt ${i + 1}`,
       strBuyURL: raw.strBuyURL.replace("1067506", String(1067506 + i)),
     },
   },
@@ -45,11 +44,27 @@ globalThis.fetch = async (input, init = {}) => {
     ["listing-layout-fixture.invalid", "udxxfuticbxwiehoepeg.supabase.co"].includes(u.hostname),
     "provider calls forbidden",
   );
-  if (u.pathname === "/rest/v1/avantlink_merchandise")
+  if (u.pathname === "/rest/v1/avantlink_merchandise") {
+    const requestedId = u.searchParams.get("id")?.slice(3);
     return Response.json(
-      u.searchParams.has("id") ? { payload, first_seen_at: now, source_refreshed_at: now } : rows,
+      requestedId ? rows.find((row) => row.payload.raw.lngProductId === requestedId) ?? null : rows,
       { headers: { "content-range": "0-29/30" } },
     );
+  }
+  if (u.pathname === "/rest/v1/asks" && u.searchParams.has("products.name")) {
+    return Response.json([
+      {
+        id: "e4f012bb-a674-4614-98d9-7666eaceb303", price_cents: 1500, updated_at: now,
+        products: { name: "Plain linen shirt", categories: { slug: "apparel-accessories" } },
+        classified_listing_details: { city: "Boise", state: "ID" },
+      },
+      {
+        id: "c0407fbd-6b31-4cb6-8293-00046d6d878a", price_cents: 2300, updated_at: now,
+        products: { name: "Blue button-front shirt", categories: { slug: "apparel-accessories" } },
+        classified_listing_details: { city: "Nampa", state: "ID" },
+      },
+    ]);
+  }
   return Response.json([], { headers: { "content-range": "0-0/0" } });
 };
 const worker = (await import("../.output/server/index.mjs")).default;
@@ -70,6 +85,15 @@ assert.ok(!html.includes("Choose available options"));
 assert.ok(!html.includes('aria-label="Verified dealership"'));
 assert.ok(html.includes('rel="sponsored nofollow noopener noreferrer"'));
 assert.ok(html.includes("may earn a commission"));
+assert.ok(html.includes("Compare with Idaho"));
+assert.ok(html.includes("Plain linen shirt"));
+assert.ok(html.includes("$15.00"));
+assert.ok(!html.includes('name="robots" content="noindex, follow"'));
+r = await request("/listings/avantlink-1067507");
+html = await r.text();
+assert.equal(r.status, 200);
+assert.ok(html.includes('name="robots" content="noindex, follow"'));
+assert.ok(!html.includes("Compare with Idaho"));
 r = await request("/retailers/guns-com?page=2");
 html = await r.text();
 assert.equal(r.status, 200);

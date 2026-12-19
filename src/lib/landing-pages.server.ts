@@ -27,6 +27,7 @@ export type LiveListingRow = {
   dealer_id?: string | null;
   created_at: string;
   updated_at: string;
+  price_cents: number;
   products: { name: string; categories: { slug: string } | null } | null;
   classified_listing_details: ListingPlace | ListingPlace[] | null;
 };
@@ -89,21 +90,31 @@ export class PageTally {
 }
 
 /** Live listings under the same visibility rules as the public browse pages. */
-export async function fetchLiveListings(admin: any): Promise<LiveListingRow[] | null> {
+export async function fetchLiveListings(
+  admin: any,
+  filters?: { state: string; titlePattern: string; categorySlugs: string[] },
+): Promise<LiveListingRow[] | null> {
   const rows: LiveListingRow[] = [];
   const pageSize = 1000;
   const now = new Date().toISOString();
   for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await admin
+    let query = admin
       .from("asks")
       .select(
-        "id, seller_id, dealer_id, created_at, updated_at, products!inner(name, status, categories!inner(slug)), classified_listing_details!inner(listing_id, city, region, state, vehicle_make, vehicle_model, vehicle_year, vehicle_body_style, item_type:item_details->>itemType, listing_type:item_details->>listingType, home_mode, home_property_type, service_subcategory, job_employment_type)",
+        "id, seller_id, dealer_id, created_at, updated_at, price_cents, products!inner(name, status, categories!inner(slug)), classified_listing_details!inner(listing_id, city, region, state, vehicle_make, vehicle_model, vehicle_year, vehicle_body_style, item_type:item_details->>itemType, listing_type:item_details->>listingType, home_mode, home_property_type, service_subcategory, job_employment_type)",
       )
       .eq("status", "active")
       .eq("is_demo", false)
       .not("approved_at", "is", null)
       .gt("expires_at", now)
-      .eq("products.status", "published")
+      .eq("products.status", "published");
+    if (filters) {
+      query = query
+        .eq("classified_listing_details.state", filters.state)
+        .filter("products.name", "imatch", filters.titlePattern)
+        .in("products.categories.slug", filters.categorySlugs);
+    }
+    const { data, error } = await query
       .order("id", { ascending: true })
       .range(offset, offset + pageSize - 1);
     if (error) return null;
