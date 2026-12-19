@@ -43,3 +43,40 @@ export function nativeListingCoverUrl(id: string, revision?: string): string | n
     ? `/media/listings/${id}/0?size=card${revision ? `&rev=${revision}` : ""}`
     : null;
 }
+
+/** Known partners whose saved photo URLs are suitable for card renditions. */
+export function isPartnerCardPhoto(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      [
+        "assets.cai-media-management.com",
+        "ssl.cdn-redfin.com",
+        "imagescf.dealercenter.net",
+        "vehicle-images.driveway.com",
+        "www.idahotoyhaulers.com",
+        "photos.zillowstatic.com",
+      ].includes(url.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Resolve the image from the listing, never from a URL submitted to the media route. */
+export function homepageListingImage(listing: { id: string; imageUrl?: string | null }) {
+  if (!listing.imageUrl) return null;
+  if (
+    isPartnerCardPhoto(listing.imageUrl) &&
+    /^(?:dealerfeed-[0-9a-f-]{36}|openwebninja-(?:redfin-)?\d{1,20}|marketcheck-(?:dealer|fsbo)-[A-Za-z0-9._:-]{1,48})$/i.test(
+      listing.id,
+    )
+  ) {
+    return `/media/listings/${encodeURIComponent(listing.id)}/0?size=card`;
+  }
+  return listingCardImageUrl(listing.imageUrl);
+}

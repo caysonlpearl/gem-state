@@ -13,7 +13,7 @@ import {
 } from "../src/config/classifieds.ts";
 import { contextualHomepageForYou } from "../src/lib/homepage-for-you.ts";
 import { allocateHomepageRows } from "../src/lib/homepage-initial-payload.ts";
-import { LISTING_PREVIEW_LIMIT } from "../src/lib/listing-preview.ts";
+import { HOMEPAGE_ROW_SIZE } from "../src/lib/homepage-initial-payload.ts";
 import { homepageDistanceRow } from "../src/lib/homepage-distance-row.ts";
 import { homepageOnlineRows, isGeneralHomepageListing } from "../src/lib/homepage-listing-rows.ts";
 import { seasonalThemes } from "../src/lib/seasonal-listings.ts";
@@ -48,7 +48,7 @@ function context(extra = {}) {
     seasonalThemes,
     allocateHomepageRows,
     contextualHomepageForYou,
-    LISTING_PREVIEW_LIMIT,
+    HOMEPAGE_ROW_SIZE,
     PUBLIC_PAGE_STALE_MS,
     homepageCategoryHighlights: [],
     homeQuery: {},
@@ -154,7 +154,7 @@ test("dedicated rows fill from statewide saved inventory without jobs displacing
   };
   const c = context({
     useSuspenseQuery: () => ({ data: home }),
-    useQuery: () => ({ data: { motors: motors.slice(0, LISTING_PREVIEW_LIMIT) } }),
+    useQuery: () => ({ data: { motors: motors.slice(0, HOMEPAGE_ROW_SIZE) } }),
   });
   const rows = nodes(c.HomeSections({ where: c.homeLocation("", undefined, 25) })).filter(
     (n) => n.type === "HomepageListingRow",
@@ -171,13 +171,13 @@ test("dedicated rows fill from statewide saved inventory without jobs displacing
   ])
     assert.equal(
       rows.find((r) => r.props.title === title).props.listings.length,
-      LISTING_PREVIEW_LIMIT,
+      HOMEPAGE_ROW_SIZE,
       title,
     );
   const fresh = rows.find((r) => r.props.title === "Fresh local finds").props;
   assert.ok(fresh.listings.every(isGeneralHomepageListing));
   const around = rows.find((r) => r.props.title === "Around Idaho").props.listings;
-  assert.equal(around.length, LISTING_PREVIEW_LIMIT);
+  assert.equal(around.length, HOMEPAGE_ROW_SIZE);
   assert.ok(around.every((listing) => !["jobs", "services"].includes(listing.categorySlug)));
   const allIds = rows.flatMap((r) => r.props.listings.map((c) => c.id));
   assert.equal(new Set(allIds).size, allIds.length, "rows keep deduplication");
@@ -327,7 +327,11 @@ test("vehicle rows reject cheap parts and unknown prices without removing parts 
     onlineMerchandise: [],
     totalActive: 30,
   };
-  const rows = allocateHomepageRows(home, { motors: [...mistagged, ...cars.slice(0, 4)] });
+  const rows = allocateHomepageRows(
+    home,
+    { motors: [...mistagged, ...cars.slice(0, 4)] },
+    { rowSize: 4 },
+  );
   for (const row of [rows.vehicleListings, rows.truckListings, rows.valueVehicleListings]) {
     assert.equal(row.length, 4);
     assert.ok(row.every((c) => c.categorySlug !== "auto-parts" && !mistagged.includes(c)));

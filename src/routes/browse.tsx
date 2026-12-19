@@ -1342,6 +1342,15 @@ function Browse() {
         renderLink={WebsiteBrowseLink}
       />
 
+      {result.incomplete && (
+        <p
+          role="status"
+          className="mt-4 rounded-md border border-border bg-secondary px-4 py-3 text-sm"
+        >
+          Some listing sources are temporarily unavailable.
+        </p>
+      )}
+
       {search.category === "firearms" && showGenericBrowse && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-blue/20 bg-brand-blue/5 px-4 py-3 sm:px-5">
           <div className="flex min-w-0 items-start gap-3">

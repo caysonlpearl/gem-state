@@ -6,7 +6,9 @@ import { VerifiedDealerBadge } from "@/components/dealers/VerifiedDealerBadge";
 import { hasApprovedDealer } from "@/lib/vehicle-shopping";
 import { retailSavings } from "@/lib/retail-savings";
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -15,7 +17,11 @@ import {
   type Ref,
 } from "react";
 import { MapPin, Truck } from "@phosphor-icons/react";
-import { listingCardImageFallbackUrl, listingCardImageUrl } from "@/lib/listing-card-image";
+import {
+  homepageListingImage,
+  listingCardImageFallbackUrl,
+  listingCardImageUrl,
+} from "@/lib/listing-card-image";
 
 import { CategoryArtwork } from "@/components/classifieds/CategoryIcon";
 import {
@@ -359,6 +365,34 @@ function LogoPhoto({
   );
 }
 
+export const HomepageCardPhotos = createContext(false);
+const visibleCardPhotos = new WeakMap<Element, () => void>();
+let cardPhotoObserver: IntersectionObserver | undefined;
+
+function whenCardPhotoIsNear(element: Element, show: () => void) {
+  if (!("IntersectionObserver" in window)) {
+    show();
+    return;
+  }
+  cardPhotoObserver ??= new IntersectionObserver(
+    (entries, observer) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        observer.unobserve(target);
+        visibleCardPhotos.get(target)?.();
+        visibleCardPhotos.delete(target);
+      }
+    },
+    { rootMargin: "96px 48px" },
+  );
+  visibleCardPhotos.set(element, show);
+  cardPhotoObserver.observe(element);
+  return () => {
+    cardPhotoObserver?.unobserve(element);
+    visibleCardPhotos.delete(element);
+  };
+}
+
 export function ListingCardPhoto({
   listing,
   priority,
@@ -372,14 +406,30 @@ export function ListingCardPhoto({
   priority?: boolean;
 }) {
   const imageRef = useRef<HTMLImageElement>(null);
+  const deferredPhoto = useRef<HTMLDivElement>(null);
+  const onHomepage = useContext(HomepageCardPhotos);
+  const [nearViewport, setNearViewport] = useState(false);
+  const defer = onHomepage && !priority && !nearViewport;
+  useEffect(() => {
+    const photo = deferredPhoto.current;
+    if (!defer || !photo) return undefined;
+    return whenCardPhotoIsNear(photo, () => setNearViewport(true));
+  }, [defer]);
   const imageUrl = listing.imageUrl;
   const [failure, setFailure] = useState<{
     url: string;
     phase: "waiting" | "retry" | "unavailable";
   }>();
   const phase = failure?.url === imageUrl ? failure?.phase : undefined;
-  const fallback = imageUrl ? listingCardImageFallbackUrl(imageUrl) : null;
-  const src = phase === "retry" ? fallback : imageUrl && listingCardImageUrl(imageUrl);
+  const preferred = onHomepage
+    ? homepageListingImage(listing)
+    : imageUrl && listingCardImageUrl(imageUrl);
+  const fallback = imageUrl
+    ? preferred && preferred !== imageUrl
+      ? imageUrl
+      : listingCardImageFallbackUrl(imageUrl)
+    : null;
+  const src = phase === "retry" ? fallback : preferred;
   const recoverPhoto = useCallback(() => {
     if (!imageUrl || phase === "waiting" || phase === "unavailable") return;
     setFailure({
@@ -404,6 +454,8 @@ export function ListingCardPhoto({
     if (image?.complete && image.naturalWidth === 0) recoverPhoto();
   }, [recoverPhoto, src]);
   const ratio = short ? "aspect-[3/2]" : "aspect-[4/3]";
+  if (defer)
+    return <div ref={deferredPhoto} className={`${ratio} bg-secondary`} aria-hidden="true" />;
   const logoUrl = listingLogoUrl(listing);
   if (!listing.imageUrl && logoUrl) {
     return <LogoPhoto listing={listing} logoUrl={logoUrl} ratio={ratio} priority={priority} />;

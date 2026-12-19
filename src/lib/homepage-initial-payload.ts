@@ -10,7 +10,7 @@ import {
 import { seasonalListingRow } from "./seasonal-listings.ts";
 import { mixPetSpecies, petSpeciesKey } from "./pet-mix.ts";
 
-const HOMEPAGE_ROW_SIZE = 4;
+export const HOMEPAGE_ROW_SIZE = 6;
 export const HOMEPAGE_FEED_SIZE = 24;
 
 /** One allocation for server transport and browser rendering. Keep all candidates

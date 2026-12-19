@@ -8,7 +8,11 @@ import vm from "node:vm";
 import ts from "typescript";
 import React from "react";
 import { retailSavings } from "../src/lib/retail-savings.ts";
-import { listingCardImageFallbackUrl, listingCardImageUrl } from "../src/lib/listing-card-image.ts";
+import {
+  homepageListingImage,
+  listingCardImageFallbackUrl,
+  listingCardImageUrl,
+} from "../src/lib/listing-card-image.ts";
 import { renderToStaticMarkup } from "react-dom/server";
 
 const homeSource = await readFile(new URL("../src/routes/index.tsx", import.meta.url), "utf8");
@@ -201,8 +205,12 @@ test("the rendered listing photo emits eager/high only for the first visible fix
     compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   let failure;
+  let onHomepage = false;
   const ListingCardPhoto = vm.runInNewContext(`${compiled}\nListingCardPhoto`, {
     React,
+    useContext: () => onHomepage,
+    HomepageCardPhotos: null,
+    homepageListingImage,
     useRef: () => ({ current: null }),
     useState: () => [failure, (next) => (failure = next)],
     useEffect: () => {},
@@ -240,6 +248,20 @@ test("the rendered listing photo emits eager/high only for the first visible fix
   local.props.onError();
   assert.equal(ListingCardPhoto({ listing: fixture }).type, "PlaceholderPhoto");
 
+  onHomepage = true;
+  const partner = {
+    ...fixture,
+    id: "openwebninja-113847999",
+    imageUrl: "https://ssl.cdn-redfin.com/photo/example.jpg",
+  };
+  const card = ListingCardPhoto({ listing: partner, priority: true }).props.children[0];
+  assert.equal(card.props.src, "/media/listings/openwebninja-113847999/0?size=card");
+  card.props.onError();
+  const originalPhoto = ListingCardPhoto({ listing: partner, priority: true }).props.children[0];
+  assert.equal(originalPhoto.props.src, partner.imageUrl);
+  originalPhoto.props.onError();
+  assert.equal(ListingCardPhoto({ listing: partner, priority: true }).type, "PlaceholderPhoto");
+
   assert.match(firstImage, /loading="eager"/);
   assert.match(firstImage, /fetchPriority="high"|fetchpriority="high"/i);
   assert.match(followingImage, /loading="lazy"/);
@@ -256,6 +278,8 @@ test("a removed photo becomes a fallback even when its failure preceded hydratio
   const image = { complete: true, naturalWidth: 0, dataset: {} };
   const Photo = vm.runInNewContext(`${compiled}\nListingCardPhoto`, {
     React,
+    useContext: () => false,
+    HomepageCardPhotos: null,
     listingCardImageUrl,
     listingCardImageFallbackUrl,
     retailSavings,

@@ -39,7 +39,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { publicServerClient } from "./supabase-public.server";
 import {
   classifiedCategories,
-  classifiedCityCenters,
+  classifiedCitiesWithinRadius,
   isRecreationalVehicleCategory,
   recreationalVehicleSlugs,
   hasClassifiedRadiusCenter,
@@ -1664,7 +1664,9 @@ const escapeLikeValue = (value: string) => value.replace(/[\\%_]/g, "\\$&");
 
 export const browseClassifieds = createServerFn({ method: "GET" })
   .validator(normalizeClassifiedBrowseInput)
-  .handler(async ({ data }): Promise<ClassifiedBrowseResult> => runBrowseClassifieds(data));
+  .handler(async ({ data }): Promise<ClassifiedBrowseResult> =>
+    runBrowseClassifieds(data, { publicBrowse: true }),
+  );
 
 /** The homepage label describes the same unfiltered results as Browse.
  * Count cached inventory without building cards or refreshing providers. */
@@ -1715,6 +1717,7 @@ async function runBrowseClassifieds(
     selectHomePhotos?: boolean;
     readOnlyHome?: boolean;
     readOnlyProviders?: boolean;
+    publicBrowse?: boolean;
     seoPage?: boolean;
     mobileDiscovery?: boolean;
     preferredIds?: readonly string[];
@@ -1824,7 +1827,23 @@ async function runBrowseClassifieds(
       .gt("expires_at", nowIso)
       .eq("products.status", "published");
 
-    if (options.unfilteredCountOnly) {
+    // A database-sorted prefix contains everything that can enter this page
+    // when the web merge uses the same order and no later native filter.
+    const publicNewestPrefix =
+      options.publicBrowse &&
+      !data.mobileCatalog &&
+      !data.includeAllMocks &&
+      !data.sellerSlug &&
+      !data.dealerSlug &&
+      !data.region &&
+      data.radiusMiles == null &&
+      (!data.sort || data.sort === "newest") &&
+      data.category !== "pets" &&
+      !isPowersportsCategory(data.category) &&
+      data.category !== "rvs-campers" &&
+      data.group !== "recreational" &&
+      !data.powersportsOnly;
+    if (options.unfilteredCountOnly || publicNewestPrefix) {
       const excludedTitles = [...RELEASE_QA_LISTING_NAMES].map((name) =>
         name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
       );
@@ -1853,23 +1872,13 @@ async function runBrowseClassifieds(
     if (data.region) query = query.eq("classified_listing_details.state", "ID");
     if (data.state && (options.readOnlyProviders || !hasClassifiedRadiusCenter(data)))
       query = query.eq("classified_listing_details.state", data.state);
-    if (options.seoPage && data.city && data.state && data.radiusMiles != null) {
-      // Apply a conservative city prefilter before PostgREST's result cap.
-      // Keep the exact distance check below for city spellings and state.
-      const nearbyCities = [...new Set(
-        Object.keys(classifiedCityCenters).map((name) => name.split(",", 1)[0].trim()),
-      )].filter((listingCity) =>
-        isWithinClassifiedRadius({
-          city: data.city,
-          cityState: data.state,
-          listingCity,
-          listingState: data.state,
-          radiusMiles: data.radiusMiles,
-        }),
-      );
-      if (nearbyCities.length)
+    if ((options.seoPage || options.publicBrowse) && data.radiusMiles != null) {
+      // Keep the exact distance check below. This removes distant rows before
+      // the bounded read without excluding alternate state spellings.
+      const nearbyCities = classifiedCitiesWithinRadius({ ...data, radiusMiles: data.radiusMiles });
+      if (nearbyCities.length && nearbyCities.length <= 60)
         query = query.or(
-          nearbyCities.map((city) => `city.ilike.%${escapeLikeValue(city)}%`).join(","),
+          nearbyCities.map((city) => `city.ilike.%${escapeFilterValue(city)}%`).join(","),
           { referencedTable: "classified_listing_details" },
         );
     }
@@ -2183,10 +2192,8 @@ async function runBrowseClassifieds(
         query = query.order("created_at", { ascending: false });
         break;
       default:
-        query = query.order("ranking_at", { ascending: false });
+        break;
     }
-    // Deterministic tiebreaker so paging never repeats or skips a listing.
-    query = query.order("id", { ascending: true });
     // Browse cards use one cover. Avoid transferring every photo for every
     // native row in the merged window, while detail reads retain their gallery.
     if (!options.unfilteredCountOnly)
@@ -2254,8 +2261,20 @@ async function runBrowseClassifieds(
       unitAwareJobSort ||
       data.radiusMiles != null ||
       Boolean(data.region);
+    const useNativePrefix = publicNewestPrefix && mergeBeforePaging;
+    if (!data.sort || data.sort === "newest") {
+      query = useNativePrefix
+        ? query.order("created_at", { ascending: false })
+        : query.order("ranking_at", { ascending: false });
+    }
+    // Deterministic tiebreaker so paging never repeats or skips a listing.
+    query = query.order("id", { ascending: true });
+    // Read only the prefix that could contribute to this page.
+    const nativeWindow = useNativePrefix
+      ? Math.min(CLASSIFIEDS_MERGE_READ_LIMIT, page * pageSize)
+      : CLASSIFIEDS_MERGE_READ_LIMIT;
     const resultRange = mergeBeforePaging
-      ? { from: 0, to: CLASSIFIEDS_MERGE_READ_LIMIT - 1 }
+      ? { from: 0, to: nativeWindow - 1 }
       : { from, to: from + pageSize - 1 };
     // Independent reads must not form a provider → database waterfall.
     // Eligibility, provider budget guards, paging and merge ordering stay unchanged.
@@ -2264,10 +2283,22 @@ async function runBrowseClassifieds(
     function readOptionalSource<T>(read: Promise<T>, fallback: T): Promise<T> {
       if (!options.seoPage && (options.readOnlyProviders || data.sellerSlug || data.dealerSlug))
         return read;
-      return read.catch(() => {
-        providerUnavailable = true;
-        return fallback;
-      });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const bounded =
+        options.publicBrowse && !data.dealerSlug && !data.sellerSlug
+          ? Promise.race([
+              read,
+              new Promise<never>((_, reject) => {
+                timer = setTimeout(() => reject(new Error("Partner inventory is slow.")), 2_000);
+              }),
+            ])
+          : read;
+      return bounded
+        .catch(() => {
+          providerUnavailable = true;
+          return fallback;
+        })
+        .finally(() => clearTimeout(timer));
     }
     const [
       native,
@@ -2280,7 +2311,12 @@ async function runBrowseClassifieds(
     ] = await Promise.all([
       measure("nativeRead", () => {
         if (options.unfilteredCountOnly) return withCatalogReadDeadline(query.range(0, 0));
-        if (!mergeBeforePaging || options.readOnlyHome || options.includeExactCount === false) {
+        if (
+          !mergeBeforePaging ||
+          (useNativePrefix && nativeWindow <= 1_000) ||
+          options.readOnlyHome ||
+          options.includeExactCount === false
+        ) {
           return withCatalogReadDeadline(query.range(resultRange.from, resultRange.to));
         }
         // The merged window spans several large but individually bounded reads.
@@ -2295,10 +2331,7 @@ async function runBrowseClassifieds(
           if (first.error || !first.data?.length) return first;
 
           const rows = [...first.data];
-          const end = Math.min(
-            first.count ?? CLASSIFIEDS_MERGE_READ_LIMIT,
-            CLASSIFIEDS_MERGE_READ_LIMIT,
-          );
+          const end = Math.min(first.count ?? nativeWindow, nativeWindow);
           // The first response already supplied the exact count for the window.
           query.setHeader("Prefer", "");
           for (let offset = rows.length; offset < end;) {
@@ -2314,13 +2347,20 @@ async function runBrowseClassifieds(
       includeAdzuna
         ? readOptionalSource(
             adzuna.adzunaCards(
-              data,
+              (options.publicBrowse || options.unfilteredCountOnly) &&
+                !data.state &&
+                !data.city &&
+                !data.postalCode &&
+                data.latitude == null
+                ? { ...data, state: "ID" }
+                : data,
               (status) => {
                 jobsUnavailable = status !== "ok";
               },
-              options.unfilteredCountOnly
-                ? { searchCacheOnly: true }
-                : { cacheOnly: options.readOnlyProviders },
+              {
+                cacheOnly: options.readOnlyProviders || (options.publicBrowse && !data.postalCode),
+                countOnly: options.unfilteredCountOnly,
+              },
             ),
             [],
           )
@@ -2335,7 +2375,9 @@ async function runBrowseClassifieds(
             measure("vehicleRead", async () =>
               marketCheck.marketCheckCards(data, {
                 preparedHomeCache: await preparedHomeCache,
-                cacheOnly: options.readOnlyHome || options.readOnlyProviders,
+                cacheOnly:
+                  options.publicBrowse || options.readOnlyHome || options.readOnlyProviders,
+                shareStateCache: options.publicBrowse,
                 scopeToState: options.seoPage === true && Boolean(data.state),
               }),
             ),
@@ -2344,7 +2386,9 @@ async function runBrowseClassifieds(
         : [],
       includeRescueGroups
         ? readOptionalSource(
-            rescueGroups.rescueGroupsCards(data, { cacheOnly: options.readOnlyProviders }),
+            rescueGroups.rescueGroupsCards(data, {
+              cacheOnly: options.publicBrowse || options.readOnlyProviders,
+            }),
             [],
           )
         : [],
@@ -2389,7 +2433,9 @@ async function runBrowseClassifieds(
     ];
     const incomplete = Boolean(error) || jobsUnavailable || providerUnavailable;
     const limitedResults =
-      merchandiseResult.limited || (mergeBeforePaging && (count ?? 0) > (rows?.length ?? 0));
+      merchandiseResult.limited ||
+      (mergeBeforePaging &&
+        (count ?? 0) > (useNativePrefix ? CLASSIFIEDS_MERGE_READ_LIMIT : (rows?.length ?? 0)));
     if (options.unfilteredCountOnly) {
       return {
         ...empty,
@@ -2400,8 +2446,7 @@ async function runBrowseClassifieds(
         limitedResults,
       };
     }
-    // Photos are signed after filtering and paging, for the returned cards
-    // only (distance and region searches read up to 5,000 rows).
+    // Keep cover paths separate until after filtering and paging.
     const coverPathById = new Map(
       visibleRows.map((row) => {
         const record = row as unknown as Record<string, unknown>;
@@ -2504,30 +2549,51 @@ async function runBrowseClassifieds(
     const nativePage = mergeBeforePaging
       ? orderedListings.slice(from, from + resultLimit)
       : orderedListings.slice(0, resultLimit);
+    const orderedTotal =
+      orderedListings.length +
+      (useNativePrefix
+        ? Math.max(
+            0,
+            Math.min(count ?? listings.length, CLASSIFIEDS_MERGE_READ_LIMIT) - listings.length,
+          )
+        : 0);
     const directory = includeDirectory
       ? await readOptionalSource(
           (await import("./service-directory.server")).directoryCards(
             data,
-            Math.max(0, from - orderedListings.length),
+            Math.max(0, from - orderedTotal),
             resultLimit - nativePage.length,
-            { failOnError: true },
+            {
+              failOnError: true,
+              signal: options.publicBrowse ? AbortSignal.timeout(1_800) : undefined,
+            },
           ),
           { cards: [], total: 0 },
         )
       : { cards: [], total: 0 };
     const pageListings = [...nativePage, ...directory.cards];
     const urlByPath = await measure("thumbnailLinks", () =>
-      signListingThumbnails(
-        pageListings.flatMap((listing) => {
-          const cover = coverPathById.get(listing.id);
-          return cover ? [cover] : [];
-        }),
-      ),
+      options.publicBrowse
+        ? new Map<string, string>()
+        : signListingThumbnails(
+            pageListings.flatMap((listing) => {
+              const cover = coverPathById.get(listing.id);
+              return cover ? [cover] : [];
+            }),
+          ),
     );
-    const combinedListings = pageListings.map((listing) => {
-      const cover = coverPathById.get(listing.id);
-      return cover ? { ...listing, imageUrl: urlByPath.get(cover) ?? null } : listing;
-    });
+    const combinedListings = await Promise.all(
+      pageListings.map(async (listing) => {
+        const cover = coverPathById.get(listing.id);
+        if (!cover) return listing;
+        return {
+          ...listing,
+          imageUrl: options.publicBrowse
+            ? nativeListingCoverUrl(listing.id, await listingCoverRevision(cover))
+            : (urlByPath.get(cover) ?? null),
+        };
+      }),
+    );
     const nativePageIds = combinedListings
       .filter(
         (listing) =>
@@ -2571,7 +2637,7 @@ async function runBrowseClassifieds(
         (mergeBeforePaging
           ? options.mobileDiscovery
             ? candidates.length
-            : orderedListings.length
+            : orderedTotal
           : (count ?? listings.length) + mockListings.length) + directory.total,
       page,
       pageSize: pageSize,
@@ -3298,18 +3364,16 @@ export const getClassifiedsHome = createServerFn({ method: "GET" }).handler(
     const [
       { readHomepageSnapshot },
       { homepagePayload, homepageForYou },
-      { initialHomepagePayload },
-      { LISTING_PREVIEW_LIMIT },
+      { initialHomepagePayload, HOMEPAGE_ROW_SIZE },
     ] = await Promise.all([
       import("./homepage-snapshot.server"),
       import("./homepage-snapshot-contract"),
       import("./homepage-initial-payload"),
-      import("./listing-preview"),
     ]);
     const snapshot = await readHomepageSnapshot();
     const payload = homepagePayload(snapshot);
     return {
-      ...initialHomepagePayload(payload.home, payload.lead, LISTING_PREVIEW_LIMIT),
+      ...initialHomepagePayload(payload.home, payload.lead, HOMEPAGE_ROW_SIZE),
       forYouFallback: homepageForYou(payload.home, snapshot.popularListingIds),
     };
   },

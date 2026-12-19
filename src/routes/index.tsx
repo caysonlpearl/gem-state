@@ -6,10 +6,10 @@ import { MarketplaceListingSection } from "@/components/classifieds/MarketplaceL
 import { MarketplaceHero } from "@/components/classifieds/MarketplaceHero";
 import { homepageOnlineRows } from "@/lib/homepage-listing-rows";
 import { selectDiscoveryCards } from "@/lib/discovery-ranking";
-import { listingCardImageUrl } from "@/lib/listing-card-image";
+import { homepageListingImage } from "@/lib/listing-card-image";
 import { afterLeadPaint } from "@/lib/lead-paint-ready";
-import { allocateHomepageRows } from "@/lib/homepage-initial-payload";
-import { LISTING_PREVIEW_LIMIT } from "@/lib/listing-preview";
+import { allocateHomepageRows, HOMEPAGE_ROW_SIZE } from "@/lib/homepage-initial-payload";
+import { HomepageCardPhotos } from "@/components/classifieds/ListingCardView";
 import { seasonalThemes } from "@/lib/seasonal-listings";
 import { requestHomepageLocation } from "@/lib/homepage-geolocation";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -87,10 +87,9 @@ export const Route = createFileRoute("/")({
     ]);
     const home = context.queryClient.getQueryData(homeQuery.queryKey);
     const lead = context.queryClient.getQueryData(homeLeadQuery.queryKey);
-    const firstImage =
-      home?.forYouFallback?.[0]?.imageUrl ??
-      lead?.motors.find((listing) => listing.state === "ID")?.imageUrl;
-    return { leadImageUrl: firstImage ? listingCardImageUrl(firstImage) : null };
+    const firstCard =
+      home?.forYouFallback?.[0] ?? lead?.motors.find((listing) => listing.state === "ID");
+    return { leadImageUrl: firstCard ? homepageListingImage(firstCard) : null };
   },
   head: ({ loaderData }) => ({
     meta: [
@@ -124,7 +123,7 @@ export const Route = createFileRoute("/")({
     ],
     scripts: [jsonLdScript(siteStructuredData())],
   }),
-  component: Home,
+  component: Homepage,
 });
 
 const seeAll =
@@ -182,6 +181,14 @@ function pickHeadlineItems() {
     window.name = `${headlineWindowKey}${selected.join("|")}`;
   }
   return selected;
+}
+
+function Homepage() {
+  return (
+    <HomepageCardPhotos.Provider value={true}>
+      <Home />
+    </HomepageCardPhotos.Provider>
+  );
 }
 
 function Home() {
@@ -572,7 +579,7 @@ function HomepageLeadVehicles({
   const { matchesLocation } = where;
   const leadMotors = selectDiscoveryCards(
     homeLead.motors.filter(matchesLocation),
-    LISTING_PREVIEW_LIMIT,
+    HOMEPAGE_ROW_SIZE,
   );
   const sectionRef = useRef<HTMLElement>(null);
   const firstId = leadMotors[0]?.id;
@@ -641,7 +648,7 @@ function HomepageLeadLoading({ where }: { where: ReturnType<typeof homeLocation>
           className="listing-preview-rail flex gap-3 overflow-hidden sm:gap-4"
           aria-hidden="true"
         >
-          {Array.from({ length: LISTING_PREVIEW_LIMIT }, (_, index) => (
+          {Array.from({ length: HOMEPAGE_ROW_SIZE }, (_, index) => (
             <div key={index} className="aspect-[4/3] shrink-0 rounded-2xl bg-secondary" />
           ))}
         </div>
@@ -804,7 +811,7 @@ function HomeSections({ where }: { where: ReturnType<typeof homeLocation> }) {
     matchesLocation,
     hasLocalArea,
     allowRegionalPets: !hasLocalArea && !where.parsedLocation.state,
-    rowSize: LISTING_PREVIEW_LIMIT,
+    rowSize: HOMEPAGE_ROW_SIZE,
   });
   const seasonal = seasonalTheme ? seasonalThemes[seasonalTheme] : undefined;
 
@@ -997,7 +1004,7 @@ function HomeSections({ where }: { where: ReturnType<typeof homeLocation> }) {
           title={title}
           listings={(home.onlineMerchandise ?? [])
             .filter((listing) => listing.categorySlug === category)
-            .slice(0, LISTING_PREVIEW_LIMIT)}
+            .slice(0, HOMEPAGE_ROW_SIZE)}
           search={{ category }}
           action={action}
         />

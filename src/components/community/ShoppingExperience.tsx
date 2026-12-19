@@ -28,6 +28,7 @@ import {
   rotateHomepageDiscovery,
 } from "@/lib/homepage-for-you";
 import { LISTING_PREVIEW_LIMIT } from "@/lib/listing-preview";
+import { HOMEPAGE_ROW_SIZE } from "@/lib/homepage-initial-payload";
 import { mobileSaleItem } from "@/lib/mobile-sale-feed";
 import type { ListingCardSummary } from "@/lib/listing-card-summary";
 
@@ -293,7 +294,7 @@ export function HomepageForYouRow({
     <MarketplaceListingSection eyebrow="" title="For You" className="mt-6 sm:mt-10" action={null}>
       <ListingPreviewRail
         label="For You"
-        items={items}
+        items={items.slice(0, HOMEPAGE_ROW_SIZE)}
         className="mt-3 sm:mt-5"
         onCardClick={(card, position) => {
           if (rankedById.has(card.id))
