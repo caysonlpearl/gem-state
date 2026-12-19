@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { brand } from "@/config/brand";
+import { marketplaceStateCodes } from "@/config/classifieds";
 import { isSitemapAllowedPath, hasCurrentHomeCache } from "@/lib/seo-policy";
 import { guides } from "@/content/guides";
 import { dealerSitemapEntries } from "@/lib/dealer-sitemap.server";
@@ -41,7 +42,7 @@ function urlEntry(
   if (extra.lastmod) parts.push(`<lastmod>${extra.lastmod.slice(0, 10)}</lastmod>`);
   if (extra.changefreq) parts.push(`<changefreq>${extra.changefreq}</changefreq>`);
   if (extra.priority) parts.push(`<priority>${extra.priority}</priority>`);
-  return `  <url>${parts.join("")}</url>`;
+  return { path, xml: `  <url>${parts.join("")}</url>` };
 }
 
 function unavailable(stage: string) {
@@ -60,7 +61,8 @@ function unavailable(stage: string) {
 export const Route = createFileRoute("/sitemap.xml")({
   server: {
     handlers: {
-      GET: async () => {
+      GET: async ({ request }) => {
+        const listingsOnly = new URL(request.url).searchParams.get("scope") === "listings";
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
         const live = await fetchLiveListings(supabaseAdmin);
@@ -78,12 +80,19 @@ export const Route = createFileRoute("/sitemap.xml")({
           ReturnType<(typeof import("@/lib/dealer-feed.server"))["dealerFeedCards"]>
         >;
         try {
-          const [aggregated, direct] = await Promise.all([
-            marketCheckCards({ category: "cars-trucks", state: "ID" }, { cacheOnly: true }),
-            (await import("@/lib/dealer-feed.server")).dealerFeedCards({
-              state: "ID",
-            }),
-          ]);
+          const { dealerFeedCards } = await import("@/lib/dealer-feed.server");
+          const direct = await dealerFeedCards({});
+          // Reuse the published regional caches. Process states separately to
+          // keep outgoing database reads within the server's connection budget.
+          const aggregated: Awaited<ReturnType<typeof marketCheckCards>> = [];
+          for (let offset = 0; offset < marketplaceStateCodes.length; offset += 2) {
+            const batch = await Promise.all(
+              marketplaceStateCodes.slice(offset, offset + 2).map((state) =>
+                marketCheckCards({ category: "cars-trucks", state }, { cacheOnly: true }),
+              ),
+            );
+            aggregated.push(...batch.flat());
+          }
           directVehicles = direct;
           cachedVehicles = (await import("@/lib/dealer-feed-contract")).mergeDealerFeedVehicles(
             direct.cards,
@@ -99,9 +108,9 @@ export const Route = createFileRoute("/sitemap.xml")({
             pages.add(path, reference.createdAt, "", minimum);
           }
         }
-        let cachedHomes, cachedJobCards, directoryReferences;
+        let cachedHomes, cachedJobCards, directoryReferences, cachedPets;
         try {
-          const [homes, jobs, directory] = await Promise.all([
+          const [homes, jobs, directory, pets] = await Promise.all([
             import("@/lib/openwebninja-listings.server").then((module) =>
               module.openWebNinjaCards({ category: "other-real-estate", state: "ID" }),
             ),
@@ -109,16 +118,26 @@ export const Route = createFileRoute("/sitemap.xml")({
             import("@/lib/service-directory.server").then((module) =>
               module.directorySeoReferences(),
             ),
+            import("@/lib/rescuegroups.server").then((module) => module.cachedRescueGroupsCards()),
           ]);
           if (jobs.status !== "ok") return unavailable("jobs");
           const { adzunaCard } = await import("@/lib/adzuna-listings.server");
           cachedHomes = homes;
           cachedJobCards = jobs.jobs.map(adzunaCard).filter((card) => card.state === "ID");
           directoryReferences = directory;
+          cachedPets = pets.filter((card) =>
+            Boolean(
+              card.city &&
+                card.state &&
+                card.imageUrl &&
+                card.externalPet?.orgName &&
+                card.externalPet.sourceUrl,
+            ),
+          );
         } catch {
           return unavailable("provider-inventory");
         }
-        for (const card of [...cachedHomes, ...cachedJobCards]) {
+        for (const card of [...cachedHomes, ...cachedJobCards, ...cachedPets]) {
           const details = {
             city: card.city,
             state: card.state,
@@ -196,7 +215,7 @@ export const Route = createFileRoute("/sitemap.xml")({
           return unavailable("articles");
         }
         const entries = [
-          ...[...cachedVehicles, ...cachedHomes].map((card) =>
+          ...[...cachedVehicles, ...cachedHomes, ...cachedPets].map((card) =>
             urlEntry(listingPath(card), { priority: "0.7" }),
           ),
           ...directoryReferences
@@ -259,11 +278,18 @@ export const Route = createFileRoute("/sitemap.xml")({
             ),
         ];
 
-        const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join("\n")}\n</urlset>\n`;
+        const uniqueEntries = new Map<string, string>();
+        for (const { path, xml } of entries) {
+          if (listingsOnly && (!path.startsWith("/listings/") || path.startsWith("/listings/fsq-")))
+            continue;
+          uniqueEntries.set(path, xml);
+        }
+        const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...uniqueEntries.values()].join("\n")}\n</urlset>\n`;
         return new Response(body, {
           headers: {
             "Content-Type": "application/xml; charset=utf-8",
             "Cache-Control": "public, max-age=3600",
+            "X-Bluebird-Sitemap-URLs": String(uniqueEntries.size),
           },
         });
       },
