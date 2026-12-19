@@ -106,6 +106,17 @@ globalThis.fetch = async (input, init = {}) => {
   }
   if (url.pathname === "/rest/v1/asks" && mode === "native-offline")
     return Response.json({ message: "Fixture database unavailable" }, { status: 503 });
+  if (url.pathname === "/rest/v1/rpc/read_published_dealer_inventory")
+    return Response.json({ dealers: [], vehicles: [] });
+  if (url.pathname === "/rest/v1/marketcheck_cache" && mode === "slow-seo-vehicles") {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, 2200);
+      init.signal.addEventListener("abort", () => {
+        clearTimeout(timer);
+        reject(init.signal.reason);
+      }, { once: true });
+    });
+  }
   let body = [];
   if (
     url.pathname === "/rest/v1/marketcheck_cache" &&
@@ -253,6 +264,24 @@ try {
   await render("/listings/openwebninja-111261092", 500, "home-offline");
   await render(native, 500, "stalled");
   await render("/listings/openwebninja-111261092", 200);
+  mode = "slow-seo-vehicles";
+  calls.length = 0;
+  for (const path of ["/cars/buick", "/cars/honda"]) {
+    const response = await worker.fetch(
+      new Request("https://onbluebird.com" + path),
+      {},
+      { waitUntil: (task) => pending.push(task) },
+    );
+    const html = await response.text();
+    assert.equal(response.status, 200, path);
+    assert.match(html, /name="robots" content="noindex, follow"/);
+    results.push({ path, mode, status: response.status });
+  }
+  assert.equal(
+    calls.filter((call) => call.path === "/rest/v1/marketcheck_cache").length,
+    2,
+    "Idaho SEO pages should share one saved search per vehicle source",
+  );
   // Stable photo routes have their own server handler, outside listing-page
   // loaders. Exercise the actual built handler rather than only its mock.
   for (const [path, expected, photoMode] of [
