@@ -144,8 +144,10 @@ export function canonicalPagePath(pathname: string, search: Record<string, unkno
     params.set("vehicleSection", search.vehicleSection);
   for (const key of ["vehicleMode", "homeMode", "jobMode", "serviceMode", "petMode"])
     if (search[key] === "results") params.set(key, "results");
-  if (search.category === "other-real-estate" && ["rent", "build"].includes(String(search.homeTab)))
-    params.set("homeTab", String(search.homeTab));
+  if (search.category === "other-real-estate") {
+    const tab = search.homeTab === "rent" || search.homeTab === "build" ? search.homeTab : "buy";
+    params.set("homeTab", tab);
+  }
   const page = Number(search.page);
   if (Number.isSafeInteger(page) && page > 1) params.set("page", String(page));
   return params.size ? `${path}?${params}` : path;

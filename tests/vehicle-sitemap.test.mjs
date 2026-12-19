@@ -96,7 +96,7 @@ test("Homes sitemap uses the default buy tab and keeps rental page counts indepe
     jobs: 0,
     directory: 0,
   });
-  assert.ok(paths.includes("/browse?category=other-real-estate&page=2"));
-  assert.ok(!paths.includes("/browse?category=other-real-estate&page=3"));
+  assert.ok(paths.includes("/browse?category=other-real-estate&homeTab=buy&page=2"));
+  assert.ok(!paths.includes("/browse?category=other-real-estate&homeTab=buy&page=3"));
   assert.ok(paths.includes("/browse?category=other-real-estate&homeTab=rent&page=3"));
 });
