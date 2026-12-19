@@ -82,3 +82,21 @@ test("browse sitemap covers every page of a public collection, including directo
   ]) assert.ok(!paths.includes(path), path);
   assert.equal(paths.length, new Set(paths).size);
 });
+
+test("Homes sitemap uses the default buy tab and keeps rental page counts independent", () => {
+  const rental = { categorySlug: "other-real-estate", home: { mode: "rent" } };
+  const sale = { categorySlug: "other-real-estate", home: { mode: "buy" } };
+  const paths = browseSitemapPaths({
+    native: Array.from({ length: 25 }, () => sale),
+    homes: Array.from({ length: 50 }, () => rental),
+    vehicles: [],
+    directVehicles: [],
+    adoptions: [],
+    retailer: [],
+    jobs: 0,
+    directory: 0,
+  });
+  assert.ok(paths.includes("/browse?category=other-real-estate&page=2"));
+  assert.ok(!paths.includes("/browse?category=other-real-estate&page=3"));
+  assert.ok(paths.includes("/browse?category=other-real-estate&homeTab=rent&page=3"));
+});

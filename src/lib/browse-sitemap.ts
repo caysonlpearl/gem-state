@@ -1,6 +1,7 @@
 import { classifiedCategories, isRecreationalVehicleCategory } from "../config/classifieds.ts";
 import { isCommercialTruck, isIndustrialVehicleListing } from "../config/commercial-trucks.ts";
 import { CLASSIFIEDS_MERGE_READ_LIMIT, CLASSIFIEDS_PAGE_SIZE } from "./classifieds-pagination.ts";
+import { parseBrowseSearch } from "./browse-search.ts";
 import { canonicalPagePath, isIndexableCollection } from "./seo-policy.ts";
 
 type Inventory = {
@@ -74,6 +75,9 @@ export function browseSitemapPaths(sources: BrowseSources) {
 
   for (const { slug, group } of classifiedCategories) {
     const matchesCategory = (card: Inventory) => card.categorySlug === slug;
+    const defaultHomeTab = parseBrowseSearch({ category: slug }).homeTab;
+    const matchesDefaultTab = (card: Inventory) =>
+      matchesCategory(card) && (!defaultHomeTab || card.home?.mode === defaultHomeTab);
     if (slug === "firearms") {
       const firearm = (card: Inventory) =>
         matchesCategory(card) && card.itemDetails?.listingType?.toLowerCase() === "firearm";
@@ -90,11 +94,11 @@ export function browseSitemapPaths(sources: BrowseSources) {
       ...(group === "motors" ? sources.vehicles : []),
       ...sources.homes,
       ...sources.adoptions,
-    ].filter(matchesCategory).length;
+    ].filter(matchesDefaultTab).length;
     const retailerTotal =
       sources.retailerCategoryTotals?.get(slug) ?? sources.retailer.filter(matchesCategory).length;
     const total =
-      nativeCount(matchesCategory) +
+      nativeCount(matchesDefaultTab) +
       external +
       retailerTotal +
       (slug === "services" ? sources.directory : 0) +

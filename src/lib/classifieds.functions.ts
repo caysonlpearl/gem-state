@@ -2166,6 +2166,12 @@ async function runBrowseClassifieds(
     }
     // Deterministic tiebreaker so paging never repeats or skips a listing.
     query = query.order("id", { ascending: true });
+    // Browse cards use one cover. Avoid transferring every photo for every
+    // native row in the merged window, while detail reads retain their gallery.
+    if (!options.unfilteredCountOnly)
+      query = query
+        .order("position", { ascending: true, referencedTable: "listing_media" })
+        .limit(1, { referencedTable: "listing_media" });
 
     const [
       adzuna,
@@ -2256,6 +2262,7 @@ async function runBrowseClassifieds(
         if (!mergeBeforePaging || options.readOnlyHome || options.includeExactCount === false) {
           return withCatalogReadDeadline(query.range(resultRange.from, resultRange.to));
         }
+        // The merged window spans several large but individually bounded reads.
         return withCatalogReadDeadline(async (signal) => {
           // PostgREST caps each response at 1,000 rows even when asked for more.
           // Read the existing bounded window before sorting and slicing it.
@@ -2281,7 +2288,7 @@ async function runBrowseClassifieds(
             offset += next.data.length;
           }
           return { ...first, data: rows };
-        });
+        }, 16_000);
       }),
       includeAdzuna
         ? readOptionalSource(
