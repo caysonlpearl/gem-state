@@ -116,6 +116,7 @@ export async function merchandiseCards(
   data: ClassifiedBrowseInput,
   injectedDb?: any,
   limit = 5000,
+  options?: { scopeKeys: string[]; requireSuccessfulRead: true },
 ): Promise<{ cards: ClassifiedCard[]; limited: boolean }> {
   if (!canIncludeMerchandise(data)) return { cards: [], limited: false };
   const db = injectedDb ?? (await import("@/integrations/supabase/client.server")).supabaseAdmin;
@@ -124,6 +125,7 @@ export async function merchandiseCards(
     .select("id,payload,first_seen_at,source_refreshed_at", { count: "exact" })
     .eq("active", true)
     .gte("source_refreshed_at", maxAge());
+  if (options) query = query.in("scope_key", options.scopeKeys);
   // Guns.com "Range Gear" (cases, locks, targets) is filed under Outdoor &
   // Sporting but also belongs on Firearms, where its accessory rows live.
   if (data.category === "firearms")
@@ -145,7 +147,10 @@ export async function merchandiseCards(
   for (let offset = 0; offset < ceiling; offset += 500) {
     const size = Math.min(500, ceiling - offset);
     const result = await bounded(query.range(offset, offset + size - 1));
-    if (result.error) return { cards: [], limited: false };
+    if (result.error) {
+      if (options?.requireSuccessfulRead) throw new Error("Retail listings could not be read.");
+      return { cards: [], limited: false };
+    }
     count = result.count ?? count;
     rows.push(...(result.data ?? []));
     if ((result.data?.length ?? 0) < size) break;
@@ -187,7 +192,10 @@ export async function merchandiseCards(
       .like("listing_id", "avantlink-%"),
   );
   // A failed moderation read must not make removed products reappear.
-  if (reportsError) return { cards: [], limited: false };
+  if (reportsError) {
+    if (options?.requireSuccessfulRead) throw new Error("Retail moderation could not be read.");
+    return { cards: [], limited: false };
+  }
   const removed = new Set((reports ?? []).map((r: any) => r.listing_id));
   return {
     cards: cards.filter((card) => !removed.has(card.id)),

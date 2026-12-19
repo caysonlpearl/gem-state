@@ -3805,6 +3805,7 @@ function GeneralListingDetail({
               )}
             </div>
           </section>
+          {listing.retailComparison && <MerchandisePriceComparison listing={listing} />}
         </div>
 
         <aside className="min-w-0 space-y-5 lg:sticky lg:top-24 lg:col-start-2 lg:row-start-2 lg:row-span-3">
@@ -3971,6 +3972,34 @@ function MerchandiseDetails({ listing }: { listing: ClassifiedDetail }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+function MerchandisePriceComparison({ listing }: { listing: ClassifiedDetail }) {
+  const comparison = listing.retailComparison;
+  if (!comparison) return null;
+  return (
+    <section className="soft-card p-5 sm:p-7">
+      <h2 className="text-[21px] font-bold">Compare with Idaho {comparison.kind}</h2>
+      <p className="mt-2 text-sm text-muted-foreground">
+        This retailer lists the item for {formatClassifiedPrice(listing.priceCents)}.
+        Compare other {comparison.kind} listed by Bluebird sellers. Brand, condition and pickup or
+        shipping options may vary.
+      </p>
+      <ul className="mt-4 divide-y divide-border">
+        {comparison.alternatives.map((item) => (
+          <li key={item.id} className="flex items-start justify-between gap-4 py-3 text-sm">
+            <div>
+              <a className="font-semibold text-primary hover:underline" href={item.path}>
+                {item.title}
+              </a>
+              <p className="text-muted-foreground">{item.city}, Idaho</p>
+            </div>
+            <span className="numeric shrink-0 font-semibold">{formatClassifiedPrice(item.priceCents)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
