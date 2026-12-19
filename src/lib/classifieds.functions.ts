@@ -39,6 +39,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { publicServerClient } from "./supabase-public.server";
 import {
   classifiedCategories,
+  classifiedCityCenters,
   isRecreationalVehicleCategory,
   recreationalVehicleSlugs,
   hasClassifiedRadiusCenter,
@@ -1852,6 +1853,26 @@ async function runBrowseClassifieds(
     if (data.region) query = query.eq("classified_listing_details.state", "ID");
     if (data.state && (options.readOnlyProviders || !hasClassifiedRadiusCenter(data)))
       query = query.eq("classified_listing_details.state", data.state);
+    if (options.seoPage && data.city && data.state && data.radiusMiles != null) {
+      // Apply a conservative city prefilter before PostgREST's result cap.
+      // Keep the exact distance check below for city spellings and state.
+      const nearbyCities = [...new Set(
+        Object.keys(classifiedCityCenters).map((name) => name.split(",", 1)[0].trim()),
+      )].filter((listingCity) =>
+        isWithinClassifiedRadius({
+          city: data.city,
+          cityState: data.state,
+          listingCity,
+          listingState: data.state,
+          radiusMiles: data.radiusMiles,
+        }),
+      );
+      if (nearbyCities.length)
+        query = query.or(
+          nearbyCities.map((city) => `city.ilike.%${escapeLikeValue(city)}%`).join(","),
+          { referencedTable: "classified_listing_details" },
+        );
+    }
     if (data.city && data.radiusMiles == null)
       query = query.ilike("classified_listing_details.city", `%${escapeLikeValue(data.city)}%`);
     if (data.postalCode)
