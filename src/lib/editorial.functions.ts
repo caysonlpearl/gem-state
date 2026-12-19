@@ -572,15 +572,32 @@ export const previewNewsPublisherUpdate = createServerFn({ method: "GET" })
 export async function newsSitemapArticles(): Promise<EditorialArticle[]> {
   const { editorialDb, articleFromRow, EDITORIAL_CARD_COLUMNS } =
     await import("@/lib/editorial-store.server");
-  const { data, error } = await (
-    await editorialDb()
-  )
+  const db = await editorialDb();
+  const articles: EditorialArticle[] = [];
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await db
+      .from("editorial_public_articles")
+      .select(EDITORIAL_CARD_COLUMNS)
+      .eq("kind", "original")
+      .is("guide_path", null)
+      .order("id")
+      .range(offset, offset + pageSize - 1)
+      .abortSignal(AbortSignal.timeout(8000));
+    if (error) throw new Error("The article sitemap could not be read.");
+    articles.push(...(data ?? []).map(articleFromRow).filter(articleIsIndexable));
+    if ((data?.length ?? 0) < pageSize) break;
+  }
+  return articles.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+}
+
+export async function newsSitemapArchivePageCount() {
+  const { editorialDb } = await import("@/lib/editorial-store.server");
+  const db = await editorialDb();
+  const { count, error } = await db
     .from("editorial_public_articles")
-    .select(EDITORIAL_CARD_COLUMNS)
-    .eq("kind", "original")
-    .is("guide_path", null)
-    .order("published_at", { ascending: false })
-    .limit(10_000);
-  if (error) throw new Error("The article sitemap could not be read.");
-  return (data || []).map(articleFromRow).filter((a: EditorialArticle) => articleIsIndexable(a));
+    .select("id", { count: "exact", head: true })
+    .abortSignal(AbortSignal.timeout(8000));
+  if (error || count == null) throw new Error("The news archive could not be read.");
+  return Math.ceil(count / NEWS_PAGE_SIZE);
 }

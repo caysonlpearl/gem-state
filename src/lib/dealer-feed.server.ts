@@ -4,6 +4,7 @@ import { isPowersportsCategory, matchesPowersportsDetails } from "@/config/power
 import { matchesRvSpecs, rvMakeKey } from "@/config/recreational-vehicles";
 import { dealerInventoryPage } from "./vehicle-shopping";
 /* eslint-disable @typescript-eslint/no-explicit-any -- publication RPC is migration-backed */
+import { shortCache } from "./short-cache.server";
 import { publicServerClient } from "./supabase-public.server";
 import { marketCheckCard, matchesProviderFilters } from "./marketcheck.server";
 import { marketCheckDescription } from "./marketcheck-contract";
@@ -94,7 +95,9 @@ function cards(feed: Feed, data: ClassifiedBrowseInput): ClassifiedCard[] {
 }
 export async function dealerFeedCards(data: ClassifiedBrowseInput) {
   if (!canIncludeDealerFeed(data)) return { cards: [], dealers: [], rvCatalogCards: [] };
-  const feed = await readFeed(data.dealerSlug);
+  const feed = data.dealerSlug
+    ? await readFeed(data.dealerSlug)
+    : await shortCache("public-dealer-inventory", 60_000, () => readFeed());
   return {
     cards: cards(feed, data),
     dealers: feed.dealers,

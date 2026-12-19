@@ -209,6 +209,7 @@ export async function adzunaDetail(listingId: string): Promise<ClassifiedDetail 
       .contains("payload", { jobs: [{ id }] })
       .gt("expires_at", new Date().toISOString())
       .order("expires_at", { ascending: false })
+      .order("query_key")
       .limit(1),
   );
   if (error) throw new Error("This job is temporarily unavailable. Please try again.");
@@ -267,7 +268,8 @@ export async function removedPartnerJobIds(
       .select("listing_id")
       .eq("status", "reviewed")
       .in("listing_id", listingIds);
-    if (error && options.requireSuccessfulRead) throw new Error("Job moderation data is unavailable.");
+    if (error && options.requireSuccessfulRead)
+      throw new Error("Job moderation data is unavailable.");
     return new Set(((data ?? []) as { listing_id: string }[]).map((row) => row.listing_id));
   } catch (error) {
     if (options.requireSuccessfulRead) throw error;

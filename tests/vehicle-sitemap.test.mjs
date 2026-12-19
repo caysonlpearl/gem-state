@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { browseSitemapPaths } from "../src/lib/browse-sitemap.ts";
 import { vehicleLandingReferences } from "../src/lib/vehicle-sitemap.ts";
 import { isIndexablePlaceInventory } from "../src/lib/seo-policy.ts";
 
@@ -35,10 +36,10 @@ test("direct inventory categories are retained rather than counted as cars and t
 test("sitemap includes regional cached vehicles, all published direct categories, and fresh rescue profiles", () => {
   const source = readFileSync(new URL("../src/routes/sitemap[.]xml.ts", import.meta.url), "utf8");
   assert.match(source, /dealerFeedCards\(\{\}\)/);
-  assert.match(source, /marketplaceStateCodes\.slice\(offset, offset \+ 2\)/);
-  assert.match(source, /marketCheckCards\(\s*\{ category: "cars-trucks", state \},\s*\{ cacheOnly: true, cacheReadTimeoutMs: 8000 \},\s*\)/);
+  assert.match(source, /marketplaceStateCodes\s*\.slice\(offset, offset \+ 2\)/);
+  assert.match(source, /marketCheckCards\(\s*\{ category: "cars-trucks", state \},\s*\{ cacheOnly: true, cacheReadTimeoutMs: 8000 \},?\s*\)/);
   assert.match(source, /cachedRescueGroupsCards\(\)/);
-  assert.match(source, /landingPathsFor\(reference\.categorySlug, reference\.details\)/);
+  assert.match(source, /landingPathsFor\(\s*reference\.categorySlug,\s*reference\.details,?\s*\)/);
   assert.match(source, /\[\.\.\.cachedVehicles, \.\.\.cachedHomes, \.\.\.cachedPets\]\.map\(/);
   assert.doesNotMatch(source, /\.\.\.directVehicles\.cards\.map\(/);
 });
@@ -46,6 +47,38 @@ test("sitemap includes regional cached vehicles, all published direct categories
 test("inventory-only sitemap excludes directory and other non-inventory paths", () => {
   const source = readFileSync(new URL("../src/routes/sitemap[.]xml.ts", import.meta.url), "utf8");
   assert.match(source, /searchParams\.get\("scope"\) === "listings"/);
-  assert.match(source, /listingsOnly && \(!path\.startsWith\("\/listings\/"\) \|\| path\.startsWith\("\/listings\/fsq-"\)\)/);
+  assert.match(source, /if \(listingsOnly\) return xmlResponse\(listingEntries\)/);
+  assert.ok(source.indexOf("return xmlResponse(listingEntries)") < source.indexOf("module.directorySeoReferences"));
   assert.match(source, /uniqueEntries\.set\(path, xml\)/);
+});
+
+test("browse sitemap covers every page of a public collection, including directory inventory", () => {
+  const native = Array.from({ length: 25 }, () => ({ categorySlug: "general" }));
+  const paths = browseSitemapPaths({
+    native,
+    vehicles: [],
+    directVehicles: [],
+    homes: [],
+    adoptions: [],
+    retailer: [],
+    jobs: 0,
+    directory: 49,
+  });
+  for (const path of [
+    "/browse",
+    "/browse?page=2",
+    "/browse?allCategories=true",
+    "/browse?category=general",
+    "/browse?category=general&page=2",
+    "/browse?category=services",
+    "/browse?category=services&page=3",
+    "/browse?category=services&serviceMode=results&page=3",
+  ]) assert.ok(paths.includes(path), path);
+  for (const path of [
+    "/browse?page=3",
+    "/browse?category=general&page=3",
+    "/browse?category=services&page=4",
+    "/browse?category=jobs",
+  ]) assert.ok(!paths.includes(path), path);
+  assert.equal(paths.length, new Set(paths).size);
 });

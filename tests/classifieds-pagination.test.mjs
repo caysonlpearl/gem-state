@@ -18,7 +18,8 @@ import {
   appendBrowseListings,
 } from "../src/lib/classifieds-pagination.ts";
 import { comparableJobPay } from "../src/lib/classifieds-query.ts";
-import { isOutOfRangePage, canonicalPagePath } from "../src/lib/seo-policy.ts";
+import { requireReliableIndexing } from "../src/lib/catalog-availability.ts";
+import { isOutOfRangePage, isIndexableCollectionSearch, isIndexableCollection, canonicalPagePath } from "../src/lib/seo-policy.ts";
 
 const serverSource = readFileSync(
   new URL("../src/lib/classifieds.functions.ts", import.meta.url),
@@ -285,6 +286,9 @@ function harness({
     mobileSaleScope,
     mixMobileSaleFeed,
     isOutOfRangePage,
+    isIndexableCollection,
+    isIndexableCollectionSearch,
+    requireReliableIndexing,
     notFound: () => Object.assign(new Error("notFound"), { isNotFound: true }),
     classifiedQuery: (input) => input,
     // This harness exercises result pagination; landing-cache behavior has its own tests.
