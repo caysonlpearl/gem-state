@@ -11,6 +11,24 @@ import {
   placeFromSlug,
 } from "@/lib/place-pages";
 
+const CITY_SNIPPETS: Record<string, { title: string; description: string }> = {
+  Boise: {
+    title: "Boise Marketplace Classifieds | Buy & Sell on Bluebird",
+    description:
+      "Find used cars, furniture and local listings in Boise, Meridian and nearby towns. Compare prices, contact sellers or post a free listing on Bluebird.",
+  },
+  Nampa: {
+    title: "Nampa Marketplace | Local Classifieds on Bluebird",
+    description:
+      "Shop Nampa and nearby Canyon County for used cars, furniture and other local finds. See current prices, contact sellers or post a free listing.",
+  },
+  Emmett: {
+    title: "Emmett Marketplace | Local Classifieds on Bluebird",
+    description:
+      "Browse used vehicles, furniture, tools and more from sellers in and around Emmett, Idaho. Compare local listings or post your own for free.",
+  },
+};
+
 // /idaho/boise (a city or region hub) or /idaho/trailers (a category across Idaho).
 export const Route = createFileRoute("/idaho/$place/")({
   loader: async ({ context, params }) => {
@@ -22,16 +40,14 @@ export const Route = createFileRoute("/idaho/$place/")({
     if (!data) throw notFound();
     return data;
   },
-  head: ({ loaderData }) => placePageHead(
-    loaderData?.browseSearch.city === "Boise" && !loaderData.browseSearch.category
-      ? {
-          ...loaderData,
-          title: "Boise Marketplace Classifieds | Buy & Sell on Bluebird",
-          description:
-            "Find used cars, furniture and local listings in Boise, Meridian and nearby towns. Compare prices, contact sellers or post a free listing on Bluebird.",
-        }
-      : loaderData,
-  ),
+  head: ({ loaderData }) => {
+    const city = loaderData?.browseSearch.city;
+    const snippet =
+      typeof city === "string" && !loaderData?.browseSearch.category
+        ? CITY_SNIPPETS[city]
+        : undefined;
+    return placePageHead(loaderData && snippet ? { ...loaderData, ...snippet } : loaderData);
+  },
   component: PlaceRoute,
 });
 

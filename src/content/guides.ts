@@ -35,6 +35,77 @@ export type Guide = {
 
 export const guides: Guide[] = [
   {
+    slug: "jerome-idaho-car-dealerships",
+    title: "Car dealerships in Jerome, Idaho",
+    description:
+      "Find Jerome car dealerships, compare current local vehicle listings and know what to ask for before you drive to a lot.",
+    answer:
+      "The Jerome Chamber lists Con Paulos Chevrolet and Country Auto in its automotive directory. If you have a vehicle in mind, check its VIN and location with the dealership before visiting. Bluebird also shows current listings in and around Jerome, including vehicles posted by private sellers.",
+    published: "2026-12-19",
+    reviewed: "2026-12-19",
+    categories: [],
+    sections: [
+      {
+        heading: "Find a dealership in Jerome",
+        blocks: [
+          {
+            kind: "list",
+            items: [
+              "**Con Paulos Chevrolet.** Check the [dealership's website](https://www.conpaulos.com/) for new Chevrolet and used vehicles, hours and contact information.",
+              "**Country Auto.** The [Jerome Chamber automotive directory](https://members.visitjeromeidaho.com/list/ql/automotive-marine-4) lists this independent dealer. The [Better Business Bureau profile](https://www.bbb.org/us/id/jerome/profile/used-car-dealers/country-auto-1296-5002877) identifies it as a used-car dealer.",
+            ],
+          },
+          {
+            kind: "p",
+            text: "For a specific make, trim or certified pre-owned vehicle, search by the exact model and confirm whether the listing is at the Jerome lot, offered at a different location, or already sold.",
+          },
+        ],
+      },
+      {
+        heading: "Compare vehicles before visiting",
+        blocks: [
+          {
+            kind: "steps",
+            items: [
+              "Start with [cars and trucks around Jerome](/idaho/jerome/cars-trucks). Note each vehicle's listed city, seller, mileage and asking price. The search includes nearby towns, so confirm the address before driving.",
+              "Ask the seller to confirm availability using the stock number or VIN. If the listing has features you need, ask about the exact trim, drivetrain and condition before booking a visit.",
+              "Ask for a written out-the-door price with taxes, fees and any required add-ons itemized. Keep trade-in value and financing terms separate so you can compare the same vehicle price across sellers.",
+              "For a used vehicle, ask for the title status, service records and whether you can arrange an independent inspection. Save the information you were quoted and compare it with the paperwork before signing.",
+            ],
+          },
+        ],
+      },
+    ],
+    faqs: [
+      {
+        question: "Where can I compare used vehicles near Jerome?",
+        answer:
+          "Bluebird's Jerome cars and trucks page shows current listings in Jerome and nearby towns. Check the seller and location on each listing, and confirm that the vehicle is available before visiting.",
+      },
+      {
+        question: "Are all of the Jerome listings from dealerships?",
+        answer:
+          "The local marketplace can include dealership and private-seller listings. Check the seller details on the vehicle page and use the Jerome Chamber directory for direct dealership contacts.",
+      },
+    ],
+    sources: [
+      {
+        label: "Jerome Chamber automotive directory",
+        url: "https://members.visitjeromeidaho.com/list/ql/automotive-marine-4",
+      },
+      { label: "Con Paulos Chevrolet", url: "https://www.conpaulos.com/" },
+      {
+        label: "Better Business Bureau profile for Country Auto",
+        url: "https://www.bbb.org/us/id/jerome/profile/used-car-dealers/country-auto-1296-5002877",
+      },
+    ],
+    related: [
+      { label: "Cars and trucks near Jerome", path: "/idaho/jerome/cars-trucks" },
+      { label: "Cars and trucks near Twin Falls", path: "/idaho/twin-falls/cars-trucks" },
+      { label: "Guide to selling a car privately in Idaho", path: "/guides/how-to-sell-a-car-in-idaho" },
+    ],
+  },
+  {
     slug: "twin-falls-house-rental-move-in-cost-checklist",
     title: "Renting a house in Twin Falls: compare the full move-in cost",
     description:
@@ -292,9 +363,9 @@ export const guides: Guide[] = [
   },
   {
     slug: "how-to-sell-a-car-in-idaho",
-    title: "How to sell a car in Idaho: title, release of liability and plates",
+    title: "How to sell a car privately in Idaho",
     description:
-      "Selling a car privately in Idaho, step by step: signing the title, the bill of sale, keeping your plates, and filing the $3.50 release of liability within 5 days.",
+      "Selling a car privately in Idaho? See what to write on the title, how to prepare the bill of sale and when to file the release of liability.",
     answer:
       "To sell a car privately in Idaho, sign the title over to the buyer and write in the real sale price, fill out a bill of sale that you both sign, take your license plates off, and file a release of liability with the Idaho Transportation Department within 5 days of handing over the car. The release costs $3.50 and can be filed online. The buyer then has 30 days to title the car at a county DMV office and pays Idaho's 6% sales tax when they do.",
     published: "2026-10-13",
@@ -1017,9 +1088,9 @@ export const guides: Guide[] = [
   },
   {
     slug: "new-to-idaho-title-and-register-your-vehicle",
-    title: "Idaho vehicle title and registration: a new-resident checklist",
+    title: "Idaho car registration for new residents",
     description:
-      "Moving to Idaho? Check the 30-day vehicle title and registration deadline, DMV documents, VIN inspection, insurance and how to find the right county office.",
+      "Moving to Idaho? Use this DMV checklist for your vehicle title, out-of-state registration, VIN inspection and the documents to bring to the county office.",
     answer:
       "If you've moved to Idaho, you have 30 days to title and register your vehicle here, even if your old state's registration hasn't expired, and 30 days to get an Idaho driver's license or ID card. Take the vehicle, its current title and registration, and your ID to a county assessor's motor vehicle office, where an employee will inspect the VIN. Fees depend on the vehicle and your county. Idaho doesn't require emissions testing.",
     published: "2026-10-13",

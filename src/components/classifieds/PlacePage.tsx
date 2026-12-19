@@ -3,7 +3,7 @@ import { ArrowRight, CaretRight, ShieldCheck } from "@phosphor-icons/react";
 import { CategoryArtwork } from "@/components/classifieds/CategoryIcon";
 import { ListingCard } from "@/components/classifieds/ListingCard";
 import { BluebirdEmptyState } from "@/components/layout/BluebirdEmptyState";
-import { guidesForCategory } from "@/content/guides";
+import { guideBySlug, guidesForCategory } from "@/content/guides";
 import type { PlacePageData } from "@/lib/place-pages.functions";
 
 function browseHref(search: Record<string, string | number>) {
@@ -35,8 +35,15 @@ function LinkChips({ heading, links }: { heading: string; links: PlacePageData["
   );
 }
 
-function GuideLinks({ categorySlug }: { categorySlug: string }) {
-  const related = guidesForCategory(categorySlug).slice(0, 3);
+function GuideLinks({ categorySlug, pagePath }: { categorySlug: string; pagePath?: string }) {
+  const localGuide =
+    pagePath === "/idaho/jerome/cars-trucks"
+      ? guideBySlug("jerome-idaho-car-dealerships")
+      : null;
+  const related = [
+    ...(localGuide ? [localGuide] : []),
+    ...guidesForCategory(categorySlug),
+  ].slice(0, 3);
   if (!related.length) return null;
   return (
     <section className="border-t border-border/70 pt-8">
@@ -347,7 +354,10 @@ export function PlacePage({ data }: { data: PlacePageData }) {
       <LinkChips heading="Browse by category" links={data.relatedCategories} />
       <LinkChips heading={data.relatedPlacesHeading} links={data.relatedPlaces} />
       <Faq faq={data.faq} />
-      <GuideLinks categorySlug={String(data.browseSearch["category"] ?? "")} />
+      <GuideLinks
+        categorySlug={String(data.browseSearch["category"] ?? "")}
+        pagePath={data.breadcrumbs.at(-1)?.path}
+      />
     </main>
   );
 }
