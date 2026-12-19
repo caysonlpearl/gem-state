@@ -122,7 +122,7 @@ export function createSeoPageCache(
       if (built) return built;
       // Another worker may be preparing this page for the first time. Give
       // its stored result a bounded chance to arrive instead of an instant 500.
-      for (const delay of [0, 250, 500, 1000, 2000, 4000]) {
+      for (const delay of [0, 250, 500, 1000]) {
         if (delay) await pause(delay);
         const remote = await store.read(key).catch(() => null);
         if (usable(remote, key)) {
@@ -130,7 +130,13 @@ export function createSeoPageCache(
           return remote.value;
         }
       }
-      throw new Error("Search listings are temporarily unavailable. Please try again.");
+      // The lease holder may have stopped before saving. Serve actual inventory
+      // from a read-only load. Only the lease holder may write shared storage.
+      const loaded = await load();
+      if (!loaded) return null;
+      const entry: Entry = { version: 1, key, generatedAt: clock(), value: publicSeoPage(loaded) };
+      remember(key, entry);
+      return entry.value;
     })().finally(() => reading.delete(key));
     reading.set(key, task);
     return task;

@@ -1688,6 +1688,7 @@ export async function loadSeoBrowseInventory(data: ClassifiedBrowseInput) {
       pageSize: 192,
       readOnlyProviders: true,
       readOnlyHome: true,
+      seoPage: true,
     },
   );
 }
@@ -1713,6 +1714,7 @@ async function runBrowseClassifieds(
     selectHomePhotos?: boolean;
     readOnlyHome?: boolean;
     readOnlyProviders?: boolean;
+    seoPage?: boolean;
     mobileDiscovery?: boolean;
     preferredIds?: readonly string[];
     pageSize?: number;
@@ -2231,6 +2233,14 @@ async function runBrowseClassifieds(
     // Independent reads must not form a provider → database waterfall.
     // Eligibility, provider budget guards, paging and merge ordering stay unchanged.
     let jobsUnavailable = false;
+    let providerUnavailable = false;
+    function forSeo<T>(read: Promise<T>, fallback: T): Promise<T> {
+      if (!options.seoPage) return read;
+      return read.catch(() => {
+        providerUnavailable = true;
+        return fallback;
+      });
+    }
     const [
       native,
       jobCards,
@@ -2270,35 +2280,44 @@ async function runBrowseClassifieds(
         });
       }),
       includeAdzuna
-        ? adzuna.adzunaCards(
-            data,
-            (status) => {
-              jobsUnavailable = status !== "ok";
-            },
-            options.unfilteredCountOnly
-              ? { searchCacheOnly: true }
-              : { cacheOnly: options.readOnlyProviders },
+        ? forSeo(
+            adzuna.adzunaCards(
+              data,
+              (status) => {
+                jobsUnavailable = status !== "ok";
+              },
+              options.unfilteredCountOnly
+                ? { searchCacheOnly: true }
+                : { cacheOnly: options.readOnlyProviders },
+            ),
+            [],
           )
         : [],
       openWebNinjaEnabled
-        ? openWebNinja.openWebNinjaCards(data)
+        ? forSeo(openWebNinja.openWebNinjaCards(data), [])
         : includeMashvisor
-          ? mashvisor.mashvisorCards(data)
+          ? forSeo(mashvisor.mashvisorCards(data), [])
           : [],
       includeMarketCheck
-        ? measure("vehicleRead", async () =>
-            marketCheck.marketCheckCards(data, {
-              preparedHomeCache: await preparedHomeCache,
-              cacheOnly: options.readOnlyHome || options.readOnlyProviders,
-            }),
+        ? forSeo(
+            measure("vehicleRead", async () =>
+              marketCheck.marketCheckCards(data, {
+                preparedHomeCache: await preparedHomeCache,
+                cacheOnly: options.readOnlyHome || options.readOnlyProviders,
+                scopeToState: options.seoPage === true && Boolean(data.state),
+              }),
+            ),
+            [],
           )
         : [],
       includeRescueGroups
-        ? rescueGroups.rescueGroupsCards(data, { cacheOnly: options.readOnlyProviders })
+        ? forSeo(rescueGroups.rescueGroupsCards(data, { cacheOnly: options.readOnlyProviders }), [])
         : [],
-      includeMerchandise ? merchandise.merchandiseCards(data) : { cards: [], limited: false },
+      includeMerchandise
+        ? forSeo(merchandise.merchandiseCards(data), { cards: [], limited: false })
+        : { cards: [], limited: false },
       includeDealerFeed
-        ? dealerFeed.dealerFeedCards(data)
+        ? forSeo(dealerFeed.dealerFeedCards(data), { cards: [], dealers: [], rvCatalogCards: [] })
         : { cards: [], dealers: [], rvCatalogCards: [] },
     ]);
     const externalVehicles = (await import("./dealer-feed-contract")).mergeDealerFeedVehicles(
@@ -2329,7 +2348,7 @@ async function runBrowseClassifieds(
       ...externalPets,
       ...merchandiseResult.cards.filter(matchesRegion),
     ];
-    const incomplete = Boolean(error) || jobsUnavailable;
+    const incomplete = Boolean(error) || jobsUnavailable || providerUnavailable;
     const limitedResults =
       merchandiseResult.limited || (mergeBeforePaging && (count ?? 0) > (rows?.length ?? 0));
     if (options.unfilteredCountOnly) {
