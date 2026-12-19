@@ -310,27 +310,39 @@ export function observeShoppingCard(
 ) {
   if (!("IntersectionObserver" in window)) return () => {};
   let timeout: ReturnType<typeof setTimeout> | undefined;
+  let enoughVisible = false;
+  let counted = false;
+  const update = () => {
+    if (counted || !enoughVisible || document.visibilityState !== "visible") {
+      if (timeout !== undefined) clearTimeout(timeout);
+      timeout = undefined;
+      return;
+    }
+    if (timeout !== undefined) return;
+    timeout = setTimeout(() => {
+      timeout = undefined;
+      if (!enoughVisible || document.visibilityState !== "visible") return;
+      counted = true;
+      shoppingTrack("impression", id, { ...context, visible: true });
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", update);
+    }, 1000);
+  };
   const observer = new IntersectionObserver(
     (entries) => {
-      for (const e of entries) {
-        if (e.isIntersecting && e.intersectionRatio >= 0.5 && !timeout) {
-          timeout = setTimeout(() => {
-            if (document.visibilityState === "visible")
-              shoppingTrack("impression", id, { ...context, visible: true });
-            observer.disconnect();
-          }, 1000);
-        } else if (!e.isIntersecting && timeout) {
-          clearTimeout(timeout);
-          timeout = undefined;
-        }
+      for (const entry of entries) {
+        enoughVisible = entry.isIntersecting && entry.intersectionRatio >= 0.5;
+        update();
       }
     },
     { threshold: 0.5 },
   );
   observer.observe(element);
+  document.addEventListener("visibilitychange", update);
   return () => {
+    if (timeout !== undefined) clearTimeout(timeout);
     observer.disconnect();
-    if (timeout) clearTimeout(timeout);
+    document.removeEventListener("visibilitychange", update);
   };
 }
 export function trackActiveListing(id: string, onActiveTime?: (seconds: number) => void) {

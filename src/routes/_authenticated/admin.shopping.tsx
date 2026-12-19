@@ -142,6 +142,89 @@ function ShoppingReport() {
               {r.queue.suppressed ?? 0}. Active model: {r.controls.model_version}
             </p>
           </section>
+          {r.foundation && (
+            <section className="space-y-3 rounded-2xl border p-5">
+              <h2 className="font-semibold">Delivery and ranking evidence</h2>
+              <p className="text-sm">
+                {r.foundation.impressions.viewable} viewable recommendation impressions ·{" "}
+                {r.foundation.impressions.with_retrieval} with candidate source ·{" "}
+                {r.foundation.connections.inquiries} attributed buyer inquiries ·{" "}
+                {r.foundation.connections.seller_replies_within_48h} seller replies within 48 hours
+              </p>
+              <p className="text-sm">
+                {r.foundation.email.accepted} email send acknowledgements ·{" "}
+                {r.foundation.email.delivered} confirmed by the provider ·{" "}
+                {r.foundation.email.failed} failed
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b">
+                      <th scope="col" className="p-2">
+                        Alert
+                      </th>
+                      <th scope="col" className="p-2">
+                        Queued
+                      </th>
+                      <th scope="col" className="p-2">
+                        In inbox
+                      </th>
+                      <th scope="col" className="p-2">
+                        Suppressed
+                      </th>
+                      <th scope="col" className="p-2">
+                        Failed
+                      </th>
+                      <th scope="col" className="p-2">
+                        Due
+                      </th>
+                      <th scope="col" className="p-2">
+                        Catalog to inbox (p95)
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {r.foundation.alerts.map(
+                      (row: {
+                        kind: string;
+                        queued: number;
+                        inbox: number;
+                        suppressed: number;
+                        failed: number;
+                        due: number;
+                        oldest_due: string | null;
+                        timed: number;
+                        p95_inbox_ms: number | null;
+                      }) => (
+                        <tr key={row.kind} className="border-b last:border-b-0">
+                          <th scope="row" className="p-2 font-medium">
+                            {row.kind.replaceAll("_", " ")}
+                          </th>
+                          <td className="p-2">{row.queued}</td>
+                          <td className="p-2">{row.inbox}</td>
+                          <td className="p-2">{row.suppressed}</td>
+                          <td className="p-2">{row.failed}</td>
+                          <td className="p-2">
+                            {row.due}
+                            {row.oldest_due && (
+                              <small className="block text-muted-foreground">
+                                Oldest {new Date(row.oldest_due).toLocaleString()}
+                              </small>
+                            )}
+                          </td>
+                          <td className="p-2">
+                            {row.p95_inbox_ms === null
+                              ? "No observations"
+                              : `${(row.p95_inbox_ms / 1000).toFixed(1)} s (${row.timed})`}
+                          </td>
+                        </tr>
+                      ),
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
           <section className="rounded-2xl border p-5">
             <h2 className="font-semibold">Weekly ranking evaluations</h2>
             <p className="mt-2 mb-3 text-sm text-muted-foreground">

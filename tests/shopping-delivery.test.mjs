@@ -203,7 +203,13 @@ function harness({
                   selected.push(existing);
                 }
               } else {
-                const r = { id: randomUUID(), ...input };
+                const r = {
+                  id: randomUUID(),
+                  ...(table === "shopping_queue"
+                    ? { status: "pending", created_at: now, notification_id: randomUUID() }
+                    : {}),
+                  ...input,
+                };
                 rows.push(r);
                 selected.push(r);
               }
@@ -423,6 +429,88 @@ test("the generator batches legacy requested candidates even without broader opt
   assert.equal(h.tables.shopping_queue[0].requested, true);
 });
 
+test("saved searches across vehicles, homes and general items publish once through replay", async () => {
+  const h = harness({ alerts: false, requested: true });
+  const first = h.tables.shopping_inventory[0];
+  const home = randomUUID(),
+    item = randomUUID();
+  const cases = [
+    {
+      card: first.card,
+      search: { category: "cars-trucks", q: "F-150", city: "Boise", state: "ID" },
+      negative: { title: "Ford Ranger" },
+    },
+    {
+      card: {
+        ...first.card,
+        id: home,
+        title: "Three bedroom rental",
+        categorySlug: "other-real-estate",
+        priceCents: 185000,
+        home: { mode: "rent", bedrooms: 3 },
+      },
+      search: { category: "other-real-estate", homeTab: "rent", bedrooms: "3+", priceMax: 2000 },
+      negative: { home: { mode: "buy", bedrooms: 3 } },
+    },
+    {
+      card: {
+        ...first.card,
+        id: item,
+        title: "Bench vise",
+        categorySlug: "tools",
+        priceCents: 4000,
+        condition: "used_good",
+        fulfillmentMode: "local_pickup",
+      },
+      search: { q: "bench vise", condition: "used_good", fulfillment: "local_pickup" },
+      negative: { fulfillmentMode: "seller_ship" },
+    },
+  ];
+  h.tables.shopping_queue = [];
+  h.tables.saved_searches = cases.map(({ search }) => ({
+    ...h.tables.saved_searches[0],
+    search,
+    id: randomUUID(),
+  }));
+  // Two searches can match the same listing without generating two inbox rows.
+  h.tables.saved_searches.push({ ...h.tables.saved_searches[0], id: randomUUID() });
+  h.tables.shopping_inventory = cases.flatMap(({ card, negative }) =>
+    [card, { ...card, ...negative, id: randomUUID() }].map((c) => ({
+      ...first,
+      listing_id: c.id,
+      card: c,
+      price_cents: c.priceCents,
+    })),
+  );
+  h.tables.asks = [home, item].map((id) => ({
+    id,
+    status: "active",
+    is_demo: false,
+    approved_at: first.first_seen_at,
+    expires_at: first.valid_until,
+    "products.status": "published",
+  }));
+  await h.worker.generateShoppingAlerts(h.db);
+  await h.worker.generateShoppingAlerts(h.db);
+  assert.deepEqual(
+    h.tables.shopping_queue.map((row) => row.listing_id).sort(),
+    cases.map(({ card }) => card.id).sort(),
+  );
+  for (const row of h.tables.shopping_queue)
+    assert.equal(row.payload.observed_ms, Date.parse(first.first_seen_at));
+  assert.equal(
+    h.tables.shopping_queue.find((row) => row.listing_id === first.listing_id).payload.search_ids
+      .length,
+    2,
+  );
+  await h.worker.publishPendingShoppingNotifications(h.db);
+  await h.worker.publishPendingShoppingNotifications(h.db);
+  await h.worker.deliverShoppingAlerts(h.db);
+  assert.equal(h.tables.notifications.length, 3);
+  assert.equal(h.emails.length, 1);
+  assert.equal(h.tables.shopping_queue.filter((row) => row.status === "sent").length, 3);
+});
+
 test("revoked feed publication during rendering prevents provider handoff", async () => {
   const h = harness({
     beforeHandoff: (tables) => {
@@ -582,4 +670,73 @@ test("withdrawal during the final history read cannot leave alternatives using s
   assert.equal(withdrawn, true);
   assert.equal(h.emails.length, 0);
   assert.equal(h.tables.shopping_queue[0].status, "suppressed");
+});
+
+test("web views must stay half visible in the foreground for a full impression", () => {
+  const text = readFileSync(new URL("../src/lib/shopping-client.ts", import.meta.url), "utf8");
+  const parsed = ts.createSourceFile("shopping-client.ts", text, ts.ScriptTarget.Latest, true);
+  const declaration = parsed.statements.find(
+    (node) => ts.isFunctionDeclaration(node) && node.name?.text === "observeShoppingCard",
+  );
+  const exports = {};
+  const timers = new Map();
+  const tracked = [];
+  const visibilityListeners = new Set();
+  const document = {
+    visibilityState: "visible",
+    addEventListener: (_name, listener) => visibilityListeners.add(listener),
+    removeEventListener: (_name, listener) => visibilityListeners.delete(listener),
+  };
+  let change;
+  let timerId = 0;
+  const window = { IntersectionObserver: true };
+  class Observer {
+    constructor(callback) {
+      change = callback;
+    }
+    observe() {}
+    disconnect() {}
+  }
+  new Function(
+    "exports",
+    "document",
+    "window",
+    "IntersectionObserver",
+    "setTimeout",
+    "clearTimeout",
+    "shoppingTrack",
+    ts.transpileModule(declaration.getText(parsed), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText,
+  )(
+    exports,
+    document,
+    window,
+    Observer,
+    (callback) => {
+      timers.set(++timerId, callback);
+      return timerId;
+    },
+    (id) => timers.delete(id),
+    (...args) => tracked.push(args),
+  );
+  const stop = exports.observeShoppingCard({}, "listing-id", { rank_retrieval: 2 });
+  const intersect = (ratio) => change([{ isIntersecting: true, intersectionRatio: ratio }]);
+  const visibility = (state) => {
+    document.visibilityState = state;
+    for (const listener of visibilityListeners) listener();
+  };
+  intersect(0.6);
+  assert.equal(timers.size, 1);
+  intersect(0.4);
+  assert.equal(timers.size, 0);
+  intersect(0.7);
+  visibility("hidden");
+  assert.equal(timers.size, 0);
+  visibility("visible");
+  assert.equal(timers.size, 1);
+  timers.values().next().value();
+  assert.deepEqual(tracked, [["impression", "listing-id", { rank_retrieval: 2, visible: true }]]);
+  stop();
+  assert.equal(visibilityListeners.size, 0);
 });

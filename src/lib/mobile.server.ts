@@ -195,6 +195,11 @@ function dto(card: any): MobileListing {
             (/^rank_(visual|budget|location|freshness|engagement|intent)$/.test(key) &&
               typeof value === "number" &&
               Number.isFinite(value)) ||
+            (key === "rank_retrieval" &&
+              typeof value === "number" &&
+              Number.isInteger(value) &&
+              value >= 1 &&
+              value <= 15) ||
             (key === "rank_batch" && typeof value === "string" && /^[0-9a-f-]{36}$/.test(value)),
         )
         .map(([key, value]) => [key, value as number | string]),
