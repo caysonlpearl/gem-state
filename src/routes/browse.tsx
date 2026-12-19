@@ -131,7 +131,12 @@ import type { ListingCardSummary } from "@/lib/listing-card-summary";
 import { LISTING_PREVIEW_LIMIT } from "@/lib/listing-preview";
 import { seasonalListingRow } from "@/lib/seasonal-listings";
 import { varietyOfPets } from "@/lib/pet-showcase";
-import { isIndexableCollection, isOutOfRangePage } from "@/lib/seo-policy";
+import { requireReliableIndexing } from "@/lib/catalog-availability";
+import {
+  isIndexableCollection,
+  isIndexableCollectionSearch,
+  isOutOfRangePage,
+} from "@/lib/seo-policy";
 import { getServiceTradeCounts } from "@/lib/service-directory.functions";
 import { toast } from "sonner";
 
@@ -413,7 +418,7 @@ const landingHomeQuery = queryOptions({
 const petLandingQuery = queryOptions({
   queryKey: ["pet-landing-inventory"],
   staleTime: 60_000,
-  queryFn: () => getPetLandingInventory(),
+  queryFn: () => getPetLandingInventory().catch(() => []),
 });
 
 function isLandingPage(search: Search) {
@@ -484,7 +489,13 @@ export const Route = createFileRoute("/browse")({
         ? context.queryClient.ensureQueryData(petLandingQuery)
         : undefined,
     ]);
-    if (isOutOfRangePage(deps.page ?? 1, result.total, result.pageSize)) throw notFound();
+    const outOfRange = isOutOfRangePage(deps.page ?? 1, result.total, result.pageSize);
+    requireReliableIndexing(
+      !outOfRange &&
+        (!isIndexableCollectionSearch(deps) || isIndexableCollection(deps, result.total)),
+      Boolean(result.incomplete),
+    );
+    if (outOfRange) throw notFound();
     return { total: result.total };
   },
   head: ({ match, loaderData }) => {

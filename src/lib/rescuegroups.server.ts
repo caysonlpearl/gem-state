@@ -219,9 +219,11 @@ export async function cachedRescueGroupsCards(): Promise<ClassifiedCard[]> {
     db
       .from("rescuegroups_cache")
       .select("payload")
-      .like("cache_key", "rescuegroups:v1:%")
-      .gt("expires_at", new Date().toISOString())
-      .limit(50),
+      .in(
+        "cache_key",
+        CENTERS.map((center) => `rescuegroups:v1:${center.key}`),
+      )
+      .gt("expires_at", new Date().toISOString()),
   );
   if (error) throw new Error("Saved pet listings could not be read.");
   const pets = (data ?? []).flatMap((row) => {

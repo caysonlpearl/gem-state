@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { withCatalogReadDeadline } from "./catalog-read-deadline";
 import { serverEnv } from "./runtime-env.server";
 import { normalizeAdzunaResult, type AdzunaSearch, type AdzunaResult } from "./adzuna-contract";
 
@@ -7,21 +8,33 @@ const empty = (status: "unavailable" | "limited"): AdzunaResult => ({ status, jo
 /** Search landing pages use already-purchased jobs and cannot reserve calls. */
 export async function cachedJobs(): Promise<AdzunaResult> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Provider cache tables are not generated yet.
-  const { data, error } = await (supabaseAdmin as any)
-    .from("adzuna_search_cache")
-    .select("payload")
-    .gt("expires_at", new Date().toISOString())
-    .order("expires_at", { ascending: false })
-    .limit(100);
-  if (error) return empty("unavailable");
-  const jobs = [
-    ...new Map(
-      (data ?? [])
-        .flatMap((row: { payload: AdzunaResult }) => row.payload.jobs ?? [])
-        .map((job: AdzunaResult["jobs"][number]) => [job.id, job] as const),
-    ).values(),
-  ] as AdzunaResult["jobs"];
+  const jobsById = new Map<string, AdzunaResult["jobs"][number]>();
+  const now = new Date().toISOString();
+  const pageSize = 100;
+  for (let offset = 0; ; offset += pageSize) {
+    // The detail route selects the newest active copy. Keep that copy when
+    // the same opening appears in several cached searches.
+    const { data, error } = await withCatalogReadDeadline<{
+      data: { payload: AdzunaResult }[] | null;
+      error: unknown;
+    }>(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Provider cache table is outside generated types.
+      (supabaseAdmin as any)
+        .from("adzuna_search_cache")
+        .select("payload")
+        .gt("expires_at", now)
+        .order("expires_at", { ascending: false })
+        .order("query_key")
+        .range(offset, offset + pageSize - 1),
+    );
+    if (error) return empty("unavailable");
+    for (const row of data ?? [])
+      for (const job of row.payload.jobs ?? [])
+        if (!jobsById.has(job.id)) jobsById.set(job.id, job);
+
+    if ((data?.length ?? 0) < pageSize) break;
+  }
+  const jobs = [...jobsById.values()];
   return { status: "ok", jobs, total: jobs.length };
 }
 

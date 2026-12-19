@@ -35,10 +35,10 @@ test("direct inventory categories are retained rather than counted as cars and t
 test("sitemap includes regional cached vehicles, all published direct categories, and fresh rescue profiles", () => {
   const source = readFileSync(new URL("../src/routes/sitemap[.]xml.ts", import.meta.url), "utf8");
   assert.match(source, /dealerFeedCards\(\{\}\)/);
-  assert.match(source, /marketplaceStateCodes\.slice\(offset, offset \+ 2\)/);
-  assert.match(source, /marketCheckCards\(\s*\{ category: "cars-trucks", state \},\s*\{ cacheOnly: true, cacheReadTimeoutMs: 8000 \},\s*\)/);
+  assert.match(source, /marketplaceStateCodes\s*\.slice\(offset, offset \+ 2\)/);
+  assert.match(source, /marketCheckCards\(\s*\{ category: "cars-trucks", state \},\s*\{ cacheOnly: true, cacheReadTimeoutMs: 8000 \},?\s*\)/);
   assert.match(source, /cachedRescueGroupsCards\(\)/);
-  assert.match(source, /landingPathsFor\(reference\.categorySlug, reference\.details\)/);
+  assert.match(source, /landingPathsFor\(\s*reference\.categorySlug,\s*reference\.details,?\s*\)/);
   assert.match(source, /\[\.\.\.cachedVehicles, \.\.\.cachedHomes, \.\.\.cachedPets\]\.map\(/);
   assert.doesNotMatch(source, /\.\.\.directVehicles\.cards\.map\(/);
 });
@@ -46,6 +46,7 @@ test("sitemap includes regional cached vehicles, all published direct categories
 test("inventory-only sitemap excludes directory and other non-inventory paths", () => {
   const source = readFileSync(new URL("../src/routes/sitemap[.]xml.ts", import.meta.url), "utf8");
   assert.match(source, /searchParams\.get\("scope"\) === "listings"/);
-  assert.match(source, /listingsOnly && \(!path\.startsWith\("\/listings\/"\) \|\| path\.startsWith\("\/listings\/fsq-"\)\)/);
+  assert.match(source, /if \(listingsOnly\) return xmlResponse\(listingEntries\)/);
+  assert.ok(source.indexOf("return xmlResponse(listingEntries)") < source.indexOf("await directorySeoReferences()"));
   assert.match(source, /uniqueEntries\.set\(path, xml\)/);
 });

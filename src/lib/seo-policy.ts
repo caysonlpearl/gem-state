@@ -5,7 +5,10 @@ export const SEO_CITY_RADIUS_MILES = 25;
 
 /** Explicitly marked disposable records must never become search landing pages. */
 export function isSeoTestListing(title: string) {
-  return /^qa\b.*\bdo not (buy|contact)\b/i.test(title.trim());
+  return (
+    /^qa\b.*\bdo not (buy|contact)\b/i.test(title.trim()) ||
+    /^audit[ -]0930[\s—-]+disposable dog placement$/i.test(title.trim())
+  );
 }
 
 type SeoPlace = { kind: "city" | "region"; name: string } | null;

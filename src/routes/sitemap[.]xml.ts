@@ -1,8 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { brand } from "@/config/brand";
-import { marketplaceStateCodes } from "@/config/classifieds";
-import { isSitemapAllowedPath, hasCurrentHomeCache } from "@/lib/seo-policy";
+import { classifiedCategories, marketplaceStateCodes } from "@/config/classifieds";
+import { withCatalogReadDeadline } from "@/lib/catalog-read-deadline";
+import {
+  canonicalPagePath,
+  isSitemapAllowedPath,
+  isIndexableCollection,
+  isSeoTestListing,
+  hasCurrentHomeCache,
+} from "@/lib/seo-policy";
 import { guides } from "@/content/guides";
 import { dealerSitemapEntries } from "@/lib/dealer-sitemap.server";
 import { listingPath } from "@/lib/listing-url";
@@ -11,7 +18,10 @@ import { fetchLiveListings, tallyLandingPages, landingPathsFor } from "@/lib/lan
 import { vehicleLandingReferences } from "@/lib/vehicle-sitemap";
 import { reportMonthOf } from "@/lib/market-stats";
 import { MARKET_REPORT_MIN_LISTINGS } from "@/lib/market-report.functions";
-import { newsSitemapArticles } from "@/lib/editorial.functions";
+import { newsSitemapArchivePageCount, newsSitemapArticles } from "@/lib/editorial.functions";
+import { publicServerClient } from "@/lib/supabase-public.server";
+import { shortCache, PUBLIC_PAGE_CACHE_MS } from "@/lib/short-cache.server";
+import { isReleaseQaListing } from "@/lib/classifieds.functions";
 
 const STATIC_PATHS: { path: string; changefreq: string; priority: string }[] = [
   { path: "/", changefreq: "daily", priority: "1.0" },
@@ -50,6 +60,53 @@ function urlEntry(
   return { path, xml: `  <url>${parts.join("")}</url>` };
 }
 
+async function productPageEntries() {
+  const client = publicServerClient();
+  const entries: ReturnType<typeof urlEntry>[] = [];
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await withCatalogReadDeadline(
+      client
+        .from("products")
+        .select("slug,name,updated_at")
+        .eq("status", "published")
+        .eq("is_demo", false)
+        .order("id")
+        .range(offset, offset + pageSize - 1),
+    );
+    if (error) throw new Error("Public product pages could not be read.");
+    for (const product of data ?? []) {
+      if (
+        product.slug &&
+        product.slug.length <= 120 &&
+        !isSeoTestListing(product.name) &&
+        !isReleaseQaListing({ products: product })
+      ) {
+        entries.push(
+          urlEntry(`/products/${encodeURIComponent(product.slug)}`, {
+            lastmod: product.updated_at,
+          }),
+        );
+      }
+    }
+    if ((data?.length ?? 0) < pageSize) return entries;
+  }
+}
+
+function xmlResponse(entries: ReturnType<typeof urlEntry>[]) {
+  const uniqueEntries = new Map<string, string>();
+  for (const { path, xml } of entries) uniqueEntries.set(path, xml);
+  const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...uniqueEntries.values()].join("\n")}\n</urlset>\n`;
+  return new Response(body, {
+    headers: {
+      "Content-Type": "application/xml; charset=utf-8",
+      "Cache-Control": "public, max-age=300, stale-if-error=600",
+      "X-Bluebird-Sitemap-URLs": String(uniqueEntries.size),
+      "X-Bluebird-Sitemap-Revision": "public-pages-v2",
+    },
+  });
+}
+
 function unavailable(stage: string) {
   // Fixed stage names only; never expose backend errors, keys or request data.
   return new Response("Sitemap unavailable", {
@@ -70,13 +127,13 @@ export const Route = createFileRoute("/sitemap.xml")({
         const listingsOnly = new URL(request.url).searchParams.get("scope") === "listings";
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-        const live = await fetchLiveListings(supabaseAdmin);
+        const live = await shortCache("sitemap-native-listings", PUBLIC_PAGE_CACHE_MS, async () => {
+          const rows = await fetchLiveListings(supabaseAdmin);
+          if (!rows) throw new Error("Native listing inventory could not be read.");
+          return rows;
+        }).catch(() => null);
         if (!live) return unavailable("native-inventory");
         const listings = live;
-        const dealers = await dealerSitemapEntries(supabaseAdmin, listings);
-        if (!dealers) return unavailable("dealers");
-
-        const pages = tallyLandingPages(listings);
         // Public browse includes cached dealer/private vehicles that are not asks.
         // Reuse that cache without provider requests or writes. Failure is not an empty catalog.
         const { marketCheckCards } = await import("@/lib/marketcheck.server");
@@ -92,12 +149,14 @@ export const Route = createFileRoute("/sitemap.xml")({
           const aggregated: Awaited<ReturnType<typeof marketCheckCards>> = [];
           for (let offset = 0; offset < marketplaceStateCodes.length; offset += 2) {
             const batch = await Promise.all(
-              marketplaceStateCodes.slice(offset, offset + 2).map((state) =>
-                marketCheckCards(
-                  { category: "cars-trucks", state },
-                  { cacheOnly: true, cacheReadTimeoutMs: 8000 },
+              marketplaceStateCodes
+                .slice(offset, offset + 2)
+                .map((state) =>
+                  marketCheckCards(
+                    { category: "cars-trucks", state },
+                    { cacheOnly: true, cacheReadTimeoutMs: 8000 },
+                  ),
                 ),
-              ),
             );
             aggregated.push(...batch.flat());
           }
@@ -110,28 +169,17 @@ export const Route = createFileRoute("/sitemap.xml")({
         } catch {
           return unavailable("vehicles");
         }
-        for (const reference of vehicleLandingReferences(cachedVehicles)) {
-          for (const { path, minimum } of landingPathsFor(reference.categorySlug, reference.details)) {
-            // Seen dates qualify freshness but are not content-modification timestamps.
-            pages.add(path, reference.createdAt, "", minimum);
-          }
-        }
-        let cachedHomes, cachedJobCards, directoryReferences, cachedPets;
+        let cachedHomes, cachedJobCards, cachedPets;
         try {
-          const [homes, jobs, directory, pets] = await Promise.all([
+          const [homes, jobs, pets] = await Promise.all([
             import("@/lib/openwebninja-listings.server").then((module) =>
               module.openWebNinjaCards({ category: "other-real-estate", state: "ID" }),
             ),
             import("@/lib/adzuna.server").then((module) => module.cachedJobs()),
-            import("@/lib/service-directory.server").then((module) =>
-              module.directorySeoReferences(),
-            ),
             import("@/lib/rescuegroups.server").then((module) => module.cachedRescueGroupsCards()),
           ]);
           if (jobs.status !== "ok") return unavailable("jobs");
-          const { adzunaCard, removedPartnerJobIds } = await import(
-            "@/lib/adzuna-listings.server"
-          );
+          const { adzunaCard, removedPartnerJobIds } = await import("@/lib/adzuna-listings.server");
           cachedHomes = homes;
           const jobCards = jobs.jobs.map(adzunaCard);
           const removedJobs = new Set<string>();
@@ -141,18 +189,57 @@ export const Route = createFileRoute("/sitemap.xml")({
               removedJobs.add(id);
           }
           cachedJobCards = jobCards.filter((card) => !removedJobs.has(card.id));
-          directoryReferences = directory;
           cachedPets = pets.filter((card) =>
             Boolean(
-              card.city &&
-                card.state &&
-                card.externalPet?.orgName &&
-                card.externalPet.sourceUrl,
+              card.city && card.state && card.externalPet?.orgName && card.externalPet.sourceUrl,
             ),
           );
         } catch {
           return unavailable("provider-inventory");
         }
+        const listingEntries = [
+          ...cachedJobCards
+            .filter((card) => isIndexablePartnerDetail(card))
+            .map((card) => urlEntry(listingPath(card), { priority: "0.7" })),
+          ...[...cachedVehicles, ...cachedHomes, ...cachedPets].map((card) =>
+            urlEntry(listingPath(card), { priority: "0.7" }),
+          ),
+          ...listings.map((row) => {
+            const details = Array.isArray(row.classified_listing_details)
+              ? row.classified_listing_details[0]
+              : row.classified_listing_details;
+            return urlEntry(
+              listingPath({ id: row.id, title: row.products?.name ?? "", city: details?.city }),
+              { lastmod: row.updated_at, priority: "0.7" },
+            );
+          }),
+        ];
+        if (listingsOnly) return xmlResponse(listingEntries);
+
+        const dealers = await dealerSitemapEntries(supabaseAdmin, listings);
+        if (!dealers) return unavailable("dealers");
+
+        const [{ directorySeoReferences }, products] = await Promise.all([
+          import("@/lib/service-directory.server"),
+          shortCache("sitemap-product-pages", PUBLIC_PAGE_CACHE_MS, productPageEntries).catch(
+            () => null,
+          ),
+        ]);
+        if (!products) return unavailable("products");
+        const directoryReferences = await directorySeoReferences().catch(() => null);
+        if (!directoryReferences) return unavailable("directory");
+
+        const pages = tallyLandingPages(listings);
+        for (const reference of vehicleLandingReferences(cachedVehicles)) {
+          for (const { path, minimum } of landingPathsFor(
+            reference.categorySlug,
+            reference.details,
+          )) {
+            // Seen dates qualify freshness but are not content-modification timestamps.
+            pages.add(path, reference.createdAt, "", minimum);
+          }
+        }
+
         for (const card of [...cachedHomes, ...cachedJobCards, ...cachedPets]) {
           const details = {
             city: card.city,
@@ -208,34 +295,68 @@ export const Route = createFileRoute("/sitemap.xml")({
         const currentMonth = reportMonthOf(new Date());
         if (listings.length >= MARKET_REPORT_MIN_LISTINGS)
           reportMonths.push({ month: currentMonth });
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Report snapshots are not in the generated Supabase types.
-        const { data: savedReports, error: reportsError } = await (supabaseAdmin as any)
-          .from("market_report_snapshots")
-          .select("month, updated_at, report->totals->live")
-          .neq("month", currentMonth)
-          .limit(120);
-        if (reportsError) return unavailable("market-reports");
-        for (const saved of (savedReports ?? []) as {
-          month: string;
-          updated_at: string;
-          live: number;
-        }[]) {
-          if (Number(saved.live) >= MARKET_REPORT_MIN_LISTINGS)
-            reportMonths.push({ month: saved.month, lastmod: saved.updated_at });
+        type SavedReport = { month: string; updated_at: string; live: number };
+        const reportPageSize = 500;
+        for (let offset = 0; ; offset += reportPageSize) {
+          const { data: savedReports, error: reportsError } = await withCatalogReadDeadline<{
+            data: SavedReport[] | null;
+            error: unknown;
+          }>(
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Report snapshots are outside generated types.
+            (supabaseAdmin as any)
+              .from("market_report_snapshots")
+              .select("month, updated_at, report->totals->live")
+              .neq("month", currentMonth)
+              .order("month")
+              .range(offset, offset + reportPageSize - 1),
+          );
+          if (reportsError) return unavailable("market-reports");
+          for (const saved of savedReports ?? []) {
+            if (Number(saved.live) >= MARKET_REPORT_MIN_LISTINGS)
+              reportMonths.push({ month: saved.month, lastmod: saved.updated_at });
+          }
+          if ((savedReports?.length ?? 0) < reportPageSize) break;
         }
 
-        let articles;
+        let articles, newsPages;
         try {
-          articles = await newsSitemapArticles();
+          [articles, newsPages] = await Promise.all([
+            newsSitemapArticles(),
+            newsSitemapArchivePageCount(),
+          ]);
         } catch {
           return unavailable("articles");
         }
+
+        const categoryTotals = new Map<string, number>();
+        const categories = [
+          ...listings.map((row) => row.products?.categories?.slug),
+          ...[...cachedVehicles, ...cachedHomes, ...cachedJobCards, ...cachedPets].map(
+            (card) => card.categorySlug,
+          ),
+        ];
+        for (const category of categories)
+          if (category) categoryTotals.set(category, (categoryTotals.get(category) ?? 0) + 1);
+        categoryTotals.set(
+          "services",
+          (categoryTotals.get("services") ?? 0) + directoryReferences.length,
+        );
+        const browseCollections = classifiedCategories
+          .filter(({ slug }) =>
+            isIndexableCollection({ category: slug }, categoryTotals.get(slug) ?? 0),
+          )
+          .map(({ slug }) =>
+            urlEntry(canonicalPagePath("/browse", { category: slug }), {
+              changefreq: "daily",
+              priority: "0.7",
+            }),
+          );
         const entries = [
-          ...cachedJobCards
-            .filter((card) => isIndexablePartnerDetail(card))
-            .map((card) => urlEntry(listingPath(card), { priority: "0.7" })),
-          ...[...cachedVehicles, ...cachedHomes, ...cachedPets].map((card) =>
-            urlEntry(listingPath(card), { priority: "0.7" }),
+          ...listingEntries,
+          ...products,
+          ...browseCollections,
+          ...Array.from({ length: Math.max(0, newsPages - 1) }, (_, index) =>
+            urlEntry(canonicalPagePath("/news", { page: index + 2 }), { changefreq: "daily" }),
           ),
           ...directoryReferences
             .filter((row) => row.indexable)
@@ -265,15 +386,6 @@ export const Route = createFileRoute("/sitemap.xml")({
             .map(([path, info]) =>
               urlEntry(path, { lastmod: info.lastmod, changefreq: "daily", priority: "0.8" }),
             ),
-          ...listings.map((row) => {
-            const details = Array.isArray(row.classified_listing_details)
-              ? row.classified_listing_details[0]
-              : row.classified_listing_details;
-            return urlEntry(
-              listingPath({ id: row.id, title: row.products?.name ?? "", city: details?.city }),
-              { lastmod: row.updated_at, priority: "0.7" },
-            );
-          }),
           ...directVehicles.dealers
             .filter((dealer) =>
               directVehicles.cards.some((card) => card.dealer?.slug === dealer.slug),
@@ -297,20 +409,7 @@ export const Route = createFileRoute("/sitemap.xml")({
             ),
         ];
 
-        const uniqueEntries = new Map<string, string>();
-        for (const { path, xml } of entries) {
-          if (listingsOnly && (!path.startsWith("/listings/") || path.startsWith("/listings/fsq-")))
-            continue;
-          uniqueEntries.set(path, xml);
-        }
-        const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...uniqueEntries.values()].join("\n")}\n</urlset>\n`;
-        return new Response(body, {
-          headers: {
-            "Content-Type": "application/xml; charset=utf-8",
-            "Cache-Control": "public, max-age=3600",
-            "X-Bluebird-Sitemap-URLs": String(uniqueEntries.size),
-          },
-        });
+        return xmlResponse(entries);
       },
     },
   },

@@ -2234,8 +2234,9 @@ async function runBrowseClassifieds(
     // Eligibility, provider budget guards, paging and merge ordering stay unchanged.
     let jobsUnavailable = false;
     let providerUnavailable = false;
-    function forSeo<T>(read: Promise<T>, fallback: T): Promise<T> {
-      if (!options.seoPage) return read;
+    function readOptionalSource<T>(read: Promise<T>, fallback: T): Promise<T> {
+      if (!options.seoPage && (options.readOnlyProviders || data.sellerSlug || data.dealerSlug))
+        return read;
       return read.catch(() => {
         providerUnavailable = true;
         return fallback;
@@ -2259,7 +2260,10 @@ async function runBrowseClassifieds(
           // PostgREST caps each response at 1,000 rows even when asked for more.
           // Read the existing bounded window before sorting and slicing it.
           const batchSize = 1_000;
-          const first = await query.abortSignal(signal).retry(false).range(0, batchSize - 1);
+          const first = await query
+            .abortSignal(signal)
+            .retry(false)
+            .range(0, batchSize - 1);
           if (first.error || !first.data?.length) return first;
 
           const rows = [...first.data];
@@ -2269,7 +2273,7 @@ async function runBrowseClassifieds(
           );
           // The first response already supplied the exact count for the window.
           query.setHeader("Prefer", "");
-          for (let offset = rows.length; offset < end; ) {
+          for (let offset = rows.length; offset < end;) {
             const next = await query.range(offset, Math.min(offset + batchSize, end) - 1);
             if (next.error) return { ...first, data: rows, error: next.error };
             if (!next.data?.length) break;
@@ -2280,7 +2284,7 @@ async function runBrowseClassifieds(
         });
       }),
       includeAdzuna
-        ? forSeo(
+        ? readOptionalSource(
             adzuna.adzunaCards(
               data,
               (status) => {
@@ -2294,12 +2298,12 @@ async function runBrowseClassifieds(
           )
         : [],
       openWebNinjaEnabled
-        ? forSeo(openWebNinja.openWebNinjaCards(data), [])
+        ? readOptionalSource(openWebNinja.openWebNinjaCards(data), [])
         : includeMashvisor
-          ? forSeo(mashvisor.mashvisorCards(data), [])
+          ? readOptionalSource(mashvisor.mashvisorCards(data), [])
           : [],
       includeMarketCheck
-        ? forSeo(
+        ? readOptionalSource(
             measure("vehicleRead", async () =>
               marketCheck.marketCheckCards(data, {
                 preparedHomeCache: await preparedHomeCache,
@@ -2311,13 +2315,20 @@ async function runBrowseClassifieds(
           )
         : [],
       includeRescueGroups
-        ? forSeo(rescueGroups.rescueGroupsCards(data, { cacheOnly: options.readOnlyProviders }), [])
+        ? readOptionalSource(
+            rescueGroups.rescueGroupsCards(data, { cacheOnly: options.readOnlyProviders }),
+            [],
+          )
         : [],
       includeMerchandise
-        ? forSeo(merchandise.merchandiseCards(data), { cards: [], limited: false })
+        ? readOptionalSource(merchandise.merchandiseCards(data), { cards: [], limited: false })
         : { cards: [], limited: false },
       includeDealerFeed
-        ? forSeo(dealerFeed.dealerFeedCards(data), { cards: [], dealers: [], rvCatalogCards: [] })
+        ? readOptionalSource(dealerFeed.dealerFeedCards(data), {
+            cards: [],
+            dealers: [],
+            rvCatalogCards: [],
+          })
         : { cards: [], dealers: [], rvCatalogCards: [] },
     ]);
     const externalVehicles = (await import("./dealer-feed-contract")).mergeDealerFeedVehicles(
@@ -2466,13 +2477,14 @@ async function runBrowseClassifieds(
       ? orderedListings.slice(from, from + resultLimit)
       : orderedListings.slice(0, resultLimit);
     const directory = includeDirectory
-      ? await (
-          await import("./service-directory.server")
-        ).directoryCards(
-          data,
-          Math.max(0, from - orderedListings.length),
-          resultLimit - nativePage.length,
-          { failOnError: options.readOnlyProviders === true },
+      ? await readOptionalSource(
+          (await import("./service-directory.server")).directoryCards(
+            data,
+            Math.max(0, from - orderedListings.length),
+            resultLimit - nativePage.length,
+            { failOnError: true },
+          ),
+          { cards: [], total: 0 },
         )
       : { cards: [], total: 0 };
     const pageListings = [...nativePage, ...directory.cards];
@@ -2523,7 +2535,7 @@ async function runBrowseClassifieds(
             ),
           )
         : combinedListings,
-      incomplete,
+      incomplete: incomplete || providerUnavailable,
       // Only advertise cards that can actually be reached. In-memory filters
       // and merged ranking cannot page native rows outside the fixed window.
       // The directory remains independently database-paged after that window.

@@ -3,6 +3,7 @@ import { queryOptions, useQuery, useSuspenseQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 
+import { isSeoTestListing } from "@/lib/seo-policy";
 import { brand } from "@/config/brand";
 import { formatUsd } from "@/config/fees";
 import { getDemoVariantMarket } from "@/config/demo-market";
@@ -91,7 +92,7 @@ export const Route = createFileRoute("/products/$slug")({
 
     // Demonstration records are never indexed and never emit Product structured
     // data, so no simulated offer or availability can reach search engines.
-    if (product.isDemo) {
+    if (product.isDemo || isSeoTestListing(product.name)) {
       return { meta: [...meta, { name: "robots", content: "noindex, nofollow" }] };
     }
 
