@@ -153,8 +153,7 @@ export const Route = createFileRoute("/listings/$listingId")({
       ended: listing.ended?.reason ?? null,
       shareImage: listingPhotoUrl(listing),
       leadImage: listing.images[0]?.url,
-      // Rich, recently verified directory facts may be useful search results.
-      // Truncated jobs and affiliate copies remain followed/noindex.
+      // Use the same partner eligibility gate when rendering pages and building sitemaps.
       external: !isIndexablePartnerDetail(listing),
       onlineRetailer: Boolean(listing.externalMerchandise),
       structuredData:

@@ -236,7 +236,7 @@ export async function adzunaDetail(listingId: string): Promise<ClassifiedDetail 
     );
   const { withEmployerLogos } = await import("./employer-logos.server");
   const [[card, ...employerListings], employerSince] = await Promise.all([
-    withEmployerLogos([adzunaCard(job), ...sameEmployer]),
+    withEmployerLogos([adzunaCard(job), ...sameEmployer], { cacheOnly: true }),
     partnerEmployerSince(job.company),
   ]);
   if (card?.externalJob && employerSince) card.externalJob.employerSince = employerSince;
@@ -255,17 +255,22 @@ export async function adzunaDetail(listingId: string): Promise<ClassifiedDetail 
 }
 
 /** Partner jobs a moderator removed after a member's report (status "reviewed"). */
-export async function removedPartnerJobIds(listingIds: string[]): Promise<Set<string>> {
+export async function removedPartnerJobIds(
+  listingIds: string[],
+  options: { requireSuccessfulRead?: boolean } = {},
+): Promise<Set<string>> {
   if (!listingIds.length) return new Set();
   try {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data } = await (supabaseAdmin as any)
+    const { data, error } = await (supabaseAdmin as any)
       .from("partner_job_reports")
       .select("listing_id")
       .eq("status", "reviewed")
       .in("listing_id", listingIds);
+    if (error && options.requireSuccessfulRead) throw new Error("Job moderation data is unavailable.");
     return new Set(((data ?? []) as { listing_id: string }[]).map((row) => row.listing_id));
-  } catch {
+  } catch (error) {
+    if (options.requireSuccessfulRead) throw error;
     return new Set();
   }
 }
@@ -292,7 +297,6 @@ async function notePartnerEmployers(names: string[]) {
 async function partnerEmployerSince(name: string): Promise<string | null> {
   const key = employerKey(name);
   if (key.length < 3) return null;
-  await notePartnerEmployers([name]);
   try {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data } = await (supabaseAdmin as any)

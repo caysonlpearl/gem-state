@@ -1,16 +1,24 @@
 import type { ClassifiedCard } from "./classifieds.functions";
 
-/** Provider ownership alone is not an indexing decision. Evaluate whether a
- * directory detail has recently verified, useful information. Job snippets
- * remain followed/noindex until full, accurate job descriptions are available. */
+/** Public detail pages need useful listing-specific information. Partner jobs
+ * can appear in ordinary search without advertising a full JobPosting. */
 export function isIndexablePartnerDetail(
   listing: Pick<
     ClassifiedCard,
-    "directory" | "service" | "externalJob" | "externalMerchandise" | "city" | "state"
+    "directory" | "service" | "externalJob" | "externalMerchandise" | "job" | "city" | "state"
   >,
   now = Date.now(),
 ) {
-  if (listing.externalJob || listing.externalMerchandise) return false;
+  if (listing.externalMerchandise) return false;
+  if (listing.externalJob) {
+    return Boolean(
+      listing.city.trim() &&
+        listing.state.trim() &&
+        listing.job?.employerName?.trim() &&
+        listing.job.jobSummary?.trim() &&
+        /^https:\/\//i.test(listing.externalJob.url),
+    );
+  }
   if (!listing.directory) return true;
   const business = listing.directory;
   const verified = Date.parse(business.verifiedAt ?? "");
