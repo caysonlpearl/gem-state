@@ -207,6 +207,9 @@ function harness({
   };
   const context = vm.createContext({
     console,
+    AbortSignal,
+    setTimeout,
+    clearTimeout,
     Date,
     Map,
     Set,
@@ -246,6 +249,7 @@ function harness({
     sortedMedia: () => [],
     toCard: (row) => row,
     isWithinClassifiedRadius: radiusMatch,
+    classifiedCitiesWithinRadius: () => [],
     hasClassifiedRadiusCenter,
     signListingThumbnails: async () => new Map(),
     text: (value) => (value == null ? undefined : String(value)),
@@ -593,10 +597,18 @@ for (const scenario of mergedScenarios) {
   test(`${scenario.name}: extreme pages never amplify the native read or substitute a page`, async () => {
     const h = harness({ ...scenario, records: manyRecords });
     for (const page of [1000000, 100000000000, 1, 51, 209, 210]) {
+      const firstRead = h.ranges.length;
       const result = await h.browse(page);
-      assert.deepEqual(h.ranges.slice(-5), [
-        [0, 999], [1000, 1999], [2000, 2999], [3000, 3999], [4000, 4999],
-      ]);
+      const nativeLimit = scenario.enabled
+        ? Math.min(page * 24, CLASSIFIEDS_MERGE_READ_LIMIT)
+        : CLASSIFIEDS_MERGE_READ_LIMIT;
+      assert.deepEqual(
+        h.ranges.slice(firstRead),
+        Array.from({ length: Math.ceil(nativeLimit / 1000) }, (_, index) => [
+          index * 1000,
+          Math.min((index + 1) * 1000, nativeLimit) - 1,
+        ]),
+      );
       assert.equal(result.page, page);
       assert.equal(result.total, 5000);
       assert.equal(result.limitedResults, true);
@@ -819,7 +831,7 @@ test("the homepage count skips row fetching and agrees with merged browse above 
   assert.deepEqual(JSON.parse(JSON.stringify(h.selections[0])), { count: "exact", head: true });
   assert.match(h.nativeSelections[0], /products!inner\(name,status\)/);
   assert.equal(
-    h.adapterArguments.find(({ name }) => name === "adzuna").args[2].searchCacheOnly,
+    h.adapterArguments.find(({ name }) => name === "adzuna").args[2].countOnly,
     true,
   );
   assert.equal("thumbnailLinks" in timingsMs, false);

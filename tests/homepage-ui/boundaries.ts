@@ -5,7 +5,7 @@ import type {
   ClassifiedCard,
 } from "../../src/lib/classifieds.functions";
 import { initialHomepagePayload, homepageFeedPage } from "../../src/lib/homepage-initial-payload";
-import { LISTING_PREVIEW_LIMIT } from "../../src/lib/listing-preview";
+import { HOMEPAGE_ROW_SIZE } from "../../src/lib/homepage-initial-payload";
 import { productionHomeLead } from "virtual:production-home-query";
 
 const mode = new URLSearchParams(location.search).get("fixture") ?? "success";
@@ -203,7 +203,7 @@ export const getClassifiedsHome = async () =>
     ? initialHomepagePayload(
         cachedHome,
         { ...categoryData, motors: cars.slice(0, 24) },
-        LISTING_PREVIEW_LIMIT,
+        HOMEPAGE_ROW_SIZE,
       )
     : {
         ...categoryData,

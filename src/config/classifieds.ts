@@ -699,6 +699,29 @@ export function isWithinClassifiedRadius({
   return classifiedDistanceMiles(center[0], center[1], point[0], point[1]) <= radiusMiles;
 }
 
+/** Candidate city names for a bounded database read. Use the same centers as
+ * the final distance check, including state-qualified names near borders. */
+export function classifiedCitiesWithinRadius(input: {
+  city?: string;
+  state?: string;
+  latitude?: number;
+  longitude?: number;
+  radiusMiles: number;
+}) {
+  const center =
+    input.latitude != null && input.longitude != null
+      ? [input.latitude, input.longitude]
+      : classifiedCoordinatesForCity(input.city, input.state);
+  if (!center) return [];
+  const nearby = new Set<string>();
+  for (const [cityAndState, [latitude, longitude]] of classifiedCityCentersByState) {
+    if (classifiedDistanceMiles(center[0], center[1], latitude, longitude) <= input.radiusMiles) {
+      nearby.add(cityAndState.split(",", 1)[0].trim());
+    }
+  }
+  return [...nearby];
+}
+
 export function isWithinClassifiedCityRadius(
   city: string | undefined,
   listingCity: string,

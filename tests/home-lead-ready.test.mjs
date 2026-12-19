@@ -26,9 +26,9 @@ test("head preload uses the actual first default-location card and the same thum
   const source = readFileSync(new URL("../src/routes/index.tsx", import.meta.url), "utf8");
   assert.match(source, /await Promise\.all\(/);
   assert.doesNotMatch(source, /waitForHomeLead/);
-  assert.match(source, /home\?\.forYouFallback\?\.\[0\]\?\.imageUrl/);
-  assert.match(source, /lead\?\.motors.find\(\(listing\) => listing.state === "ID"\)\?\.imageUrl/);
-  assert.match(source, /leadImageUrl: firstImage \? listingCardImageUrl\(firstImage\) : null/);
+  assert.match(source, /home\?\.forYouFallback\?\.\[0\]/);
+  assert.match(source, /lead\?\.motors.find\(\(listing\) => listing.state === "ID"\)/);
+  assert.match(source, /leadImageUrl: firstCard \? homepageListingImage\(firstCard\) : null/);
   assert.match(source, /href: loaderData.leadImageUrl/);
   assert.match(source, /prefetchQuery\(homeQuery\)/);
 });
@@ -36,7 +36,7 @@ test("head preload uses the actual first default-location card and the same thum
 test("real route loader and head agree on first image, empty inventory and missing data", async () => {
   const { default: ts } = await import("typescript");
   const vm = await import("node:vm");
-  const { listingCardImageUrl } = await import("../src/lib/listing-card-image.ts");
+  const { homepageListingImage } = await import("../src/lib/listing-card-image.ts");
   const source = readFileSync(new URL("../src/routes/index.tsx", import.meta.url), "utf8");
   const file = ts.createSourceFile(
     "index.tsx",
@@ -59,10 +59,10 @@ test("real route loader and head agree on first image, empty inventory and missi
   const context = vm.createContext({
     createFileRoute: () => (options) => options,
     waitForHomeLead,
-    listingCardImageUrl,
+    homepageListingImage,
     homeLeadQuery: { queryKey: ["lead"] },
     homeQuery: { queryKey: ["home"] },
-    Home: () => null,
+    Homepage: () => null,
     brand: { name: "Bluebird" },
     jsonLdScript: (x) => x,
     siteStructuredData: () => ({}),

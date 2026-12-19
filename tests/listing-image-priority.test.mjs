@@ -203,6 +203,8 @@ test("the rendered listing photo emits eager/high only for the first visible fix
   let failure;
   const ListingCardPhoto = vm.runInNewContext(`${compiled}\nListingCardPhoto`, {
     React,
+    useContext: () => false,
+    HomepageCardPhotos: null,
     useRef: () => ({ current: null }),
     useState: () => [failure, (next) => (failure = next)],
     useEffect: () => {},
@@ -256,6 +258,8 @@ test("a removed photo becomes a fallback even when its failure preceded hydratio
   const image = { complete: true, naturalWidth: 0, dataset: {} };
   const Photo = vm.runInNewContext(`${compiled}\nListingCardPhoto`, {
     React,
+    useContext: () => false,
+    HomepageCardPhotos: null,
     listingCardImageUrl,
     listingCardImageFallbackUrl,
     retailSavings,

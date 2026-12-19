@@ -660,16 +660,17 @@ export async function marketCheckCards(
     cacheOnly?: boolean;
     cacheReadTimeoutMs?: number;
     scopeToState?: boolean;
+    shareStateCache?: boolean;
   },
 ) {
   if (!configured() && !options?.cacheOnly) return [];
   const cachedInventory = (state: string, kind: MarketCheckSourceKind) => {
     const prepared = state === HOME_STATE ? options?.preparedHomeCache?.[kind] : undefined;
-    if (options?.scopeToState && !prepared) {
-      // Related SEO searches filter the same saved inventory differently. Share
-      // its read and give large state cache rows the same deadline as the sitemap.
-      return shortCache(`seo-vehicle-inventory:${state}:${kind}`, PUBLIC_PAGE_CACHE_MS, () =>
-        homeCachedInventory(state, kind, undefined, options.cacheReadTimeoutMs ?? 8000),
+    if ((options?.scopeToState || options?.shareStateCache) && !prepared) {
+      // Related searches filter the same saved state inventory differently.
+      const timeout = options.cacheReadTimeoutMs ?? (options.shareStateCache ? 1_800 : 8_000);
+      return shortCache(`vehicle-inventory:${state}:${kind}:${timeout}`, PUBLIC_PAGE_CACHE_MS, () =>
+        homeCachedInventory(state, kind, undefined, timeout),
       );
     }
     return homeCachedInventory(state, kind, prepared, options?.cacheReadTimeoutMs);
