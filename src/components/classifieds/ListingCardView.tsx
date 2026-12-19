@@ -411,8 +411,9 @@ export function ListingCardPhoto({
   const [nearViewport, setNearViewport] = useState(false);
   const defer = onHomepage && !priority && !nearViewport;
   useEffect(() => {
-    if (defer && deferredPhoto.current)
-      return whenCardPhotoIsNear(deferredPhoto.current, () => setNearViewport(true));
+    const photo = deferredPhoto.current;
+    if (!defer || !photo) return undefined;
+    return whenCardPhotoIsNear(photo, () => setNearViewport(true));
   }, [defer]);
   const imageUrl = listing.imageUrl;
   const [failure, setFailure] = useState<{
