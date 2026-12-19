@@ -33,10 +33,11 @@ type BrowseSources = {
 export function browseSitemapPaths(sources: BrowseSources) {
   const paths = new Set<string>();
   function add(search: Record<string, string | boolean>, total: number, paginated = true) {
-    if (!isIndexableCollection(search, total)) return;
+    const normalized = parseBrowseSearch(search);
+    if (!isIndexableCollection(normalized, total)) return;
     const lastPage = paginated ? Math.ceil(total / CLASSIFIEDS_PAGE_SIZE) : 1;
     for (let page = 1; page <= lastPage; page++)
-      paths.add(canonicalPagePath("/browse", { ...search, page }));
+      paths.add(canonicalPagePath("/browse", { ...normalized, page }));
   }
   const nativeCount = (match: (card: Inventory) => boolean) =>
     Math.min(sources.native.filter(match).length, CLASSIFIEDS_MERGE_READ_LIMIT);
@@ -62,14 +63,14 @@ export function browseSitemapPaths(sources: BrowseSources) {
   const commercialTotal =
     nativeCount(isIndustrialVehicleListing) +
     sources.directVehicles.filter(isCommercialTruck).length;
-  const carTotal =
-    nativeCount((card) => motors.has(card.categorySlug ?? "") && !isCommercialTruck(card)) +
-    sources.vehicles.filter((card) => !isCommercialTruck(card)).length;
+  const isPassengerCar = (card: Inventory) =>
+    card.categorySlug === "cars-trucks" && !isCommercialTruck(card);
+  const carTotal = nativeCount(isPassengerCar) + sources.vehicles.filter(isPassengerCar).length;
 
   add({ group: "motors" }, vehicleTotal);
   add({ group: "motors", vehicleMode: "results" }, vehicleTotal);
-  add({ group: "motors", vehicleSection: "cars" }, carTotal);
-  add({ group: "motors", vehicleSection: "commercial" }, commercialTotal);
+  add({ category: "cars-trucks", vehicleSection: "cars" }, carTotal);
+  add({ category: "cars-trucks", vehicleSection: "commercial" }, commercialTotal);
   add({ group: "recreational" }, recreationTotal);
   add({ group: "recreational", vehicleMode: "results" }, recreationTotal);
 
