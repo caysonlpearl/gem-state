@@ -36,7 +36,7 @@ test("sitemap includes regional cached vehicles, all published direct categories
   const source = readFileSync(new URL("../src/routes/sitemap[.]xml.ts", import.meta.url), "utf8");
   assert.match(source, /dealerFeedCards\(\{\}\)/);
   assert.match(source, /marketplaceStateCodes\.slice\(offset, offset \+ 2\)/);
-  assert.match(source, /marketCheckCards\(\{ category: "cars-trucks", state \}, \{ cacheOnly: true \}\)/);
+  assert.match(source, /marketCheckCards\(\s*\{ category: "cars-trucks", state \},\s*\{ cacheOnly: true, cacheReadTimeoutMs: 8000 \},\s*\)/);
   assert.match(source, /cachedRescueGroupsCards\(\)/);
   assert.match(source, /landingPathsFor\(reference\.categorySlug, reference\.details\)/);
   assert.match(source, /\[\.\.\.cachedVehicles, \.\.\.cachedHomes, \.\.\.cachedPets\]\.map\(/);

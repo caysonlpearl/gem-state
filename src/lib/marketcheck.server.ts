@@ -658,11 +658,12 @@ export async function marketCheckCards(
     preparedHomeCache?: PreparedHomeMarketCheckCache;
     cacheOnly?: boolean;
     cacheReadTimeoutMs?: number;
+    scopeToState?: boolean;
   },
 ) {
   if (!configured() && !options?.cacheOnly) return [];
   const inventories = await Promise.all(
-    marketCheckStatesForBrowse(data).map((state) =>
+    marketCheckStatesForBrowse(options?.scopeToState ? { state: data.state } : data).map((state) =>
       Promise.all([
         options?.cacheOnly
           ? homeCachedInventory(

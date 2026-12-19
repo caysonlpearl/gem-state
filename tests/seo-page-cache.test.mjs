@@ -224,3 +224,26 @@ test("shared data excludes raw provider payloads, private fields and expanded ga
   );
   assert.equal(safe.listings[0].externalVehicle.sourceKind, "dealer");
 });
+
+test("a stalled shared refresh cannot take down a cold public page", async () => {
+  let loads = 0;
+  const cache = createSeoPageCache(
+    {
+      async read() { return null; },
+      async write() { assert.fail("worker without lease wrote shared storage"); },
+      async acquire() { return false; },
+    },
+    () => 1000000,
+    () => {},
+    async () => {},
+  );
+  const results = await Promise.all(Array.from({ length: 2 }, () =>
+    cache.read("boise", async () => {
+      loads++;
+      return page("Boise classifieds");
+    }),
+  ));
+  assert.equal(results[0].heading, "Boise classifieds");
+  assert.equal(results[1].heading, "Boise classifieds");
+  assert.equal(loads, 1);
+});

@@ -93,7 +93,10 @@ export const Route = createFileRoute("/sitemap.xml")({
           for (let offset = 0; offset < marketplaceStateCodes.length; offset += 2) {
             const batch = await Promise.all(
               marketplaceStateCodes.slice(offset, offset + 2).map((state) =>
-                marketCheckCards({ category: "cars-trucks", state }, { cacheOnly: true }),
+                marketCheckCards(
+                  { category: "cars-trucks", state },
+                  { cacheOnly: true, cacheReadTimeoutMs: 8000 },
+                ),
               ),
             );
             aggregated.push(...batch.flat());
@@ -143,7 +146,6 @@ export const Route = createFileRoute("/sitemap.xml")({
             Boolean(
               card.city &&
                 card.state &&
-                card.imageUrl &&
                 card.externalPet?.orgName &&
                 card.externalPet.sourceUrl,
             ),
