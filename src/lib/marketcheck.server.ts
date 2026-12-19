@@ -5,6 +5,7 @@ import { createClient } from "@supabase/supabase-js";
 import { getRequest } from "@tanstack/react-start/server";
 import { serverEnv } from "./runtime-env.server.ts";
 import { withCatalogReadDeadline } from "./catalog-read-deadline.ts";
+import { PUBLIC_PAGE_CACHE_MS, shortCache } from "./short-cache.server.ts";
 import { selectPartnerSharePhoto } from "./partner-share-photo.server.ts";
 import {
   classifiedCoordinatesForCity,
@@ -662,36 +663,31 @@ export async function marketCheckCards(
   },
 ) {
   if (!configured() && !options?.cacheOnly) return [];
+  const cachedInventory = (state: string, kind: MarketCheckSourceKind) => {
+    const prepared = state === HOME_STATE ? options?.preparedHomeCache?.[kind] : undefined;
+    if (options?.scopeToState && !prepared) {
+      // Related SEO searches filter the same saved inventory differently. Share
+      // its read and give large state cache rows the same deadline as the sitemap.
+      return shortCache(`seo-vehicle-inventory:${state}:${kind}`, PUBLIC_PAGE_CACHE_MS, () =>
+        homeCachedInventory(state, kind, undefined, options.cacheReadTimeoutMs ?? 8000),
+      );
+    }
+    return homeCachedInventory(state, kind, prepared, options?.cacheReadTimeoutMs);
+  };
   const inventories = await Promise.all(
     marketCheckStatesForBrowse(options?.scopeToState ? { state: data.state } : data).map((state) =>
-      Promise.all([
-        options?.cacheOnly
-          ? homeCachedInventory(
-              state,
-              "dealer",
-              state === HOME_STATE ? options.preparedHomeCache?.dealer : undefined,
-              options.cacheReadTimeoutMs,
-            )
-          : stateInventory(
-              state,
-              "dealer",
-              options?.forceRefresh,
-              state === HOME_STATE ? options?.preparedHomeCache?.dealer : undefined,
-            ),
-        options?.cacheOnly
-          ? homeCachedInventory(
-              state,
-              "fsbo",
-              state === HOME_STATE ? options.preparedHomeCache?.fsbo : undefined,
-              options.cacheReadTimeoutMs,
-            )
-          : stateInventory(
-              state,
-              "fsbo",
-              options?.forceRefresh,
-              state === HOME_STATE ? options?.preparedHomeCache?.fsbo : undefined,
-            ),
-      ]),
+      Promise.all(
+        (["dealer", "fsbo"] as const).map((kind) =>
+          options?.cacheOnly
+            ? cachedInventory(state, kind)
+            : stateInventory(
+                state,
+                kind,
+                options?.forceRefresh,
+                state === HOME_STATE ? options?.preparedHomeCache?.[kind] : undefined,
+              ),
+        ),
+      ),
     ),
   );
   const dealer = inventories.flatMap(([listings]) => listings);
