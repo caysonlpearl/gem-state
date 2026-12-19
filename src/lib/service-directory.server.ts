@@ -259,7 +259,8 @@ export async function directorySeoReferences() {
     trade: string;
     trades: string[];
   }[] = [];
-  for (let offset = 0; ; offset += 500) {
+  const pageSize = 1000;
+  for (let offset = 0; ; offset += pageSize) {
     const { data, error } = await withCatalogReadDeadline<any>(
       client
         .from("service_directory")
@@ -267,7 +268,7 @@ export async function directorySeoReferences() {
         .eq("hidden", false)
         .eq("state", "ID")
         .order("id")
-        .range(offset, offset + 499),
+        .range(offset, offset + pageSize - 1),
     );
     if (error) throw new Error("Directory sitemap is temporarily unavailable.");
     const batch = (data ?? []) as DirectoryRow[];
@@ -285,7 +286,7 @@ export async function directorySeoReferences() {
         trades: row.trades,
       });
     }
-    if (batch.length < 500) break;
+    if (batch.length < pageSize) break;
   }
   return rows;
 }

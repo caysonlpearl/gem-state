@@ -91,7 +91,9 @@ export class PageTally {
 /** Live listings under the same visibility rules as the public browse pages. */
 export async function fetchLiveListings(admin: any): Promise<LiveListingRow[] | null> {
   const rows: LiveListingRow[] = [];
-  for (let offset = 0; ; offset += 500) {
+  const pageSize = 1000;
+  const now = new Date().toISOString();
+  for (let offset = 0; ; offset += pageSize) {
     const { data, error } = await admin
       .from("asks")
       .select(
@@ -100,10 +102,10 @@ export async function fetchLiveListings(admin: any): Promise<LiveListingRow[] | 
       .eq("status", "active")
       .eq("is_demo", false)
       .not("approved_at", "is", null)
-      .gt("expires_at", new Date().toISOString())
+      .gt("expires_at", now)
       .eq("products.status", "published")
       .order("id", { ascending: true })
-      .range(offset, offset + 499);
+      .range(offset, offset + pageSize - 1);
     if (error) return null;
     const batch = (data ?? []) as LiveListingRow[];
     rows.push(
@@ -113,7 +115,7 @@ export async function fetchLiveListings(admin: any): Promise<LiveListingRow[] | 
           !isSeoTestListing(row.products?.name ?? ""),
       ),
     );
-    if (batch.length < 500) break;
+    if (batch.length < pageSize) break;
   }
   return rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
 }

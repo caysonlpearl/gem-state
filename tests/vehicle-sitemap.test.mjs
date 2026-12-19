@@ -48,7 +48,7 @@ test("inventory-only sitemap excludes directory and other non-inventory paths", 
   const source = readFileSync(new URL("../src/routes/sitemap[.]xml.ts", import.meta.url), "utf8");
   assert.match(source, /searchParams\.get\("scope"\) === "listings"/);
   assert.match(source, /if \(listingsOnly\) return xmlResponse\(listingEntries\)/);
-  assert.ok(source.indexOf("return xmlResponse(listingEntries)") < source.indexOf("await directorySeoReferences()"));
+  assert.ok(source.indexOf("return xmlResponse(listingEntries)") < source.indexOf("module.directorySeoReferences"));
   assert.match(source, /uniqueEntries\.set\(path, xml\)/);
 });
 

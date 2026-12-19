@@ -63,7 +63,7 @@ function urlEntry(
 async function productPageEntries() {
   const client = publicServerClient();
   const entries: ReturnType<typeof urlEntry>[] = [];
-  const pageSize = 500;
+  const pageSize = 1000;
   for (let offset = 0; ; offset += pageSize) {
     const { data, error } = await withCatalogReadDeadline(
       client
@@ -91,6 +91,20 @@ async function productPageEntries() {
     }
     if ((data?.length ?? 0) < pageSize) return entries;
   }
+}
+
+function browseSitemapSources() {
+  return shortCache("sitemap-browse-sources", PUBLIC_PAGE_CACHE_MS, async () => {
+    const [{ adzunaCards }, { merchandiseCards }] = await Promise.all([
+      import("@/lib/adzuna-listings.server"),
+      import("@/lib/avantlink-listings.server"),
+    ]);
+    const [jobs, retailer] = await Promise.all([
+      adzunaCards({ sort: "newest" }, undefined, { searchCacheOnly: true }),
+      merchandiseCards({ sort: "newest" }),
+    ]);
+    return { jobs: jobs.length, retailer: retailer.cards };
+  });
 }
 
 function xmlResponse(entries: ReturnType<typeof urlEntry>[]) {
@@ -153,9 +167,11 @@ export const Route = createFileRoute("/sitemap.xml")({
               marketplaceStateCodes
                 .slice(offset, offset + 2)
                 .map((state) =>
-                  marketCheckCards(
-                    { category: "cars-trucks", state },
-                    { cacheOnly: true, cacheReadTimeoutMs: 8000 },
+                  shortCache(`sitemap-marketcheck-${state}`, PUBLIC_PAGE_CACHE_MS, () =>
+                    marketCheckCards(
+                      { category: "cars-trucks", state },
+                      { cacheOnly: true, cacheReadTimeoutMs: 8000 },
+                    ),
                   ),
                 ),
             );
@@ -219,15 +235,20 @@ export const Route = createFileRoute("/sitemap.xml")({
         const dealers = await dealerSitemapEntries(supabaseAdmin, listings);
         if (!dealers) return unavailable("dealers");
 
-        const [{ directorySeoReferences }, products] = await Promise.all([
-          import("@/lib/service-directory.server"),
+        const [directoryReferences, products, browseSources] = await Promise.all([
+          import("@/lib/service-directory.server")
+            .then((module) =>
+              shortCache("sitemap-directory", PUBLIC_PAGE_CACHE_MS, module.directorySeoReferences),
+            )
+            .catch(() => null),
           shortCache("sitemap-product-pages", PUBLIC_PAGE_CACHE_MS, productPageEntries).catch(
             () => null,
           ),
+          browseSitemapSources().catch(() => null),
         ]);
-        if (!products) return unavailable("products");
-        const directoryReferences = await directorySeoReferences().catch(() => null);
         if (!directoryReferences) return unavailable("directory");
+        if (!products) return unavailable("products");
+        if (!browseSources) return unavailable("browse");
 
         const pages = tallyLandingPages(listings);
         for (const reference of vehicleLandingReferences(cachedVehicles)) {
@@ -327,23 +348,6 @@ export const Route = createFileRoute("/sitemap.xml")({
         } catch {
           return unavailable("articles");
         }
-
-        const browseSources = await shortCache(
-          "sitemap-browse-sources",
-          PUBLIC_PAGE_CACHE_MS,
-          async () => {
-            const [{ adzunaCards }, { merchandiseCards }] = await Promise.all([
-              import("@/lib/adzuna-listings.server"),
-              import("@/lib/avantlink-listings.server"),
-            ]);
-            const [jobs, retailer] = await Promise.all([
-              adzunaCards({ sort: "newest" }, undefined, { searchCacheOnly: true }),
-              merchandiseCards({ sort: "newest" }),
-            ]);
-            return { jobs: jobs.length, retailer: retailer.cards };
-          },
-        ).catch(() => null);
-        if (!browseSources) return unavailable("browse");
 
         const browseCollections = browseSitemapPaths({
           ...browseSources,
