@@ -1,4 +1,3 @@
-import { isPartnerCardPhoto } from "../src/lib/listing-card-image.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -36,7 +35,6 @@ function fixture({
     retry: null,
     columns: null,
     partners: [],
-    resized: [],
   };
   const partnerDetail = async (key, options) => {
     state.partners.push({ key, options });
@@ -102,15 +100,6 @@ function fixture({
       if (name === "@/lib/openwebninja-contract") return { OPENWEBNINJA_ID };
       if (name === "@/lib/marketcheck-contract") return { MARKETCHECK_ID };
       if (name === "@/lib/listing-photo-url") return { listingPhotoUrl };
-      if (name === "@/lib/listing-card-image") return { isPartnerCardPhoto };
-      if (name === "@/lib/partner-card-photo.server") {
-        return {
-          partnerCardPhoto: async (url) => {
-            state.resized.push(url);
-            return { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" };
-          },
-        };
-      }
       if (name === "@/lib/openwebninja-listings.server")
         return { openWebNinjaDetail: partnerDetail };
       if (name === "@/lib/marketcheck.server") return { marketCheckDetail: partnerDetail };
@@ -191,20 +180,6 @@ test("previously advertised partner URLs redirect to public gallery photos using
     assert.equal(f.state.partners.length, 1);
     if (key.startsWith("marketcheck-")) assert.equal(f.state.partners[0].options.cacheOnly, true);
   }
-});
-test("known partner card renditions return compact bytes and keep the original gallery URL", async () => {
-  const key = "openwebninja-113847999";
-  const url = "https://ssl.cdn-redfin.com/photo/example.jpg";
-  const f = fixture({ partnerListing: { externalHome: {}, images: [{ url }] } });
-  const card = await f.render(key, "0", "?size=card");
-  assert.equal(card.status, 200);
-  assert.equal(card.headers.get("content-type"), "image/webp");
-  assert.equal(card.headers.get("x-content-type-options"), "nosniff");
-  assert.equal((await card.arrayBuffer()).byteLength, 3);
-  const original = await f.render(key);
-  assert.equal(original.status, 302);
-  assert.equal(original.headers.get("location"), url);
-  assert.deepEqual(f.state.resized, [url]);
 });
 test("missing, unsafe or temporarily unavailable partner photos keep distinct responses", async () => {
   const key = "openwebninja-113847999";
