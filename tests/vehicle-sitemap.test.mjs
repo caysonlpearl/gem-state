@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { browseSitemapPaths } from "../src/lib/browse-sitemap.ts";
 import { vehicleLandingReferences } from "../src/lib/vehicle-sitemap.ts";
-import { isIndexablePlaceInventory } from "../src/lib/seo-policy.ts";
+import { parseBrowseSearch } from "../src/lib/browse-search.ts";
+import { isIndexablePlaceInventory, canonicalPagePath } from "../src/lib/seo-policy.ts";
 
 const card = (id, createdAt = "2026-10-30T00:00:00Z") => ({
   id, createdAt, city: "Boise", state: "ID", region: "Treasure Valley",
@@ -81,4 +82,46 @@ test("browse sitemap covers every page of a public collection, including directo
     "/browse?category=jobs",
   ]) assert.ok(!paths.includes(path), path);
   assert.equal(paths.length, new Set(paths).size);
+});
+
+test("Homes sitemap uses the default buy tab and keeps rental page counts independent", () => {
+  const rental = { categorySlug: "other-real-estate", home: { mode: "rent" } };
+  const sale = { categorySlug: "other-real-estate", home: { mode: "buy" } };
+  const paths = browseSitemapPaths({
+    native: Array.from({ length: 25 }, () => sale),
+    homes: Array.from({ length: 50 }, () => rental),
+    vehicles: [],
+    directVehicles: [],
+    adoptions: [],
+    retailer: [],
+    jobs: 0,
+    directory: 0,
+  });
+  assert.ok(paths.includes("/browse?category=other-real-estate&homeTab=buy&page=2"));
+  assert.ok(!paths.includes("/browse?category=other-real-estate&homeTab=buy&page=3"));
+  assert.ok(paths.includes("/browse?category=other-real-estate&homeTab=rent&page=3"));
+});
+
+test("vehicle Browse sitemap URLs survive the route's search normalization", () => {
+  const vehicles = Array.from({ length: 25 }, (_, index) => ({
+    categorySlug: index < 15 ? "motorcycles" : "cars-trucks",
+  }));
+  const paths = browseSitemapPaths({
+    native: [],
+    homes: [],
+    vehicles,
+    directVehicles: vehicles,
+    adoptions: [],
+    retailer: [],
+    jobs: 0,
+    directory: 0,
+  });
+  assert.ok(paths.includes("/browse?category=motorcycles&vehicleMode=results"));
+  assert.ok(paths.includes("/browse?category=cars-trucks&vehicleSection=cars"));
+  assert.ok(!paths.some((path) => path.includes("group=motors&vehicleSection=")));
+  for (const path of paths) {
+    const url = new URL(path, "https://onbluebird.com");
+    const search = parseBrowseSearch(Object.fromEntries(url.searchParams));
+    assert.equal(path, canonicalPagePath(url.pathname, search));
+  }
 });
