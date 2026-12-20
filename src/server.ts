@@ -184,52 +184,41 @@ export default {
   },
   async scheduled(controller: unknown, env: unknown, ctx: unknown) {
     registerRuntimeBindings(env);
-    const queuedMessages = import("./lib/marketplace-message-email.server")
-      .then(({ processMarketplaceMessageEmails }) => processMarketplaceMessageEmails())
-      .catch(() => console.warn("Marketplace message email queue deferred."));
-    const schedule = (controller as { cron?: string } | null)?.cron;
-    const task =
-      schedule === "*/2 * * * *"
-        ? queuedMessages
-        : Promise.all([
-            queuedMessages,
-            refreshHomepageInventory().then(() =>
-              Promise.all([
-                import("./lib/dealer-inquiry.server")
-                  .then((module) => module.processDealerInquiryNotifications())
-                  .catch(() => console.warn("Dealer notifications deferred; inquiries retained.")),
-                import("./lib/seo-review-reports.server")
-                  .then((module) => module.refreshSeoReviewReports())
-                  .catch(() => null),
-                import("./lib/seo-prewarm.server")
-                  .then((module) => module.prewarmSeoPages())
-                  .catch(() => null),
-                import("./lib/saved-search-worker.server").then(({ processSavedSearchAlerts }) =>
-                  processSavedSearchAlerts(),
-                ),
-                import("./lib/dealer-inventory.functions").then(
-                  ({ processScheduledDealerInventorySources }) =>
-                    processScheduledDealerInventorySources(),
-                ),
-                import("./lib/editorial-store.server")
-                  .then(({ refreshEditorialSources }) => refreshEditorialSources())
-                  .catch(() =>
-                    console.warn("Bluebird Local refresh deferred; stored stories retained."),
-                  ),
+    const task = refreshHomepageInventory().then(() =>
+      Promise.all([
+        import("./lib/dealer-inquiry.server")
+          .then((module) => module.processDealerInquiryNotifications())
+          .catch(() => console.warn("Dealer notifications deferred; inquiries retained.")),
+        import("./lib/seo-review-reports.server")
+          .then((module) => module.refreshSeoReviewReports())
+          .catch(() => null),
+        import("./lib/seo-prewarm.server")
+          .then((module) => module.prewarmSeoPages())
+          .catch(() => null),
+        import("./lib/saved-search-worker.server").then(({ processSavedSearchAlerts }) =>
+          processSavedSearchAlerts(),
+        ),
+        import("./lib/dealer-inventory.functions").then(
+          ({ processScheduledDealerInventorySources }) => processScheduledDealerInventorySources(),
+        ),
+        import("./lib/editorial-store.server")
+          .then(({ refreshEditorialSources }) => refreshEditorialSources())
+          .catch(() => console.warn("Bluebird Local refresh deferred; stored stories retained.")),
 
-                ...(schedule === "0 16 * * 4"
-                  ? [
-                      import("./lib/openwebninja-listings.server").then(
-                        ({ refreshOpenWebNinjaSearches }) => refreshOpenWebNinjaSearches(),
-                      ),
-                      import("./lib/marketcheck.server").then(({ refreshMarketCheckSearches }) =>
-                        refreshMarketCheckSearches(),
-                      ),
-                    ]
-                  : []),
-              ]),
-            ),
-          ]);
+        ...(typeof controller === "object" &&
+        controller !== null &&
+        (controller as { cron?: string }).cron === "0 16 * * 4"
+          ? [
+              import("./lib/openwebninja-listings.server").then(({ refreshOpenWebNinjaSearches }) =>
+                refreshOpenWebNinjaSearches(),
+              ),
+              import("./lib/marketcheck.server").then(({ refreshMarketCheckSearches }) =>
+                refreshMarketCheckSearches(),
+              ),
+            ]
+          : []),
+      ]),
+    );
     const runtime = ctx as { waitUntil?: (promise: Promise<unknown>) => void };
     if (typeof runtime.waitUntil === "function") runtime.waitUntil(task);
     else await task;
