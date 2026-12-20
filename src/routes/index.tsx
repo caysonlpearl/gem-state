@@ -89,7 +89,7 @@ export const Route = createFileRoute("/")({
     const lead = context.queryClient.getQueryData(homeLeadQuery.queryKey);
     const firstCard =
       home?.forYouFallback?.[0] ?? lead?.motors.find((listing) => listing.state === "ID");
-    return { leadImageUrl: firstCard ? homepageListingImage(firstCard) : null };
+    return { leadImageUrl: firstCard ? homepageListingImage(firstCard, true) : null };
   },
   head: ({ loaderData }) => ({
     meta: [

@@ -26,6 +26,7 @@ function fixture({
   stalled = false,
   partnerListing = null,
   partnerFailure = false,
+  fetchPhoto,
 } = {}) {
   const state = {
     reads: 0,
@@ -124,6 +125,8 @@ function fixture({
       throw Error("Unexpected import " + name);
     },
     Response,
+    AbortSignal,
+    fetch: fetchPhoto,
     console: { error() {} },
     Date,
     Number,
@@ -140,6 +143,27 @@ function fixture({
       }),
   };
 }
+test("a homepage lead streams only its bounded, public thumbnail", async () => {
+  const requests = [];
+  const get = (type) => async (url, options) => {
+    requests.push({ url, redirect: options.redirect });
+    return new Response("thumbnail", {
+      headers: { "Content-Type": type, "Content-Length": "9" },
+    });
+  };
+  const query = "?size=card&delivery=direct";
+  const direct = await fixture({ fetchPhoto: get("image/webp") }).render(id, "0", query);
+  assert.equal(direct.status, 200);
+  assert.equal(direct.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(await direct.text(), "thumbnail");
+  assert.deepEqual(requests, [{ url: "https://storage.invalid/thumb/seller/first.jpg", redirect: "error" }]);
+  const fallback = await fixture({ fetchPhoto: get("text/html") }).render(id, "0", query);
+  assert.equal(fallback.status, 302);
+  assert.match(fallback.headers.get("Location"), /\/thumb\//);
+  assert.equal((await fixture({ row: null, fetchPhoto: get("image/webp") }).render(id, "0", query)).status, 404);
+  assert.equal((await fixture({ fetchPhoto: get("image/webp") }).render(id, "1", query)).status, 302);
+  assert.equal(requests.length, 2);
+});
 test("malformed stable photo identifiers and invalid indexes perform zero source reads", async () => {
   const f = fixture();
   for (const [key, index] of [

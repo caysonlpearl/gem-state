@@ -77,6 +77,7 @@ import { Route as AuthenticatedOrdersOrderIdRouteImport } from './routes/_authen
 import { Route as ApiInternalDealerInquiriesRouteImport } from './routes/api/internal/dealer-inquiries'
 import { Route as ApiInternalDealerInventoryRouteImport } from './routes/api/internal/dealer-inventory'
 import { Route as ApiInternalHomepageRefreshRouteImport } from './routes/api/internal/homepage-refresh'
+import { Route as ApiInternalMarketplaceMessageEmailRouteImport } from './routes/api/internal/marketplace-message-email'
 import { Route as ApiInternalNewsRefreshRouteImport } from './routes/api/internal/news-refresh'
 import { Route as ApiInternalSavedSearchesRouteImport } from './routes/api/internal/saved-searches'
 import { Route as ApiInternalServiceRatingsRouteImport } from './routes/api/internal/service-ratings'
@@ -463,6 +464,12 @@ const ApiInternalHomepageRefreshRoute =
     path: '/api/internal/homepage-refresh',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiInternalMarketplaceMessageEmailRoute =
+  ApiInternalMarketplaceMessageEmailRouteImport.update({
+    id: '/api/internal/marketplace-message-email',
+    path: '/api/internal/marketplace-message-email',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiInternalNewsRefreshRoute = ApiInternalNewsRefreshRouteImport.update({
   id: '/api/internal/news-refresh',
   path: '/api/internal/news-refresh',
@@ -650,6 +657,7 @@ export interface FileRoutesByFullPath {
   '/api/internal/dealer-inquiries': typeof ApiInternalDealerInquiriesRoute
   '/api/internal/dealer-inventory': typeof ApiInternalDealerInventoryRoute
   '/api/internal/homepage-refresh': typeof ApiInternalHomepageRefreshRoute
+  '/api/internal/marketplace-message-email': typeof ApiInternalMarketplaceMessageEmailRoute
   '/api/internal/news-refresh': typeof ApiInternalNewsRefreshRoute
   '/api/internal/saved-searches': typeof ApiInternalSavedSearchesRoute
   '/api/internal/service-ratings': typeof ApiInternalServiceRatingsRoute
@@ -740,6 +748,7 @@ export interface FileRoutesByTo {
   '/api/internal/dealer-inquiries': typeof ApiInternalDealerInquiriesRoute
   '/api/internal/dealer-inventory': typeof ApiInternalDealerInventoryRoute
   '/api/internal/homepage-refresh': typeof ApiInternalHomepageRefreshRoute
+  '/api/internal/marketplace-message-email': typeof ApiInternalMarketplaceMessageEmailRoute
   '/api/internal/news-refresh': typeof ApiInternalNewsRefreshRoute
   '/api/internal/saved-searches': typeof ApiInternalSavedSearchesRoute
   '/api/internal/service-ratings': typeof ApiInternalServiceRatingsRoute
@@ -833,6 +842,7 @@ export interface FileRoutesById {
   '/api/internal/dealer-inquiries': typeof ApiInternalDealerInquiriesRoute
   '/api/internal/dealer-inventory': typeof ApiInternalDealerInventoryRoute
   '/api/internal/homepage-refresh': typeof ApiInternalHomepageRefreshRoute
+  '/api/internal/marketplace-message-email': typeof ApiInternalMarketplaceMessageEmailRoute
   '/api/internal/news-refresh': typeof ApiInternalNewsRefreshRoute
   '/api/internal/saved-searches': typeof ApiInternalSavedSearchesRoute
   '/api/internal/service-ratings': typeof ApiInternalServiceRatingsRoute
@@ -926,6 +936,7 @@ export interface FileRouteTypes {
     | '/api/internal/dealer-inquiries'
     | '/api/internal/dealer-inventory'
     | '/api/internal/homepage-refresh'
+    | '/api/internal/marketplace-message-email'
     | '/api/internal/news-refresh'
     | '/api/internal/saved-searches'
     | '/api/internal/service-ratings'
@@ -1016,6 +1027,7 @@ export interface FileRouteTypes {
     | '/api/internal/dealer-inquiries'
     | '/api/internal/dealer-inventory'
     | '/api/internal/homepage-refresh'
+    | '/api/internal/marketplace-message-email'
     | '/api/internal/news-refresh'
     | '/api/internal/saved-searches'
     | '/api/internal/service-ratings'
@@ -1108,6 +1120,7 @@ export interface FileRouteTypes {
     | '/api/internal/dealer-inquiries'
     | '/api/internal/dealer-inventory'
     | '/api/internal/homepage-refresh'
+    | '/api/internal/marketplace-message-email'
     | '/api/internal/news-refresh'
     | '/api/internal/saved-searches'
     | '/api/internal/service-ratings'
@@ -1171,6 +1184,7 @@ export interface RootRouteChildren {
   ApiInternalDealerInquiriesRoute: typeof ApiInternalDealerInquiriesRoute
   ApiInternalDealerInventoryRoute: typeof ApiInternalDealerInventoryRoute
   ApiInternalHomepageRefreshRoute: typeof ApiInternalHomepageRefreshRoute
+  ApiInternalMarketplaceMessageEmailRoute: typeof ApiInternalMarketplaceMessageEmailRoute
   ApiInternalNewsRefreshRoute: typeof ApiInternalNewsRefreshRoute
   ApiInternalSavedSearchesRoute: typeof ApiInternalSavedSearchesRoute
   ApiInternalServiceRatingsRoute: typeof ApiInternalServiceRatingsRoute
@@ -1671,6 +1685,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiInternalHomepageRefreshRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/internal/marketplace-message-email': {
+      id: '/api/internal/marketplace-message-email'
+      path: '/api/internal/marketplace-message-email'
+      fullPath: '/api/internal/marketplace-message-email'
+      preLoaderRoute: typeof ApiInternalMarketplaceMessageEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/internal/news-refresh': {
       id: '/api/internal/news-refresh'
       path: '/api/internal/news-refresh'
@@ -1956,6 +1977,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiInternalDealerInquiriesRoute: ApiInternalDealerInquiriesRoute,
   ApiInternalDealerInventoryRoute: ApiInternalDealerInventoryRoute,
   ApiInternalHomepageRefreshRoute: ApiInternalHomepageRefreshRoute,
+  ApiInternalMarketplaceMessageEmailRoute:
+    ApiInternalMarketplaceMessageEmailRoute,
   ApiInternalNewsRefreshRoute: ApiInternalNewsRefreshRoute,
   ApiInternalSavedSearchesRoute: ApiInternalSavedSearchesRoute,
   ApiInternalServiceRatingsRoute: ApiInternalServiceRatingsRoute,
