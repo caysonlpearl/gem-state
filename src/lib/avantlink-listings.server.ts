@@ -73,6 +73,7 @@ export function merchandiseCard(
   product: AffiliateMerchandise,
   row: { first_seen_at: string; source_refreshed_at: string },
 ): ClassifiedCard {
+  const productPath = product.productUrl ? new URL(product.productUrl).pathname : undefined;
   return {
     id: `avantlink-${product.id}`,
     productId: `avantlink-${product.id}`,
@@ -99,6 +100,7 @@ export function merchandiseCard(
     externalMerchandise: {
       source: "Guns.com",
       buyUrl: product.buyUrl,
+      productKey: productPath?.startsWith("/gear/p/") ? productPath.replace(/\/$/, "") : undefined,
       sku: product.sku,
       brand: product.brand,
       department: product.department,

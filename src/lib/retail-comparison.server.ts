@@ -1,19 +1,15 @@
 import { merchandiseCards } from "./avantlink-listings.server";
 import { fetchLiveListings, type LiveListingRow } from "./landing-pages.server";
-import {
-  COMPARISON_RETAIL_SCOPES,
-  LOCAL_COMPARISON_CATEGORIES,
-  LOCAL_COMPARISON_TITLE_PATTERN,
-  retailPriceComparisons,
-} from "./retail-comparison";
+import { LOCAL_COMPARISON_CATEGORIES, LOCAL_COMPARISON_TITLE_PATTERN } from "./retail-comparison";
+import { RETAIL_PRODUCT_SCOPES, retailProductCatalog } from "./retail-product";
 import { PUBLIC_PAGE_CACHE_MS, shortCache } from "./short-cache.server";
 
-export function savedRetailComparisons(preparedLocal?: LiveListingRow[]) {
-  return shortCache("public-retail-price-comparisons", PUBLIC_PAGE_CACHE_MS, async () => {
+export function savedRetailProducts(preparedLocal?: LiveListingRow[]) {
+  return shortCache("public-retail-products", PUBLIC_PAGE_CACHE_MS, async () => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const [retail, local] = await Promise.all([
       merchandiseCards({ sort: "newest" }, supabaseAdmin, 5000, {
-        scopeKeys: COMPARISON_RETAIL_SCOPES,
+        scopeKeys: RETAIL_PRODUCT_SCOPES,
         requireSuccessfulRead: true,
       }),
       preparedLocal ??
@@ -23,7 +19,7 @@ export function savedRetailComparisons(preparedLocal?: LiveListingRow[]) {
           categorySlugs: LOCAL_COMPARISON_CATEGORIES,
         }),
     ]);
-    if (retail.limited || !local) throw new Error("Retail comparison inventory could not be read.");
-    return retailPriceComparisons(retail.cards, local);
+    if (retail.limited) throw new Error("Retail product inventory could not be read.");
+    return retailProductCatalog(retail.cards, local ?? []);
   });
 }

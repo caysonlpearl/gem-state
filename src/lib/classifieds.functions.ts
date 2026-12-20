@@ -30,7 +30,8 @@ import { nativeListingCoverUrl } from "./listing-card-image";
 import { listingCoverRevision } from "./listing-cover-revision.server";
 import { selectLandingCoverage } from "./landing-coverage";
 import { withCatalogReadDeadline } from "./catalog-read-deadline";
-import { retailComparisonKind, type RetailComparison } from "./retail-comparison";
+import type { RetailComparison } from "./retail-comparison";
+import { isOrdinaryRetailProduct, type RetailProduct } from "./retail-product";
 import { LISTING_PREVIEW_LIMIT, listingPreviewCards } from "./listing-preview.ts";
 import { listingCardSummary, type ListingCardSummary } from "./listing-card-summary";
 /* eslint-disable @typescript-eslint/no-explicit-any -- the generated client types lag the classified listing RPC additions */
@@ -116,6 +117,7 @@ export type ClassifiedCard = {
   externalMerchandise?: {
     source: "Guns.com";
     buyUrl: string;
+    productKey?: string;
     sku: string;
     brand: string;
     department: string;
@@ -208,6 +210,8 @@ export type ClassifiedCard = {
 
 export type ClassifiedDetail = ClassifiedCard & {
   retailComparison?: RetailComparison;
+  retailProduct?: RetailProduct;
+  retailProductPath?: string;
   catalogBrand?: string;
   description: string | null;
   postalCode: string | null;
@@ -2657,12 +2661,17 @@ export const getClassifiedListing = createServerFn({ method: "GET" })
     if (data.id.startsWith("avantlink-")) {
       const { merchandiseDetail } = await import("./avantlink-listings.server");
       const listing = await merchandiseDetail(data.id);
-      if (!listing || !retailComparisonKind(listing)) return listing;
-      const comparisons = await import("./retail-comparison.server")
-        .then(({ savedRetailComparisons }) => savedRetailComparisons())
+      if (!listing || !isOrdinaryRetailProduct(listing)) return listing;
+      const catalog = await import("./retail-comparison.server")
+        .then(({ savedRetailProducts }) => savedRetailProducts())
         .catch(() => null);
-      const retailComparison = comparisons?.get(listing.id)?.comparison;
-      return retailComparison ? { ...listing, retailComparison } : listing;
+      const retail = catalog?.products.get(listing.id);
+      return {
+        ...listing,
+        retailProduct: retail?.product,
+        retailComparison: retail?.comparison,
+        retailProductPath: catalog?.variantPaths.get(listing.id),
+      };
     }
     // Local businesses from the services directory open on the service page.
     if (data.id.startsWith("fsq-")) {
