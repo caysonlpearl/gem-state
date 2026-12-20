@@ -76,3 +76,12 @@ test("the worker acknowledges foreground work before servicing a saved backgroun
   });
   assert.equal(ran, true);
 });
+
+test("new website passwords are checked against the backend's UTF-8 limit", async () => {
+  const { newPasswordProblem } = await import("../src/lib/website-password.ts");
+  assert.equal(newPasswordProblem("a".repeat(72)), null);
+  assert.match(newPasswordProblem("a".repeat(73)), /shorter/);
+  assert.equal(newPasswordProblem("🔒".repeat(18)), null);
+  assert.match(newPasswordProblem("🔒".repeat(19)), /shorter/);
+  assert.match(newPasswordProblem("a".repeat(7)), /at least 8/);
+});

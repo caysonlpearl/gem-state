@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { brand } from "@/config/brand";
 import { supabase } from "@/integrations/supabase/client";
 import { getAuthRedirectUrl } from "@/lib/auth-redirect";
+import { newPasswordProblem } from "@/lib/website-password";
 import {
   safeAuthReturnPath,
   authReturnSearch,
@@ -112,6 +113,8 @@ function AuthPage() {
       if (mode === "signup") {
         if (!acceptedTerms)
           throw new Error("Please agree to the Terms of Service to create your account.");
+        const passwordProblem = newPasswordProblem(password);
+        if (passwordProblem) throw new Error(passwordProblem);
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
@@ -184,8 +187,9 @@ function AuthPage() {
 
   async function handleResetPassword(event: React.FormEvent) {
     event.preventDefault();
-    if (newPassword.length < 8) {
-      toast.error("Use at least 8 characters for your new password.");
+    const passwordProblem = newPasswordProblem(newPassword);
+    if (passwordProblem) {
+      toast.error(passwordProblem);
       return;
     }
     if (newPassword !== confirmPassword) {
