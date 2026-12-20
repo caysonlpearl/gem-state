@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import ts from "typescript";
 import * as returnPaths from "../src/lib/auth-return-path.ts";
+import * as websitePassword from "../src/lib/website-password.ts";
 
 const listing = "/listings/11111111-1111-4111-8111-111111111111";
 
@@ -30,6 +31,7 @@ async function routeConfig(path, extra = {}) {
     "@/integrations/supabase/client": {},
     "@/lib/auth-redirect": {},
     "@/lib/auth-return-path": returnPaths,
+    "@/lib/website-password": websitePassword,
     ...extra,
   };
   const exports = {};

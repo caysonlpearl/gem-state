@@ -434,6 +434,9 @@ test("dealer message email alerts resolve the account recipient and vehicle cont
   };
   let alerts = true;
   let activated = true;
+  let sender = buyer;
+  let blocked = false;
+  const statuses = [];
   globalThis.__dealerEmailTest = {
     deliveries,
     db: {
@@ -449,12 +452,31 @@ test("dealer message email alerts resolve the account recipient and vehicle cont
           }),
         },
       },
+      rpc(name, args) {
+        assert.equal(name, "claim_marketplace_message_email");
+        assert.equal(args.p_message, "fixture-message");
+        return {
+          abortSignal() {
+            return this;
+          },
+          async retry() {
+            return { data: [{ message_id: "fixture-message", lease_token: "lease", attempts: 1 }] };
+          },
+        };
+      },
       from(table) {
         const query = {
           select() {
             return this;
           },
+          update(value) {
+            statuses.push(value.status);
+            return this;
+          },
           eq() {
+            return this;
+          },
+          not() {
             return this;
           },
           order() {
@@ -463,6 +485,15 @@ test("dealer message email alerts resolve the account recipient and vehicle cont
           limit() {
             return this;
           },
+          abortSignal() {
+            return this;
+          },
+          retry() {
+            return this;
+          },
+          then(resolve) {
+            return resolve({ data: table === "conversation_participants" && blocked ? [{}] : [] });
+          },
           async maybeSingle() {
             return {
               data:
@@ -470,7 +501,12 @@ test("dealer message email alerts resolve the account recipient and vehicle cont
                   ? fixture
                   : table === "account_notification_preferences"
                     ? { message_alerts: alerts }
-                    : { id: "fixture-message", body: "Is this available?" },
+                    : {
+                        id: "fixture-message",
+                        conversation_id: "fixture-conversation",
+                        sender_id: sender,
+                        body: "Is this available?",
+                      },
             };
           },
         };
@@ -508,12 +544,15 @@ test("dealer message email alerts resolve the account recipient and vehicle cont
     await emailMarketplaceMessage("fixture-conversation", buyer);
     assert.equal(deliveries[0].to, profile.ownerEmail);
     assert.equal(deliveries[0].templateData.itemName, fixture.dealer_context_title);
+    assert.equal(deliveries[0].idempotencyKey, "conversation-message-fixture-message");
     assert.equal(
       deliveries[0].templateData.conversationPath,
       "/account?section=messages&conversation=fixture-conversation",
     );
+    sender = owner;
     await emailMarketplaceMessage("fixture-conversation", owner);
     assert.equal(deliveries[1].to, "buyer@example.com");
+    sender = buyer;
     activated = false;
     await emailMarketplaceMessage("fixture-conversation", buyer);
     assert.equal(deliveries.length, 2, "unclaimed dealer receives no email before activation");
@@ -521,6 +560,11 @@ test("dealer message email alerts resolve the account recipient and vehicle cont
     alerts = false;
     await emailMarketplaceMessage("fixture-conversation", buyer);
     assert.equal(deliveries.length, 2, "notification opt-out is respected");
+    alerts = true;
+    blocked = true;
+    await emailMarketplaceMessage("fixture-conversation", buyer);
+    assert.equal(deliveries.length, 2, "a blocked conversation sends no queued mail");
+    assert.deepEqual(statuses, ["sent", "sent", "skipped", "skipped", "skipped"]);
   } finally {
     delete globalThis.__dealerEmailTest;
   }

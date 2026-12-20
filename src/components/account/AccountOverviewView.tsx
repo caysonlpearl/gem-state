@@ -55,7 +55,7 @@ export function AccountOverviewView({
   onRetryActivity?: () => void;
 }) {
   const completion = Math.round(account.completion * 100);
-  const displayName = account.displayName || account.email?.split("@")[0] || "Bluebird member";
+  const displayName = account.displayName || "Bluebird member";
   return (
     <div className="space-y-8">
       <SectionHeader

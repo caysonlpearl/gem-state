@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import { PGlite } from "@electric-sql/pglite";
-import { isNewListingAction } from "../src/lib/analytics-policy.ts";
 import { searchOutcomeSummary } from "../src/lib/search-outcome-summary.ts";
 
 // Execute the actual form's mutation callbacks, replacing its UI, file store
@@ -133,7 +132,7 @@ test("editing preserves the acknowledged existing ID and explicit edit mode", as
   assert.equal(boundary.events.at(-1).props.event_id, undefined);
 });
 
-test("actual validation handler excludes edits and deduplicates within separate activity buckets", async () => {
+test("actual validation handler requires admin and preserves aggregated activity buckets", async () => {
   const source = readFileSync(new URL("../src/lib/pilot.functions.ts", import.meta.url), "utf8");
   const file = ts.createSourceFile("pilot.functions.ts", source, ts.ScriptTarget.Latest, true);
   const declarations = new Map();
@@ -151,35 +150,40 @@ test("actual validation handler excludes edits and deduplicates within separate 
   `,
     { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
   ).outputText;
-  const runtime = { isNewListingAction, searchOutcomeSummary };
+  const runtime = { searchOutcomeSummary, AbortSignal };
   vm.runInNewContext(script, runtime);
   let admin = false;
+  let failRead = false;
   const queries = [];
-  const accepted = {
-    name: "classified_listing_submit_succeeded",
-    mode: "create",
-    event_id: "create:one",
-  };
   const supabase = {
-    rpc: async () => ({ data: admin }),
-    from(table) {
-      const query = {
-        select(columns) {
-          queries.push({ table, columns });
-          return table === "user_roles" ? Promise.resolve({ data: [{ user_id: "staff" }] }) : query;
+    rpc(name, args) {
+      if (name === "has_role")
+        return {
+          abortSignal() {
+            return this;
+          },
+          async retry() {
+            return { data: admin };
+          },
+        };
+      queries.push({ name, args });
+      return {
+        abortSignal() {
+          return this;
         },
-        gte: () => query,
-        limit: async () => ({
-          data: [
-            accepted,
-            accepted,
-            { ...accepted, mode: "edit" },
-            { ...accepted, is_demo: true },
-            { ...accepted, user_id: "staff" },
-          ],
-        }),
+        async retry() {
+          return failRead
+            ? { error: true }
+            : {
+                data: [
+                  { bucket: "real", name: "classified_listing_submit_succeeded", total: 1205 },
+                  { bucket: "real", name: "ask_submitted", total: 4 },
+                  { bucket: "demo", name: "classified_listing_submit_succeeded", total: 2 },
+                  { bucket: "internal", name: "classified_listing_submit_succeeded", total: 1 },
+                ],
+              };
+        },
       };
-      return query;
     },
   };
   const input = { data: { windowDays: 30 }, context: { supabase, userId: "viewer" } };
@@ -187,14 +191,13 @@ test("actual validation handler excludes edits and deduplicates within separate 
   assert.equal(queries.length, 0);
   admin = true;
   const report = await runtime.handler(input);
-  assert.equal(report.real.ask_submitted, 1);
-  assert.equal(report.demo.ask_submitted, 1);
+  assert.equal(report.real.ask_submitted, 1209);
+  assert.equal(report.demo.ask_submitted, 2);
   assert.equal(report.internal.ask_submitted, 1);
-  assert.match(queries[0].columns, /mode:props->>mode/);
-  assert.equal(
-    queries[0].columns.split(",").some((column) => column.trim() === "props"),
-    false,
-  );
+  assert.equal(queries[0].name, "marketplace_validation_counts");
+  assert.ok(queries[0].args.p_names.includes("browser_error"));
+  failRead = true;
+  await assert.rejects(runtime.handler(input), /Could not read marketplace validation totals/);
 });
 
 test("actual editorial SQL excludes edits, deduplicates accepted records and retains private access", async () => {

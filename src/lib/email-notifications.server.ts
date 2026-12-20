@@ -120,60 +120,7 @@ export async function emailMember(
   }
 }
 
-/** Sends a preference-aware alert for a two-way marketplace conversation. */
-export async function emailMarketplaceMessage(
-  conversationId: string,
-  senderId: string,
-  messageId?: string,
-): Promise<void> {
-  try {
-    const client = await admin();
-    const { data: conversation } = await client
-      .from("conversations")
-      .select("id,buyer_id,seller_id,listing_id,dealer_context_title,asks(products(name))")
-      .eq("id", conversationId)
-      .maybeSingle();
-    if (!conversation) return;
-
-    const recipientId =
-      conversation.buyer_id === senderId ? conversation.seller_id : conversation.buyer_id;
-    // Messages persist immediately, but an unclaimed dealership receives no email alerts.
-    const { data: recipient } = await client.auth.admin.getUserById(recipientId);
-    if (!recipient?.user?.email_confirmed_at) return;
-    const { data: preferences } = await client
-      .from("account_notification_preferences")
-      .select("message_alerts")
-      .eq("user_id", recipientId)
-      .maybeSingle();
-    if (preferences?.message_alerts === false) return;
-
-    const latestMessageQuery = client.from("conversation_messages").select("id,body");
-    const { data: latestMessage } = await (messageId
-      ? latestMessageQuery.eq("id", messageId).maybeSingle()
-      : latestMessageQuery
-          .eq("conversation_id", conversationId)
-          .eq("sender_id", senderId)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle());
-
-    await emailMember(
-      recipientId,
-      "marketplace-message",
-      {
-        itemName:
-          conversation.dealer_context_title ??
-          conversation.asks?.products?.name ??
-          "Marketplace listing",
-        message: latestMessage?.body ?? "You have a new marketplace message.",
-        conversationPath: `/account?section=messages&conversation=${conversationId}`,
-      },
-      `conversation-message-${latestMessage?.id ?? `${conversationId}-${senderId}`}`,
-    );
-  } catch (error) {
-    console.error("Marketplace message email was not delivered", error);
-  }
-}
+export { emailMarketplaceMessage } from "./marketplace-message-email.server";
 
 /** Sends a preference-aware alert for a new saved-search match. */
 export async function emailSavedSearchMatch(

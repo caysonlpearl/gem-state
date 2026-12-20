@@ -349,7 +349,10 @@ function Home() {
   };
 
   return (
-    <main className="mx-auto max-w-[1360px] px-4 pb-16 sm:px-6">
+    <main
+      className="mx-auto max-w-[1360px] px-4 pb-16 sm:px-6"
+      data-public-home-ready={forYouFallback.length > 0 ? "true" : undefined}
+    >
       <HomeCategoryShortcuts />
       <MarketplaceHero items={headlineItems} rotated={headlineRotated} headingRef={headlineRef}>
         <form

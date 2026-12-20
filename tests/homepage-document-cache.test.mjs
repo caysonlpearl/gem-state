@@ -1,0 +1,87 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  homepageDocumentKey,
+  readHomepageDocument,
+  storeHomepageDocument,
+} from "../src/lib/homepage-document-cache.server.ts";
+import {
+  runRequestBackground,
+  withRequestBackground,
+} from "../src/lib/request-background.server.ts";
+
+test("only canonical guest HTML can enter or read the shared homepage cache", async () => {
+  const site = "https://onbluebird.com/";
+  const host = "onbluebird.com";
+  const key = homepageDocumentKey(new Request(site), host);
+  assert.ok(key);
+  assert.ok(
+    homepageDocumentKey(new Request(site, { headers: { cookie: "__cf_bm=fixture" } }), host),
+  );
+  for (const request of [
+    new Request(site + "account"),
+    new Request(site + "?q=fixture"),
+    new Request(site, { method: "POST" }),
+    new Request(site, { headers: { authorization: "Bearer fixture" } }),
+    new Request(site, { headers: { cookie: "__cf_bm=fixture; account=fixture" } }),
+    new Request(site, { headers: { range: "bytes=0-10" } }),
+    new Request("https://preview.example/"),
+  ])
+    assert.equal(homepageDocumentKey(request, host), null);
+
+  const saved = new Map();
+  const cache = {
+    async match(key) {
+      return saved.get(key.url)?.clone();
+    },
+    async put(key, value) {
+      saved.set(key.url, value);
+    },
+  };
+  const home = '<main data-public-home-ready="true">Listings</main>';
+  const headers = { "content-type": "text/html" };
+  for (const response of [
+    new Response(home, { status: 500, headers }),
+    new Response("Temporary catalog fallback", { headers }),
+    new Response(home, { headers: { ...headers, "set-cookie": "session=fixture" } }),
+    new Response(home, { headers: { ...headers, vary: "Cookie" } }),
+    new Response(home, { headers: { ...headers, "cache-control": "private" } }),
+  ])
+    await storeHomepageDocument(cache, key, response);
+  assert.equal(saved.size, 0);
+  await storeHomepageDocument(cache, key, new Response(home, { headers }));
+  assert.equal(saved.get(key.url).headers.get("cache-control"), "public, max-age=30");
+  const hit = await readHomepageDocument(cache, key);
+  assert.equal(hit.headers.get("cache-control"), "no-cache");
+  assert.equal(hit.headers.get("server-timing"), "home-edge;desc=hit");
+  assert.equal(await hit.text(), home);
+});
+
+test("the worker acknowledges foreground work before servicing a saved background task", async () => {
+  const scheduled = [];
+  let release;
+  const task = new Promise((resolve) => {
+    release = resolve;
+  });
+  await withRequestBackground(
+    (promise) => scheduled.push(promise),
+    () => runRequestBackground(() => task),
+  );
+  assert.deepEqual(scheduled, [task]);
+  release();
+  await scheduled[0];
+  let ran = false;
+  await runRequestBackground(async () => {
+    ran = true;
+  });
+  assert.equal(ran, true);
+});
+
+test("new website passwords are checked against the backend's UTF-8 limit", async () => {
+  const { newPasswordProblem } = await import("../src/lib/website-password.ts");
+  assert.equal(newPasswordProblem("a".repeat(72)), null);
+  assert.match(newPasswordProblem("a".repeat(73)), /shorter/);
+  assert.equal(newPasswordProblem("🔒".repeat(18)), null);
+  assert.match(newPasswordProblem("🔒".repeat(19)), /shorter/);
+  assert.match(newPasswordProblem("a".repeat(7)), /at least 8/);
+});

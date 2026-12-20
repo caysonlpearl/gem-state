@@ -4,6 +4,10 @@ import { canIncludeDirectory } from "../src/lib/service-directory-contract.ts";
 import { parseBrowseSearch } from "../src/lib/browse-search.ts";
 import { normalizeClassifiedBrowseInput } from "../src/lib/classified-browse-contract.ts";
 import { mergeDealerFeedVehicles } from "../src/lib/dealer-feed-contract.ts";
+import {
+  canIncludeEverydayMerchandise,
+  mergeMerchandiseCards,
+} from "../src/lib/avantlink-listings.server.ts";
 import { hasClassifiedRadiusCenter } from "../src/config/classifieds.ts";
 import { isPowersportsCategory, powersportsCatalogOptions } from "../src/config/powersports.ts";
 import test from "node:test";
@@ -196,6 +200,9 @@ function harness({
     "./avantlink-listings.server": {
       canIncludeMerchandise: () => includes.has("avantlink"),
       merchandiseCards: async () => ({ cards: await cards("avantlink")(), limited: false }),
+      canIncludeEverydayMerchandise,
+      everydayMerchandiseCards: async () => [],
+      mergeMerchandiseCards,
     },
     "./service-directory.server": {
       directoryCards: async (_input, offset, limit, options) => {

@@ -61,6 +61,10 @@ export function homepageListingImage(listing: { imageUrl?: string | null }) {
     )
       return original;
 
+    // This feed supplies full-resolution originals and has no verified card
+    // variant. The card keeps its category art and opens the exact gallery.
+    if (url.hostname === "assets.cai-media-management.com") return null;
+
     if (
       url.hostname === "ssl.cdn-redfin.com" &&
       /^\/photo\/\d+\/bigphoto\/\d+\/[A-Za-z0-9_-]+\.jpg$/.test(url.pathname)
