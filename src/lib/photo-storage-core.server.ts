@@ -183,6 +183,31 @@ export function createPhotoStorage(deps: {
       urls.set(path, url);
     return urls;
   }
+  async function readListingThumbnail(path: string, maxBytes: number) {
+    if (deps.mode !== "r2") return undefined;
+    photoPath(path);
+    const [receipt] = await deps.receipts.read("listing-media", [path]);
+    if (
+      !receipt?.verifiedAt ||
+      receipt.bucket !== "listing-media" ||
+      receipt.path !== path ||
+      !receipt.thumbnailKey ||
+      !receipt.thumbnailSha256 ||
+      !receipt.thumbnailBytes ||
+      receipt.thumbnailBytes > maxBytes ||
+      !receipt.thumbnailContentType ||
+      !/^image\/(?:webp|avif|jpeg|png)$/i.test(receipt.thumbnailContentType)
+    )
+      return undefined;
+    const bytes = await r2().verify(
+      "listing-media",
+      receipt.thumbnailKey,
+      receipt.thumbnailBytes,
+      receipt.thumbnailSha256,
+      true,
+    );
+    return bytes ? { bytes, contentType: receipt.thumbnailContentType } : undefined;
+  }
   async function verifiedWrite(
     bucket: PhotoBucket,
     path: string,
@@ -414,5 +439,5 @@ export function createPhotoStorage(deps: {
     );
     return { downloadedBytes: bytes.byteLength, receipts };
   }
-  return { mode: deps.mode, sign: signed, upload, copy, migrate, available };
+  return { mode: deps.mode, sign: signed, readListingThumbnail, upload, copy, migrate, available };
 }

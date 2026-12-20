@@ -75,6 +75,18 @@ test("R2 originals and small card variants get independent byte checks before re
   assert.notEqual(original.get(f.path), small.get(f.path));
 });
 
+test("direct listing thumbnails use their verified receipt and stay within the response budget", async () => {
+  const f = photoStorageFixture();
+  await f.store.upload(f.path, f.content, "image/jpeg");
+  const receipt = f.state.records.get(`listing-media/${f.path}`);
+  assert.equal(await f.store.readListingThumbnail(f.path, receipt.thumbnailBytes - 1), undefined);
+  const image = await f.store.readListingThumbnail(f.path, receipt.thumbnailBytes);
+  assert.equal(image.contentType, receipt.thumbnailContentType);
+  assert.equal(image.bytes.byteLength, receipt.thumbnailBytes);
+  f.state.records.set(`listing-media/${f.path}`, { ...receipt, bucket: "ask-evidence" });
+  assert.equal(await f.store.readListingThumbnail(f.path, receipt.thumbnailBytes), undefined);
+});
+
 test("outages and missing receipts retain source images rather than losing all cards", async () => {
   const f = photoStorageFixture();
   await f.store.upload(f.path, f.content, "image/jpeg");

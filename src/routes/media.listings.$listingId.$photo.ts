@@ -8,36 +8,6 @@ import { MARKETCHECK_ID } from "@/lib/marketcheck-contract";
 import { listingPhotoUrl } from "@/lib/listing-photo-url";
 
 const MAX_PHOTOS = 20;
-const MAX_DIRECT_BYTES = 256 * 1024;
-
-async function directCardPhoto(signed: string) {
-  const image = await fetch(signed, {
-    redirect: "error",
-    signal: AbortSignal.timeout(1500),
-  }).catch(() => null);
-  if (!image) return undefined;
-  const type = image.headers.get("content-type") ?? "";
-  const size = Number(image.headers.get("content-length"));
-  if (
-    !image.ok ||
-    !image.body ||
-    !Number.isSafeInteger(size) ||
-    size < 1 ||
-    size > MAX_DIRECT_BYTES ||
-    !/^image\/(?:webp|avif|jpeg|png)$/i.test(type)
-  ) {
-    await image.body?.cancel().catch(() => undefined);
-    return undefined;
-  }
-  return new Response(image.body, {
-    headers: {
-      "Content-Type": type,
-      "Content-Length": String(size),
-      "Cache-Control": "public, max-age=300",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
-}
 
 /**
  * A stable public address for a listing photo: /media/listings/{id}/{n}
@@ -140,20 +110,34 @@ export const Route = createFileRoute("/media/listings/$listingId/$photo")({
           )[index]?.storage_path;
           if (!path) return notFound();
 
-          const { signPrivatePhotoUrls } = await getPhotoStorageModule();
+          const { readHomepageListingThumbnail, signPrivatePhotoUrls } =
+            await getPhotoStorageModule();
           // Prefer the small card copy, but a missing preview must not hide an
           // available original. Both reads retain the same public visibility gate.
           const photoOptions = new URL(request.url).searchParams;
+          if (
+            index === 0 &&
+            photoOptions.get("size") === "card" &&
+            photoOptions.get("delivery") === "direct"
+          ) {
+            // Verify the saved thumbnail directly through the storage client
+            // instead of making a second request to a browser-facing URL.
+            const image = await readHomepageListingThumbnail(path).catch(() => undefined);
+            if (image) {
+              return new Response(image.bytes.slice().buffer as ArrayBuffer, {
+                headers: {
+                  "Content-Type": image.contentType,
+                  "Content-Length": String(image.bytes.byteLength),
+                  "Cache-Control": "public, max-age=300",
+                  "X-Content-Type-Options": "nosniff",
+                },
+              });
+            }
+          }
           const thumbnail =
             photoOptions.get("size") === "card"
               ? (await signPrivatePhotoUrls("listing-media", [path], 3600, true)).get(path)
               : undefined;
-          if (thumbnail && index === 0 && photoOptions.get("delivery") === "direct") {
-            // The homepage lead avoids a second browser connection and round
-            // trip. Only a bounded thumbnail may use the same-origin path.
-            const direct = await directCardPhoto(thumbnail);
-            if (direct) return direct;
-          }
           const signed =
             thumbnail || (await signPrivatePhotoUrls("listing-media", [path])).get(path);
           if (!signed) throw new Error("Listing photo signing is unavailable.");

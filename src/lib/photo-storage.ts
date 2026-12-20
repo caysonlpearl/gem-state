@@ -26,8 +26,12 @@ export function photoSourceFallbackPolicy(raw: string, now = Date.now()) {
   return { state: time > now ? ("until" as const) : ("expired" as const), expiresAt: time };
 }
 
-export function photoThumbnailDimensions(width: number, height: number) {
-  const ratio = Math.min(1, PHOTO_THUMBNAIL_WIDTH / width, PHOTO_THUMBNAIL_MAX_HEIGHT / height);
+export function photoThumbnailDimensions(
+  width: number,
+  height: number,
+  maxWidth = PHOTO_THUMBNAIL_WIDTH,
+) {
+  const ratio = Math.min(1, maxWidth / width, PHOTO_THUMBNAIL_MAX_HEIGHT / height);
   return {
     width: Math.max(1, Math.round(width * ratio)),
     height: Math.max(1, Math.round(height * ratio)),

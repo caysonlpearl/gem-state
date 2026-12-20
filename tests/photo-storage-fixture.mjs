@@ -141,11 +141,12 @@ export function photoStorageFixture(mode = "r2", controls = {}) {
       await state.beforePut?.(bucket, key, bytes);
       state.r2.set(`${bucket}/${key}`, bytes);
     },
-    async verify(bucket, key, size, hash) {
+    async verify(bucket, key, size, hash, collect = false) {
       state.checks.push([bucket, key]);
       const actual = state.r2.get(`${bucket}/${key}`);
       if (state.failVerify || !actual || actual.length !== size || photoSha256(actual) !== hash)
         throw new Error("checksum mismatch");
+      return collect ? actual.slice() : null;
     },
   };
   const store = createPhotoStorage({

@@ -2,6 +2,7 @@ import { imageSize } from "image-size";
 
 import {
   MAX_THUMBNAIL_BYTES,
+  PHOTO_THUMBNAIL_WIDTH,
   photoThumbnailDimensions,
   photoContentType,
   type PhotoThumbnail,
@@ -47,6 +48,7 @@ export async function makePhotoThumbnail(
   bytes: Uint8Array,
   contentType: string,
   maxPixels = 8_000_000,
+  maxWidth = PHOTO_THUMBNAIL_WIDTH,
 ): Promise<PhotoThumbnail> {
   const type = photoContentType(contentType);
   // Small vector photos already scale without a larger raster download.
@@ -64,7 +66,7 @@ export async function makePhotoThumbnail(
   try {
     const orientation = dimensions.orientation ?? 1;
     const swap = orientation >= 5 && orientation <= 8;
-    const target = photoThumbnailDimensions(swap ? height : width, swap ? width : height);
+    const target = photoThumbnailDimensions(swap ? height : width, swap ? width : height, maxWidth);
     output = resize(
       input,
       swap ? target.height : target.width,
