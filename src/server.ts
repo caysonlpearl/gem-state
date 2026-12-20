@@ -151,7 +151,12 @@ export default {
         "Server-Timing",
         `app-entry;dur=${entryMs.toFixed(1)}, app-render;dur=${renderMs.toFixed(1)}`,
       );
-      if (normalized.headers.get("content-type")?.includes("text/html")) {
+      // Preview is embedded by the editing host. Restrict framing on the
+      // published marketplace without disabling the editor's preview.
+      if (
+        !hostPolicy.preview &&
+        normalized.headers.get("content-type")?.includes("text/html")
+      ) {
         if (!normalized.headers.has("content-security-policy"))
           normalized.headers.set(
             "Content-Security-Policy",
