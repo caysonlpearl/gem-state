@@ -3806,14 +3806,6 @@ function GeneralListingDetail({
             </div>
           </section>
           {listing.retailProduct && <RetailProductOptions listing={listing} />}
-          {listing.retailProductPath && (
-            <a
-              className="block rounded-xl border border-border p-4 font-semibold text-primary hover:underline"
-              href={`${listing.retailProductPath}#retailer-options`}
-            >
-              View all product options
-            </a>
-          )}
           {listing.retailComparison && <MerchandisePriceComparison listing={listing} />}
         </div>
 
@@ -3923,10 +3915,10 @@ function MerchandiseRetailerCard({ listing }: { listing: ClassifiedDetail }) {
       <Link
         to="/retailers/$slug"
         params={{ slug: gunsComProfile.slug }}
-        search={{ page: 1 }}
+        search={listing.retailProduct ? { catalog: "everyday" } : {}}
         className="mt-3 inline-block text-[13px] font-semibold text-primary hover:underline"
       >
-        View seller profile and listings
+        {listing.retailProduct ? "Browse retailer apparel and gear" : "View seller profile and listings"}
       </Link>
       <div className="mt-4 grid grid-cols-3 gap-2" aria-label="Seller contact options">
         <a
@@ -4002,7 +3994,16 @@ function RetailProductOptions({ listing }: { listing: ClassifiedDetail }) {
               className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm"
             >
               <div>
-                <p className="font-medium">{offer.variants || `SKU ${offer.sku}`}</p>
+                {offer.id === listing.id ? (
+                  <p className="font-semibold" aria-current="true">
+                    {offer.variants || `SKU ${offer.sku}`}
+                    <span className="ml-2 text-xs font-normal text-muted-foreground">Selected</span>
+                  </p>
+                ) : (
+                  <a className="font-semibold text-primary hover:underline" href={offer.path}>
+                    {offer.variants || `SKU ${offer.sku}`}
+                  </a>
+                )}
                 {offer.variants && <p className="text-muted-foreground">SKU {offer.sku}</p>}
               </div>
               <div className="flex items-center gap-4">

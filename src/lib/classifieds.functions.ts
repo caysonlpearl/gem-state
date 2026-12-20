@@ -211,7 +211,6 @@ export type ClassifiedCard = {
 export type ClassifiedDetail = ClassifiedCard & {
   retailComparison?: RetailComparison;
   retailProduct?: RetailProduct;
-  retailProductPath?: string;
   catalogBrand?: string;
   description: string | null;
   postalCode: string | null;
@@ -2313,6 +2312,7 @@ async function runBrowseClassifieds(
       aggregatedVehicles,
       petCards,
       merchandiseResult,
+      everydayMerchandise,
       directVehicles,
     ] = await Promise.all([
       measure("nativeRead", () => {
@@ -2401,6 +2401,9 @@ async function runBrowseClassifieds(
       includeMerchandise
         ? readOptionalSource(merchandise.merchandiseCards(data), { cards: [], limited: false })
         : { cards: [], limited: false },
+      includeMerchandise && merchandise.canIncludeEverydayMerchandise(data)
+        ? readOptionalSource(merchandise.everydayMerchandiseCards(data), [])
+        : [],
       includeDealerFeed
         ? readOptionalSource(dealerFeed.dealerFeedCards(data), {
             cards: [],
@@ -2435,7 +2438,9 @@ async function runBrowseClassifieds(
       ...externalHomes,
       ...externalVehicles.filter(matchesRegion),
       ...externalPets,
-      ...merchandiseResult.cards.filter(matchesRegion),
+      ...merchandise
+        .mergeMerchandiseCards(merchandiseResult.cards, everydayMerchandise)
+        .filter(matchesRegion),
     ];
     const incomplete = Boolean(error) || jobsUnavailable || providerUnavailable;
     const limitedResults =
@@ -2665,12 +2670,11 @@ export const getClassifiedListing = createServerFn({ method: "GET" })
       const catalog = await import("./retail-comparison.server")
         .then(({ savedRetailProducts }) => savedRetailProducts())
         .catch(() => null);
-      const retail = catalog?.products.get(listing.id);
+      const retail = catalog?.get(listing.id);
       return {
         ...listing,
         retailProduct: retail?.product,
         retailComparison: retail?.comparison,
-        retailProductPath: catalog?.variantPaths.get(listing.id),
       };
     }
     // Local businesses from the services directory open on the service page.

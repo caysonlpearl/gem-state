@@ -1,3 +1,4 @@
+import { isOrdinaryRetailProduct, RETAIL_PRODUCT_SCOPES } from "./retail-product.ts";
 import { listingPreviewCards } from "./listing-preview.ts";
 import { withCatalogReadDeadline } from "./catalog-read-deadline.ts";
 /* eslint-disable @typescript-eslint/no-explicit-any -- provider cache migration */
@@ -143,7 +144,7 @@ export async function merchandiseCards(
   query = query.order("id", { ascending: true });
   const rows: any[] = [];
   let count = 0;
-  const ceiling = Math.max(1, Math.min(5000, limit));
+  const ceiling = options ? Infinity : Math.max(1, Math.min(5000, limit));
   // Supabase applies a response-row cap even when a larger range is asked
   // for. Explicit pages keep merchandise beyond the first 1,000 reachable.
   for (let offset = 0; offset < ceiling; offset += 500) {
@@ -203,6 +204,25 @@ export async function merchandiseCards(
     cards: cards.filter((card) => !removed.has(card.id)),
     limited: (count ?? 0) > (rows?.length ?? 0),
   };
+}
+
+/** The narrow collection must reach every approved, current household product. */
+export async function everydayMerchandiseCards(data: ClassifiedBrowseInput, injectedDb?: any) {
+  const { cards, limited } = await merchandiseCards(data, injectedDb, undefined, {
+    scopeKeys: RETAIL_PRODUCT_SCOPES,
+    requireSuccessfulRead: true,
+  });
+  if (limited) throw new Error("Retail product inventory could not be read.");
+  return cards.filter(isOrdinaryRetailProduct);
+}
+
+export function mergeMerchandiseCards(browse: ClassifiedCard[], everyday: ClassifiedCard[]) {
+  const existing = new Set(browse.map((card) => card.id));
+  return [...browse, ...everyday.filter((card) => !existing.has(card.id))];
+}
+
+export function canIncludeEverydayMerchandise(data: ClassifiedBrowseInput) {
+  return !data.category || ["apparel-accessories", "outdoor-sporting"].includes(data.category);
 }
 
 /** Background-only, compact samples of already-saved inventory. One database
