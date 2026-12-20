@@ -20,7 +20,9 @@ const EVENTS = [
   "classified_listing_submit_succeeded",
   "web_vital",
 ] as const;
-const EVENT_PAGE_SIZE = 6000;
+// Small keyset pages keep JSON packing and transfer within a single
+// PostgREST statement budget. Continue until each window is exhausted.
+const EVENT_PAGE_SIZE = 1500;
 
 async function readTrafficEvents(
   supabase: SupabaseClient,
@@ -30,22 +32,28 @@ async function readTrafficEvents(
 ) {
   const events: TrafficEvent[] = [];
   let cursor: TrafficEvent | undefined;
+  let pageSize = EVENT_PAGE_SIZE;
   for (;;) {
     const { data, error } = await supabase
       .rpc("traffic_report_event_page", {
         p_since: since,
         p_until: until,
         p_names: [...EVENTS],
-        p_limit: EVENT_PAGE_SIZE,
+        p_limit: pageSize,
         ...(cursor ? { p_after_at: cursor.occurred_at, p_after_id: cursor.id } : {}),
       })
       .abortSignal(signal)
       .retry(false);
+    if (error?.code === "57014" && pageSize === EVENT_PAGE_SIZE && !signal.aborted) {
+      // Retry the identical cursor once at a smaller size after a SQL timeout.
+      pageSize = 500;
+      continue;
+    }
     if (error || !Array.isArray(data))
       throw new Error("Could not read traffic events. Please retry the report.");
     const batch = data as TrafficEvent[];
     events.push(...batch);
-    if (batch.length < EVENT_PAGE_SIZE) return events;
+    if (batch.length < pageSize) return events;
     const last = batch[batch.length - 1];
     if (!last.id || !last.occurred_at || last.id === cursor?.id)
       throw new Error("Could not continue reading traffic events. Please retry the report.");

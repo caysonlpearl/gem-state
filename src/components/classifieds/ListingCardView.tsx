@@ -424,11 +424,12 @@ export function ListingCardPhoto({
   const preferred = onHomepage
     ? homepageListingImage(listing)
     : imageUrl && listingCardImageUrl(imageUrl);
-  const fallback = imageUrl
-    ? preferred && preferred !== imageUrl
-      ? imageUrl
-      : listingCardImageFallbackUrl(imageUrl)
-    : null;
+  const fallback =
+    imageUrl && preferred
+      ? preferred !== imageUrl
+        ? imageUrl
+        : listingCardImageFallbackUrl(imageUrl)
+      : null;
   const src = phase === "retry" ? fallback : preferred;
   const recoverPhoto = useCallback(() => {
     if (!imageUrl || phase === "waiting" || phase === "unavailable") return;

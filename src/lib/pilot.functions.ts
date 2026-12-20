@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the generated Supabase client types lag the applied seller migration until the next linked type generation */
 import { createServerFn } from "@tanstack/react-start";
 import { searchOutcomeSummary } from "./search-outcome-summary";
-import { isNewListingAction } from "./analytics-policy";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { stripeAccountMatchesCurrentMode } from "./stripe-connect.server";
 import { getStripe } from "./stripe-marketplace.server";
@@ -1128,11 +1127,15 @@ const FUNNEL_EVENTS = [
 export const getValidationSummary = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input: { windowDays?: number }) => ({
-    windowDays: Math.min(Math.max(Number(input?.windowDays ?? 30), 1), 180),
+    windowDays: Math.min(Math.max(Math.round(Number(input?.windowDays ?? 30)) || 30, 1), 180),
   }))
   .handler(async ({ data, context }): Promise<ValidationSummary> => {
     const { supabase, userId } = context;
-    const { data: isAdmin } = await supabase.rpc("has_role", { _user_id: userId, _role: "admin" });
+    const { data: isAdmin, error: roleError } = await supabase
+      .rpc("has_role", { _user_id: userId, _role: "admin" })
+      .abortSignal(AbortSignal.timeout(8_000))
+      .retry(false);
+    if (roleError) throw new Error("Could not verify administrator access. Please retry.");
 
     const zero = () => Object.fromEntries(FUNNEL_EVENTS.map((n) => [n, 0])) as ValidationBucket;
     const summary: ValidationSummary = {
@@ -1145,35 +1148,25 @@ export const getValidationSummary = createServerFn({ method: "GET" })
     };
     if (!summary.isAdmin) return summary;
 
-    const since = new Date(Date.now() - data.windowDays * 86_400_000).toISOString();
-    const [{ data: events }, { data: staff }] = await Promise.all([
-      supabase
-        .from("analytics_events")
-        .select("name, mode:props->>mode, event_id:props->>event_id, is_demo, user_id, occurred_at")
-        .gte("occurred_at", since)
-        .limit(50_000),
-      supabase.from("user_roles").select("user_id"),
-    ]);
+    const until = Date.now();
+    const { data: counts, error } = await (supabase as any)
+      .rpc("marketplace_validation_counts", {
+        p_since: new Date(until - data.windowDays * 86_400_000).toISOString(),
+        p_until: new Date(until).toISOString(),
+        p_names: [...FUNNEL_EVENTS, ...Object.keys(VALIDATION_EVENT_ALIASES)],
+      })
+      .abortSignal(AbortSignal.timeout(12_000))
+      .retry(false);
+    if (error || !Array.isArray(counts))
+      throw new Error("Could not read marketplace validation totals. Please retry.");
 
-    const staffIds = new Set((staff ?? []).map((r) => r.user_id as string));
-    const acknowledgements = new Set<string>();
-    for (const e of events ?? []) {
-      const rawName = String(e.name);
-      if (rawName in VALIDATION_EVENT_ALIASES && !isNewListingAction({ mode: e.mode })) continue;
-      const bucketName = e.is_demo
-        ? "demo"
-        : e.user_id && staffIds.has(e.user_id as string)
-          ? "internal"
-          : "real";
-      if (rawName === "classified_listing_submit_succeeded" && e.event_id) {
-        const key = `${bucketName}:${e.event_id}`;
-        if (acknowledgements.has(key)) continue;
-        acknowledgements.add(key);
-      }
+    for (const row of counts) {
+      const rawName = String(row.name);
       const name = VALIDATION_EVENT_ALIASES[rawName] ?? rawName;
       if (!(name in summary.real)) continue;
-      const bucket = summary[bucketName];
-      bucket[name] = (bucket[name] ?? 0) + 1;
+      if (row.bucket !== "real" && row.bucket !== "demo" && row.bucket !== "internal") continue;
+      const bucket = summary[row.bucket as "real" | "demo" | "internal"];
+      bucket[name] = (bucket[name] ?? 0) + Number(row.total);
     }
 
     const r = summary.real;

@@ -118,7 +118,7 @@ function AuthPage() {
           options: {
             emailRedirectTo: getAuthRedirectUrl(`/auth?redirect=${encodeURIComponent(redirect)}`),
             data: {
-              display_name: displayName || email.split("@")[0],
+              display_name: displayName.trim() || "Bluebird member",
               shopping_terms_version: SHOPPING_POLICY_VERSION,
               shopping_alerts: shoppingAlerts,
             },

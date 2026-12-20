@@ -49,6 +49,9 @@ function fixture({ failRefresh = false } = {}) {
     "./lib/runtime-env.server": { registerRuntimeBindings() {} },
     "./lib/stripe-marketplace.server": { handleStripeWebhook() { assert.fail("Unexpected webhook"); } },
     "./lib/seo-policy": { seoHostPolicy },
+    "./config/brand": { brand: { domain: "onbluebird.com" } },
+    "./lib/homepage-document-cache.server": { edgeHomepageCache: () => undefined },
+    "./lib/request-background.server": { withRequestBackground: (_, handler) => handler() },
     "@tanstack/react-start/server-entry": { default: {
       async fetch() {
         const value = await cache.read(key, async () => {

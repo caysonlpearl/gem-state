@@ -5,6 +5,14 @@ import { renderErrorPage } from "./lib/error-page";
 import { registerRuntimeBindings } from "./lib/runtime-env.server";
 import { handleStripeWebhook } from "./lib/stripe-marketplace.server";
 import { seoHostPolicy } from "./lib/seo-policy";
+import { brand } from "./config/brand";
+import { withRequestBackground } from "./lib/request-background.server";
+import {
+  edgeHomepageCache,
+  homepageDocumentKey,
+  readHomepageDocument,
+  storeHomepageDocument,
+} from "./lib/homepage-document-cache.server";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -102,11 +110,19 @@ export default {
         if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
         return await handleStripeWebhook(request, env);
       }
+      const cache = background ? edgeHomepageCache() : undefined;
+      const cacheKey = cache && homepageDocumentKey(request, brand.domain);
+      if (cache && cacheKey) {
+        const hit = await readHomepageDocument(cache, cacheKey).catch(() => undefined);
+        if (hit) return hit;
+      }
       const entryStarted = performance.now();
       const handler = await getServerEntry();
       const entryMs = performance.now() - entryStarted;
       const renderStarted = performance.now();
-      const response = await handler.fetch(request, env, ctx);
+      const response = await withRequestBackground(background, () =>
+        handler.fetch(request, env, ctx),
+      );
       // Hosting may attach waitUntil to the Request rather than the context.
       // Honor the same hook as homepage warming so stale landing pages also
       // refresh after their saved HTML has been served.
@@ -135,7 +151,23 @@ export default {
         "Server-Timing",
         `app-entry;dur=${entryMs.toFixed(1)}, app-render;dur=${renderMs.toFixed(1)}`,
       );
+      if (normalized.headers.get("content-type")?.includes("text/html")) {
+        if (!normalized.headers.has("content-security-policy"))
+          normalized.headers.set(
+            "Content-Security-Policy",
+            "frame-ancestors 'self'; object-src 'none'; base-uri 'self'",
+          );
+        if (!normalized.headers.has("x-frame-options"))
+          normalized.headers.set("X-Frame-Options", "SAMEORIGIN");
+        if (!normalized.headers.has("permissions-policy"))
+          normalized.headers.set(
+            "Permissions-Policy",
+            "geolocation=(self), camera=(self), microphone=()",
+          );
+      }
       if (hostPolicy.preview) normalized.headers.set("X-Robots-Tag", "noindex, nofollow");
+      if (background && cache && cacheKey && normalized.status === 200)
+        background(storeHomepageDocument(cache, cacheKey, normalized.clone()).catch(() => null));
       return normalized;
     } catch (error) {
       console.error(error);
@@ -147,41 +179,48 @@ export default {
   },
   async scheduled(controller: unknown, env: unknown, ctx: unknown) {
     registerRuntimeBindings(env);
-    const task = refreshHomepageInventory().then(() =>
-      Promise.all([
-        import("./lib/dealer-inquiry.server")
-          .then((module) => module.processDealerInquiryNotifications())
-          .catch(() => console.warn("Dealer notifications deferred; inquiries retained.")),
-        import("./lib/seo-review-reports.server")
-          .then((module) => module.refreshSeoReviewReports())
-          .catch(() => null),
-        import("./lib/seo-prewarm.server")
-          .then((module) => module.prewarmSeoPages())
-          .catch(() => null),
-        import("./lib/saved-search-worker.server").then(({ processSavedSearchAlerts }) =>
-          processSavedSearchAlerts(),
-        ),
-        import("./lib/dealer-inventory.functions").then(
-          ({ processScheduledDealerInventorySources }) => processScheduledDealerInventorySources(),
-        ),
-        import("./lib/editorial-store.server")
-          .then(({ refreshEditorialSources }) => refreshEditorialSources())
-          .catch(() => console.warn("Bluebird Local refresh deferred; stored stories retained.")),
+    const queuedMessages = import("./lib/marketplace-message-email.server")
+      .then(({ processMarketplaceMessageEmails }) => processMarketplaceMessageEmails())
+      .catch(() => console.warn("Marketplace message email queue deferred."));
+    const task = Promise.all([
+      queuedMessages,
+      refreshHomepageInventory().then(() =>
+        Promise.all([
+          import("./lib/dealer-inquiry.server")
+            .then((module) => module.processDealerInquiryNotifications())
+            .catch(() => console.warn("Dealer notifications deferred; inquiries retained.")),
+          import("./lib/seo-review-reports.server")
+            .then((module) => module.refreshSeoReviewReports())
+            .catch(() => null),
+          import("./lib/seo-prewarm.server")
+            .then((module) => module.prewarmSeoPages())
+            .catch(() => null),
+          import("./lib/saved-search-worker.server").then(({ processSavedSearchAlerts }) =>
+            processSavedSearchAlerts(),
+          ),
+          import("./lib/dealer-inventory.functions").then(
+            ({ processScheduledDealerInventorySources }) =>
+              processScheduledDealerInventorySources(),
+          ),
+          import("./lib/editorial-store.server")
+            .then(({ refreshEditorialSources }) => refreshEditorialSources())
+            .catch(() => console.warn("Bluebird Local refresh deferred; stored stories retained.")),
 
-        ...(typeof controller === "object" &&
-        controller !== null &&
-        (controller as { cron?: string }).cron === "0 16 * * 4"
-          ? [
-              import("./lib/openwebninja-listings.server").then(({ refreshOpenWebNinjaSearches }) =>
-                refreshOpenWebNinjaSearches(),
-              ),
-              import("./lib/marketcheck.server").then(({ refreshMarketCheckSearches }) =>
-                refreshMarketCheckSearches(),
-              ),
-            ]
-          : []),
-      ]),
-    );
+          ...(typeof controller === "object" &&
+          controller !== null &&
+          (controller as { cron?: string }).cron === "0 16 * * 4"
+            ? [
+                import("./lib/openwebninja-listings.server").then(
+                  ({ refreshOpenWebNinjaSearches }) => refreshOpenWebNinjaSearches(),
+                ),
+                import("./lib/marketcheck.server").then(({ refreshMarketCheckSearches }) =>
+                  refreshMarketCheckSearches(),
+                ),
+              ]
+            : []),
+        ]),
+      ),
+    ]);
     const runtime = ctx as { waitUntil?: (promise: Promise<unknown>) => void };
     if (typeof runtime.waitUntil === "function") runtime.waitUntil(task);
     else await task;

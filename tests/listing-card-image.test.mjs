@@ -72,3 +72,9 @@ test("homepage photos use verified Redfin and DealerCenter card renditions", () 
     assert.equal(homepageListingImage({ imageUrl: url }), url);
   }
 });
+
+test("a known full-resolution dealer source leaves the homepage preview budget to card-size sources", () => {
+  const url = "https://assets.cai-media-management.com/ps-vehicle-media/example.jpeg";
+  assert.equal(homepageListingImage({ imageUrl: url }), null);
+  assert.equal(listingCardImageUrl(url), url);
+});
