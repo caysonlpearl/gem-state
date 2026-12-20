@@ -426,9 +426,7 @@ export function ListingCardPhoto({
     : imageUrl && listingCardImageUrl(imageUrl);
   const fallback =
     imageUrl && preferred
-      ? preferred !== imageUrl
-        ? imageUrl
-        : listingCardImageFallbackUrl(imageUrl)
+      ? (listingCardImageFallbackUrl(imageUrl) ?? (preferred !== imageUrl ? imageUrl : null))
       : null;
   const src = phase === "retry" ? fallback : preferred;
   const recoverPhoto = useCallback(() => {
