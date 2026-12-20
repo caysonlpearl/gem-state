@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  homepageListingImage,
   listingCardImageFallbackUrl,
   listingCardImageUrl,
   nativeListingCoverUrl,
@@ -48,4 +49,26 @@ test("native cards can retry the original at the same visibility-checked listing
   assert.equal(listingCardImageFallbackUrl(nativeListingCoverUrl(id)), original);
   assert.equal(listingCardImageFallbackUrl(original), null);
   assert.equal(listingCardImageFallbackUrl("https://photo.example/image?size=card"), null);
+});
+
+test("homepage photos use verified Redfin and DealerCenter card renditions", () => {
+  const redfin = "https://ssl.cdn-redfin.com/photo/240/bigphoto/548/26-11548_0.jpg";
+  const dealer = "https://imagescf.dealercenter.net/1024/768/202609-example/202611-photo.jpg";
+  assert.equal(
+    homepageListingImage({ imageUrl: redfin }),
+    "https://ssl.cdn-redfin.com/photo/240/mbphoto/548/genMid.26-11548_0.jpg",
+  );
+  assert.equal(
+    homepageListingImage({ imageUrl: dealer }),
+    dealer.replace("/1024/768/", "/640/480/"),
+  );
+  for (const url of [
+    redfin + "?signature=example",
+    redfin.replace("ssl.cdn-redfin.com", "ssl.cdn-redfin.com.example"),
+    dealer.replace("https://", "https://example@"),
+    "https://imagescf.dealercenter.net/1024/768/private.jpg",
+    "/media/listings/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/0?size=card",
+  ]) {
+    assert.equal(homepageListingImage({ imageUrl: url }), url);
+  }
 });

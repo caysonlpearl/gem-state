@@ -44,39 +44,40 @@ export function nativeListingCoverUrl(id: string, revision?: string): string | n
     : null;
 }
 
-/** Known partners whose saved photo URLs are suitable for card renditions. */
-export function isPartnerCardPhoto(value: string): boolean {
+/** Use an upstream card rendition when a saved photo matches a supported
+ * public CDN path. Gallery photos and signed URLs keep their original size. */
+export function homepageListingImage(listing: { imageUrl?: string | null }) {
+  const original = listing.imageUrl;
+  if (!original) return null;
   try {
-    const url = new URL(value);
-    return (
-      url.protocol === "https:" &&
-      !url.username &&
-      !url.password &&
-      !url.port &&
-      [
-        "assets.cai-media-management.com",
-        "ssl.cdn-redfin.com",
-        "imagescf.dealercenter.net",
-        "vehicle-images.driveway.com",
-        "www.idahotoyhaulers.com",
-        "photos.zillowstatic.com",
-      ].includes(url.hostname)
-    );
-  } catch {
-    return false;
-  }
-}
-
-/** Resolve the image from the listing, never from a URL submitted to the media route. */
-export function homepageListingImage(listing: { id: string; imageUrl?: string | null }) {
-  if (!listing.imageUrl) return null;
-  if (
-    isPartnerCardPhoto(listing.imageUrl) &&
-    /^(?:dealerfeed-[0-9a-f-]{36}|openwebninja-(?:redfin-)?\d{1,20}|marketcheck-(?:dealer|fsbo)-[A-Za-z0-9._:-]{1,48})$/i.test(
-      listing.id,
+    const url = new URL(original);
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      url.port ||
+      url.search ||
+      url.hash
     )
-  ) {
-    return `/media/listings/${encodeURIComponent(listing.id)}/0?size=card`;
+      return original;
+
+    if (
+      url.hostname === "ssl.cdn-redfin.com" &&
+      /^\/photo\/\d+\/bigphoto\/\d+\/[A-Za-z0-9_-]+\.jpg$/.test(url.pathname)
+    ) {
+      url.pathname = url.pathname.replace(/\/bigphoto\/(\d+)\//, "/mbphoto/$1/genMid.");
+      return url.toString();
+    }
+
+    if (
+      url.hostname === "imagescf.dealercenter.net" &&
+      /^\/1024\/768\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.jpg$/.test(url.pathname)
+    ) {
+      url.pathname = url.pathname.replace(/^\/1024\/768\//, "/640/480/");
+      return url.toString();
+    }
+  } catch {
+    // Relative URLs, including native card covers, already select their size.
   }
-  return listingCardImageUrl(listing.imageUrl);
+  return listingCardImageUrl(original);
 }

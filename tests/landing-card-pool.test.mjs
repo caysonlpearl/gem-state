@@ -15,6 +15,7 @@ import {
 } from "../src/lib/landing-card-pool.ts";
 
 import { LISTING_PREVIEW_LIMIT } from "../src/lib/listing-preview.ts";
+import { MAX_CLASSIFIEDS_WEB_PAGE } from "../src/lib/classifieds-pagination.ts";
 import { classifiedShowcaseRows } from "../src/config/landing-preview-rows.ts";
 
 const previewComponents = {
@@ -72,6 +73,7 @@ test("every landing page awaits its shared saved pool; results never add a landi
     landingHomeQuery: { queryKey: ["classifieds-landing-cache"] },
     petLandingQuery: { queryKey: ["pet-landing-inventory"] },
     isOutOfRangePage: () => false,
+    MAX_CLASSIFIEDS_WEB_PAGE,
   });
 
   test("a failed optional cache read falls back without poisoning the main homepage cache", async () => {

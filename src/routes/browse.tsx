@@ -116,7 +116,11 @@ import {
 import { createSavedSearch, updateSavedSearch } from "@/lib/account-center.functions";
 import { traceMutation, trackEvent } from "@/lib/analytics";
 import { isMotorsCategory } from "@/lib/classifieds-display";
-import { appendBrowseListings, assertNextBrowsePage } from "@/lib/classifieds-pagination";
+import {
+  appendBrowseListings,
+  assertNextBrowsePage,
+  MAX_CLASSIFIEDS_WEB_PAGE,
+} from "@/lib/classifieds-pagination";
 import { isInvertedRange, optionalNonNegativeNumber } from "@/lib/classifieds-query";
 import {
   browseClassifieds,
@@ -482,6 +486,7 @@ export const Route = createFileRoute("/browse")({
   validateSearch: parseBrowseSearch,
   loaderDeps: ({ search }) => search,
   loader: async ({ context, deps }) => {
+    if ((deps.page ?? 1) > MAX_CLASSIFIEDS_WEB_PAGE) throw notFound();
     const [result] = await Promise.all([
       context.queryClient.ensureQueryData(classifiedQuery(latestListingsInput(deps))),
       isLandingPage(deps) ? context.queryClient.ensureQueryData(landingHomeQuery) : undefined,
