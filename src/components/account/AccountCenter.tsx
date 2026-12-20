@@ -924,7 +924,9 @@ function MessagesSection({
   const sendFailed = (kind: "message" | "attachment", error: unknown, id: string) => {
     const message = error instanceof Error ? error.message : `Could not send ${kind}.`;
     if (visibleConversation.current === id) {
-      if (/^Messaging is unavailable for this conversation\.?$/.test(message)) {
+      if (
+        /^(?:Messaging is unavailable for this conversation|You are not a participant in this conversation)\.?$/.test(message)
+      ) {
         setFailedSend(null);
         setDetail((current) =>
           current?.id === id ? { ...current, replyAvailable: false } : current,
