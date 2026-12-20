@@ -233,7 +233,7 @@ export const Route = createFileRoute("/sitemap.xml")({
           ...[...cachedVehicles, ...cachedHomes, ...cachedPets].map((card) =>
             urlEntry(listingPath(card), { priority: "0.7" }),
           ),
-          ...[...retailCatalog.products.values()]
+          ...[...retailCatalog.values()]
             .filter(({ card, product }) => isIndexablePartnerDetail({ ...card, retailProduct: product }))
             .map(({ card }) => urlEntry(listingPath(card), { priority: "0.7" })),
           ...listings.map((row) => {

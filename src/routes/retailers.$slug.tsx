@@ -4,19 +4,23 @@ import { getPublicRetailer } from "@/lib/retailer.functions";
 import { ListingCard } from "@/components/classifieds/ListingCard";
 import { ListingSellerIdentity } from "@/components/listings/ListingSellerIdentity";
 import { Phone, ChatCircle, Globe } from "@phosphor-icons/react";
-const retailerQuery = (slug: string, page: number) =>
+const retailerQuery = (slug: string, page: number, everyday: boolean) =>
   queryOptions({
-    queryKey: ["retailer-profile", slug, page],
-    queryFn: () => getPublicRetailer({ data: { slug, page } }),
+    queryKey: ["retailer-profile", slug, page, everyday],
+    queryFn: () => getPublicRetailer({ data: { slug, page, everyday } }),
     staleTime: 60_000,
   });
 export const Route = createFileRoute("/retailers/$slug")({
-  validateSearch: (s: Record<string, unknown>): { page?: number } =>
-    s.page == null ? {} : { page: Math.min(10000, Math.max(1, Math.floor(Number(s.page) || 1))) },
-  loaderDeps: ({ search }) => ({ page: search.page ?? 1 }),
+  validateSearch: (s: Record<string, unknown>): { page?: number; catalog?: "everyday" } => ({
+    ...(s.page == null
+      ? {}
+      : { page: Math.min(10000, Math.max(1, Math.floor(Number(s.page) || 1))) }),
+    ...(s.catalog === "everyday" ? { catalog: "everyday" as const } : {}),
+  }),
+  loaderDeps: ({ search }) => ({ page: search.page ?? 1, everyday: search.catalog === "everyday" }),
   loader: async ({ context, params, deps }) => {
     const retailer = await context.queryClient.ensureQueryData(
-      retailerQuery(params.slug, deps.page),
+      retailerQuery(params.slug, deps.page, deps.everyday),
     );
     if (!retailer) throw notFound();
     return { retailer };
@@ -39,8 +43,8 @@ export const Route = createFileRoute("/retailers/$slug")({
 });
 function RetailerProfile() {
   const { slug } = Route.useParams();
-  const page = Route.useSearch().page ?? 1;
-  const { data: r } = useSuspenseQuery(retailerQuery(slug, page));
+  const { page = 1, catalog } = Route.useSearch();
+  const { data: r } = useSuspenseQuery(retailerQuery(slug, page, catalog === "everyday"));
   if (!r) return null;
   const button =
     "inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-semibold text-primary hover:bg-secondary";
@@ -71,9 +75,33 @@ function RetailerProfile() {
       </header>
       <section id="inventory" className="mt-9">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-2xl font-bold">Listings from {r.name}</h2>
+          <h2 className="text-2xl font-bold">
+            {catalog === "everyday" ? "Apparel and everyday gear" : `Listings from ${r.name}`}
+          </h2>
           <span className="text-sm text-muted-foreground">{r.listingCount} active listings</span>
         </div>
+        <nav aria-label="Retailer inventory filter" className="mb-5 flex flex-wrap gap-2">
+          <Link
+            to="/retailers/$slug"
+            params={{ slug }}
+            search={{}}
+            hash="inventory"
+            aria-current={catalog ? undefined : "page"}
+            className={button}
+          >
+            All listings
+          </Link>
+          <Link
+            to="/retailers/$slug"
+            params={{ slug }}
+            search={{ catalog: "everyday" }}
+            hash="inventory"
+            aria-current={catalog ? "page" : undefined}
+            className={button}
+          >
+            Apparel and everyday gear
+          </Link>
+        </nav>
         {r.listings.length ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {r.listings.map((c) => (
@@ -92,7 +120,7 @@ function RetailerProfile() {
               <Link
                 to="/retailers/$slug"
                 params={{ slug }}
-                search={{ page: r.page - 1 }}
+                search={{ page: r.page - 1, catalog }}
                 hash="inventory"
                 className={button}
               >
@@ -106,7 +134,7 @@ function RetailerProfile() {
               <Link
                 to="/retailers/$slug"
                 params={{ slug }}
-                search={{ page: r.page + 1 }}
+                search={{ page: r.page + 1, catalog }}
                 hash="inventory"
                 className={button}
               >

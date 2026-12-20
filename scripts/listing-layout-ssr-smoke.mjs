@@ -107,9 +107,12 @@ r = await request("/listings/avantlink-1067507");
 html = await r.text();
 assert.equal(r.status, 200);
 assert.ok(!html.includes('name="robots" content="noindex, follow"'));
-assert.ok(html.includes('rel="canonical" href="https://onbluebird.com/listings/avantlink-1067506"'));
-assert.ok(html.includes("/listings/avantlink-1067506#retailer-options"));
-assert.ok(!html.includes("Compare with Idaho"));
+assert.ok(html.includes('rel="canonical" href="https://onbluebird.com/listings/avantlink-1067507"'));
+assert.ok(html.includes('href="/listings/avantlink-1067506"'));
+assert.ok(html.includes("Selected"));
+assert.ok(html.includes('data-offer-id="avantlink-1067506"'));
+assert.ok(html.includes("Size L"));
+assert.ok(html.includes("?catalog=everyday"));
 r = await request("/listings/avantlink-1067508");
 html = await r.text();
 assert.equal(r.status, 200);
@@ -128,6 +131,12 @@ assert.ok(html.includes("Example shirt 25"));
 assert.ok(!html.includes("Example shirt 1<"));
 assert.ok(html.replace(/<!--.*?-->/g, "").includes("Page 2 of 2"));
 assert.ok(!html.includes('aria-label="Verified dealership"'));
+r = await request("/retailers/guns-com?catalog=everyday&page=2");
+html = await r.text();
+assert.equal(r.status, 200);
+assert.ok(html.includes("Apparel and everyday gear"));
+assert.ok(html.replace(/<!--.*?-->/g, "").includes("29 active listings"));
+assert.ok(!html.includes("Example gear bundle"));
 r = await request("/retailers/not-a-retailer");
 assert.equal(r.status, 404);
 console.log(
@@ -138,7 +147,7 @@ console.log(
       "seller identity and actual contacts",
       "no retailer/check-time/verification copy",
       "affiliate destination and disclosure",
-      "grouped variants, canonical link, and single-product eligibility",
+      "each variant has a selected option, links to siblings, and its own canonical URL",
       "paginated public seller profile",
     ],
   }),
