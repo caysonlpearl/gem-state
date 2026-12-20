@@ -317,16 +317,23 @@ export async function shoppingRecommendations(
       throw Error("Recommendation category candidates unavailable.");
     categoryRows.push(...results.flatMap((result) => result.data));
   }
-  const current = new Map<string, ShoppingCard>(
-    [
-      ...(inventory.data ?? []),
-      ...categoryRows,
-      ...(references.data ?? []).filter((r: any) => Date.parse(r.valid_until) > Date.now()),
-      ...(visualRows.data ?? []),
-    ]
-      .filter((r: any) => !options.eligible || options.eligible(r.card))
-      .map((r: any) => [r.card.id, r.card]),
-  );
+  // Preserve which candidate pools supplied each result, even when a listing
+  // appears in several pools. The mask uses fresh=1, scoped=2, history=4, visual=8.
+  const pools = [
+    inventory.data ?? [],
+    categoryRows,
+    (references.data ?? []).filter((r: any) => Date.parse(r.valid_until) > Date.now()),
+    visualRows.data ?? [],
+  ];
+  const current = new Map<string, ShoppingCard>();
+  const retrieval = new Map<string, number>();
+  for (const [index, pool] of pools.entries()) {
+    for (const { card } of pool) {
+      if (options.eligible && !options.eligible(card)) continue;
+      current.set(card.id, card);
+      retrieval.set(card.id, (retrieval.get(card.id) ?? 0) | (1 << index));
+    }
+  }
   // SQL eligibility applies to vector candidates. Native references receive the same current-state gate.
   const nativeIds = [...current.keys()].filter((id) => /^[0-9a-f-]{36}$/i.test(id));
   if (nativeIds.length) {
@@ -386,7 +393,7 @@ export async function shoppingRecommendations(
     options.limit,
   ).map((row) => ({
     ...row.card,
-    shoppingFeatures: row.features,
+    shoppingFeatures: { ...row.features, rank_retrieval: retrieval.get(row.card.id) ?? 0 },
   }));
   const allowed = await shoppingExternalEligibility(db, [
     ...new Set([...recent, ...continuing, ...recommended].map((c) => c.id)),

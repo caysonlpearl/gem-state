@@ -18,7 +18,7 @@ export const getShoppingReport = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const db = await admin(context);
-    const [report, controls, evaluations, review] = await Promise.all([
+    const [report, controls, evaluations, review, foundation] = await Promise.all([
       db.rpc("shopping_report"),
       db
         .from("shopping_controls")
@@ -32,13 +32,17 @@ export const getShoppingReport = createServerFn({ method: "GET" })
         .order("week", { ascending: false })
         .limit(4),
       db.rpc("shopping_ranking_review_ready"),
+      db.rpc("shopping_foundation_report"),
     ]);
     if (report.error || controls.error || evaluations.error)
       throw Error("Shopping report unavailable. Check migration status.");
     if (review.error && !["PGRST202", "42883"].includes(review.error.code))
       throw Error("Ranking review status unavailable. Reload the report.");
+    if (foundation.error && !["PGRST202", "42883"].includes(foundation.error.code))
+      throw Error("Shopping delivery evidence unavailable. Reload the report.");
     return {
       ...report.data,
+      foundation: foundation.data ?? null,
       controls: controls.data,
       evaluations: evaluations.data,
       rankingReviewReady: !review.error && review.data === true,

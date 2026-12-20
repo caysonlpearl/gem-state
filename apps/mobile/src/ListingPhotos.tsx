@@ -29,21 +29,37 @@ export function NativeListingPhotos({
   onPhoto: (index: number) => void;
 }) {
   const rail = useRef<HTMLDivElement>(null);
+  const lightboxPhoto = useRef<number | null>(null);
   const [active, setActive] = useState(0);
   const [open, setOpen] = useState(false);
   useEffect(() => {
+    lightboxPhoto.current = null;
     setActive(0);
     setOpen(false);
     if (rail.current) rail.current.scrollLeft = 0;
   }, [listing.id]);
+  useEffect(() => {
+    if (open || lightboxPhoto.current === null) return;
+    // The lightbox returns focus to the opening slide as it unmounts. Restore
+    // the last viewed slide after that cleanup so focus cannot reset the rail.
+    const frame = requestAnimationFrame(() => {
+      const index = lightboxPhoto.current;
+      const node = rail.current;
+      if (index === null || !node) return;
+      node.scrollTo({ left: index * node.clientWidth, behavior: "instant" });
+      const slide = node.children[index];
+      if (slide instanceof HTMLElement) slide.focus({ preventScroll: true });
+      lightboxPhoto.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
   const images = listing.images;
-  const show = (index: number, immediate = false) => {
+  const show = (index: number) => {
     const node = rail.current;
     if (!node) return;
     node.scrollTo({
       left: index * node.clientWidth,
-      behavior:
-        immediate || matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
     });
   };
   const control =
@@ -59,6 +75,7 @@ export function NativeListingPhotos({
             ref={rail}
             className="no-scrollbar flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain"
             onScroll={() => {
+              if (lightboxPhoto.current !== null) return;
               const node = rail.current;
               if (!node?.clientWidth) return;
               const next = Math.max(
@@ -76,6 +93,7 @@ export function NativeListingPhotos({
                 key={`${index}:${image.url}`}
                 type="button"
                 onClick={() => {
+                  lightboxPhoto.current = index;
                   setActive(index);
                   setOpen(true);
                 }}
@@ -175,8 +193,8 @@ export function NativeListingPhotos({
             index={active}
             onClose={() => setOpen(false)}
             onChange={(index) => {
+              lightboxPhoto.current = index;
               setActive(index);
-              show(index, true);
               onPhoto(index);
             }}
           />
