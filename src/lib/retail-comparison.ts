@@ -18,12 +18,13 @@ export const LOCAL_COMPARISON_CATEGORIES = [
   "collectibles",
 ];
 export const LOCAL_COMPARISON_TITLE_PATTERN =
-  "shirt|tee|hoodie|sweatshirt|hat|cap|beanie|water bottle|tumbler|mug|thermos";
+  "shirt|tee|hoodie|sweatshirt|sweater|cardigan|hat|cap|beanie|water bottle|tumbler|mug|thermos";
 
 const comparisonKinds = {
   hoodies: /\b(?:hoodies?|hooded sweatshirts?)\b/i,
   "T-shirts": /\b(?:t[\s-]?shirts?|tees?)\b/i,
   shirts: /\b(?:shirts?|polos?)\b/i,
+  sweaters: /\b(?:sweaters?|cardigans?)\b/i,
   beanies: /\bbeanies?\b/i,
   hats: /\b(?:hats?|caps?)\b/i,
   "water bottles": /\b(?:water bottles?|nalgene)\b/i,
@@ -46,6 +47,14 @@ export function retailComparisonKind(card: Pick<ClassifiedCard, "title" | "exter
   if (!offer || offer.department !== "Gear" || isSeoTestListing(card.title)) return undefined;
   switch (offer.category) {
     case "Apparel":
+      return comparisonKind(card.title, [
+        "hoodies",
+        "T-shirts",
+        "shirts",
+        "sweaters",
+        "beanies",
+        "hats",
+      ]);
     case "Shirts":
       return comparisonKind(card.title, ["hoodies", "T-shirts", "shirts"]);
     case "Hats":
@@ -60,8 +69,16 @@ export function retailComparisonKind(card: Pick<ClassifiedCard, "title" | "exter
 function localComparisonKind(title: string, category: string) {
   switch (category) {
     case "apparel-accessories":
-      return comparisonKind(title, ["hoodies", "T-shirts", "shirts", "beanies", "hats"]);
+      return comparisonKind(title, [
+        "hoodies",
+        "T-shirts",
+        "shirts",
+        "sweaters",
+        "beanies",
+        "hats",
+      ]);
     case "general": {
+      if (/\bcardigans?\b/i.test(title)) return "sweaters";
       const clothing = comparisonKind(title, ["hoodies", "beanies"]);
       return clothing ?? comparisonKind(title, ["water bottles", "tumblers", "mugs"]);
     }
@@ -124,12 +141,16 @@ export function retailPriceComparisons(cards: ClassifiedCard[], localRows: LiveL
   // A stable representative for size variants with the same named product.
   for (const card of [...cards].sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }))) {
     const kind = retailComparisonKind(card);
-    const local = kind ? byKind.get(kind) : undefined;
-    if (!kind || !local || local.length < 2 || !card.imageUrl || card.priceCents <= 0) continue;
+    if (!kind || !card.imageUrl || card.priceCents <= 0) continue;
+    const local = byKind.get(kind) ?? [];
+    // A placeholder price can be thousands of dollars even when the public
+    // description asks for a few dollars. Do not promote it as a comparison.
+    const comparable = local.filter((item) => item.priceCents <= card.priceCents * 10);
+    if (comparable.length < 2) continue;
     const product = `${kind}:${identityText(card.externalMerchandise?.brand ?? "")}:${identityText(card.title)}`;
     if (seenProducts.has(product)) continue;
     seenProducts.add(product);
-    const alternatives = [...local]
+    const alternatives = comparable
       .sort(
         (a, b) =>
           Math.abs(a.priceCents - card.priceCents) - Math.abs(b.priceCents - card.priceCents) ||
