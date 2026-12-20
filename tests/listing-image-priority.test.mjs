@@ -265,6 +265,20 @@ test("the rendered listing photo emits eager/high only for the first visible fix
   originalPhoto.props.onError();
   assert.equal(ListingCardPhoto({ listing: partner, priority: true }).type, "PlaceholderPhoto");
 
+  const photoPath = "/media/listings/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/0";
+  const revision = `rev=${"b".repeat(64)}`;
+  const native = { ...fixture, imageUrl: `${photoPath}?size=card&${revision}` };
+  const nativeProps = { listing: native, priority: true };
+  const nativePhoto = ListingCardPhoto(nativeProps).props.children[0];
+  assert.equal(nativePhoto.props.src, `${native.imageUrl}&delivery=direct`);
+  nativePhoto.props.onError();
+  assert.equal(failure.phase, "waiting");
+  failure = { ...failure, phase: "retry" };
+  const nativeOriginal = ListingCardPhoto(nativeProps).props.children[0];
+  assert.equal(nativeOriginal.props.src, `${photoPath}?${revision}`);
+  nativeOriginal.props.onError();
+  assert.equal(ListingCardPhoto(nativeProps).type, "PlaceholderPhoto");
+
   assert.match(firstImage, /loading="eager"/);
   assert.match(firstImage, /fetchPriority="high"|fetchpriority="high"/i);
   assert.match(followingImage, /loading="lazy"/);
