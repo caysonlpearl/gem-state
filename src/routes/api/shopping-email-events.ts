@@ -39,75 +39,23 @@ async function handle(request: Request) {
     "email.failed",
     "email.suppressed",
   ];
-  if (!allowed.includes(event.type) || typeof event.data?.email_id !== "string")
+  if (!allowed.includes(event?.type) || typeof event.data?.email_id !== "string")
     return Response.json({ ok: true });
   const db = await shoppingDb();
-  const duplicate = await db
-    .from("shopping_email_receipts")
-    .select("id")
-    .eq("id", id)
-    .maybeSingle();
-  if (duplicate.error) return new Response("Retry", { status: 503 });
-  if (duplicate.data) return Response.json({ ok: true });
-  let delivery = await db
-    .from("shopping_deliveries")
-    .select("id,user_id,provider_status")
-    .eq("provider_id", event.data.email_id)
-    .maybeSingle();
-  if (delivery.error) return new Response("Retry", { status: 503 });
   const tags = event.data.tags;
   const taggedId = Array.isArray(tags)
-    ? tags.find((t: { name?: string }) => t.name === "bluebird_shopping_id")?.value
+    ? tags.find((t: { name?: string } | null) => t?.name === "bluebird_shopping_id")?.value
     : tags?.bluebird_shopping_id;
-  if (!delivery.data && typeof taggedId === "string" && /^[0-9a-f-]{36}$/i.test(taggedId)) {
-    delivery = await db
-      .from("shopping_deliveries")
-      .select("id,user_id,provider_status")
-      .eq("id", taggedId)
-      .maybeSingle();
-    if (delivery.error) return new Response("Retry", { status: 503 });
-  }
-  // Resend webhooks may cover other operational email. Do not alter those messages.
-  if (delivery.data) {
-    const update = await db
-      .from("shopping_deliveries")
-      .update({
-        provider_id: event.data.email_id,
-        provider_status:
-          (
-            { "email.complained": 3, "email.bounced": 2, "email.suppressed": 1 } as Record<
-              string,
-              number
-            >
-          )[delivery.data.provider_status ?? ""] >
-          ((
-            { "email.complained": 3, "email.bounced": 2, "email.suppressed": 1 } as Record<
-              string,
-              number
-            >
-          )[event.type] ?? 0)
-            ? delivery.data.provider_status
-            : event.type,
-      })
-      .eq("id", delivery.data.id);
-    if (update.error) return new Response("Retry", { status: 503 });
-    if (["email.complained", "email.bounced", "email.suppressed"].includes(event.type)) {
-      const blocked = await db
-        .from("shopping_accounts")
-        .update({ delivery_blocked: true })
-        .eq("user_id", delivery.data.user_id);
-      if (blocked.error) return new Response("Retry", { status: 503 });
-      const suppress = await db
-        .from("shopping_queue")
-        .update({ status: "suppressed" })
-        .eq("user_id", delivery.data.user_id)
-        .in("status", ["pending", "processing"]);
-      if (suppress.error) return new Response("Retry", { status: 503 });
-    }
-  }
-  const receipt = await db
-    .from("shopping_email_receipts")
-    .upsert({ id, kind: event.type }, { onConflict: "id", ignoreDuplicates: true });
+  const receipt = await db.rpc("record_shopping_email_feedback", {
+    _receipt_id: id,
+    _kind: event.type,
+    _provider_id: event.data.email_id,
+    _tagged_delivery:
+      typeof taggedId === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(taggedId)
+        ? taggedId
+        : null,
+  });
   if (receipt.error) return new Response("Retry", { status: 503 });
   return Response.json({ ok: true });
 }

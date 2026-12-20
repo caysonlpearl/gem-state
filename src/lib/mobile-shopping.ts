@@ -35,6 +35,7 @@ const contextKeys = new Set([
   "rank_engagement",
   "rank_intent",
   "rank_batch",
+  "rank_retrieval",
 ]);
 /** Native activity has a smaller contract than the website; no fingerprint,
  * hardware, IP, advertising identifiers, messages, or arbitrary metadata. */

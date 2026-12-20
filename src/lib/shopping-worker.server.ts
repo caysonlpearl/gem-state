@@ -157,6 +157,7 @@ export async function generateShoppingAlerts(db: any) {
           requested: true,
           payload: {
             search_ids: matching.map((s) => s.id),
+            observed_ms: Date.parse(row.first_seen_at),
             campaign: "search_match",
             expires_at: new Date(now + 7 * 86400000).toISOString(),
           },
@@ -208,6 +209,7 @@ export async function generateShoppingAlerts(db: any) {
             event_key: `price:${row.price_version}`,
             payload: {
               price_version: row.price_version,
+              observed_ms: Date.parse(row.price_changed_at),
               previous_price_cents: row.previous_price_cents,
               campaign: "price_drop",
               expires_at: new Date(now + 7 * 86400000).toISOString(),
@@ -528,7 +530,7 @@ export async function deliverShoppingAlerts(db: any, limit = 20) {
         const r = await db
           .from("shopping_deliveries")
           .update({
-            provider_id: result.providerId ?? null,
+            ...(result.providerId ? { provider_id: result.providerId } : {}),
             email_sent: true,
           })
           .eq("id", delivery.id);

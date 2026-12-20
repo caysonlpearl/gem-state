@@ -134,6 +134,7 @@ const contextKeys = new Set([
   "rank_engagement",
   "rank_intent",
   "rank_batch",
+  "rank_retrieval",
   "placement",
   "position",
   "model",
@@ -173,6 +174,11 @@ export function shoppingFields(
   const output: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(input)) {
     if (!(context ? contextKeys : searchKeys).has(key)) continue;
+    if (context && key === "rank_retrieval") {
+      if (typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 15)
+        output[key] = value;
+      continue;
+    }
     if (context && key === "rank_batch") {
       if (typeof value === "string" && uuid.test(value)) output[key] = value;
       continue;
