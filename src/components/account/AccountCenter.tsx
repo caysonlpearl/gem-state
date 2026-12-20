@@ -18,7 +18,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AccountOverviewView } from "./AccountOverviewView";
 import { ReviewsSectionView } from "./ReviewsSectionView";
@@ -875,6 +875,8 @@ function SavedSearchesSection({ searches }: { searches: SavedSearch[] }) {
   );
 }
 
+type ReplyDraft = { conversationId: string; body: string; attachment: File | null };
+
 function MessagesSection({
   conversations,
   conversationId,
@@ -915,17 +917,38 @@ function MessagesSection({
   const selected = activeList.find((item) => item.id === activeId) ?? activeList[0];
   const selectedId = selected?.id;
   const selectedUnread = selected?.unread ?? false;
-  const sendFailed = (kind: "message" | "attachment", error: unknown) => {
+  const visibleConversation = useRef(selectedId);
+  useLayoutEffect(() => {
+    visibleConversation.current = selectedId;
+  }, [selectedId]);
+  const sendFailed = (kind: "message" | "attachment", error: unknown, id: string) => {
     const message = error instanceof Error ? error.message : `Could not send ${kind}.`;
-    if (/^Messaging is unavailable for this conversation\.?$/.test(message)) {
-      setFailedSend(null);
-      setDetail((current) =>
-        current && current.id === selectedId ? { ...current, replyAvailable: false } : current,
-      );
-    } else {
-      setFailedSend(kind);
+    if (visibleConversation.current === id) {
+      if (/^Messaging is unavailable for this conversation\.?$/.test(message)) {
+        setFailedSend(null);
+        setDetail((current) =>
+          current?.id === id ? { ...current, replyAvailable: false } : current,
+        );
+      } else {
+        setFailedSend(kind);
+      }
     }
     toast.error(message);
+  };
+  const replySent = async (_: unknown, draft: ReplyDraft) => {
+    if (visibleConversation.current === draft.conversationId) {
+      setBody("");
+      if (draft.attachment) setAttachment(null);
+      setFailedSend(null);
+      const refreshed = await fetchConversation({ data: { id: draft.conversationId } }).catch(
+        () => null,
+      );
+      if (refreshed && visibleConversation.current === draft.conversationId) setDetail(refreshed);
+    }
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["conversations"] }),
+      queryClient.invalidateQueries({ queryKey: ["notifications"] }),
+    ]);
   };
   useEffect(() => {
     if (!selectedId) {
@@ -934,8 +957,10 @@ function MessagesSection({
       return;
     }
     setReportSubmitted(false);
+    let active = true;
     void fetchConversation({ data: { id: selectedId } })
       .then(async (value) => {
+        if (!active) return;
         setDetail(value);
         if (selectedUnread) {
           await markRead({ data: { conversationId: selectedId } });
@@ -943,25 +968,24 @@ function MessagesSection({
           await queryClient.invalidateQueries({ queryKey: ["notifications"] });
         }
       })
-      .catch(() => setDetail(null));
+      .catch(() => {
+        if (active) setDetail(null);
+      });
+    return () => {
+      active = false;
+    };
   }, [fetchConversation, markRead, queryClient, selectedId, selectedUnread]);
   const sendMutation = useMutation({
-    mutationFn: () => send({ data: { conversationId: selected?.id ?? "", body } }),
-    onSuccess: async () => {
-      setBody("");
-      setFailedSend(null);
-      if (selected) setDetail(await fetchConversation({ data: { id: selected.id } }));
-      await queryClient.invalidateQueries({ queryKey: ["conversations"] });
-      await queryClient.invalidateQueries({ queryKey: ["notifications"] });
-    },
-    onError: (error) => sendFailed("message", error),
+    mutationFn: ({ conversationId, body }: ReplyDraft) => send({ data: { conversationId, body } }),
+    onSuccess: replySent,
+    onError: (error, draft) => sendFailed("message", error, draft.conversationId),
   });
   const sendAttachmentMutation = useMutation({
-    mutationFn: async () => {
-      if (!selected || !attachment) throw new Error("Choose an attachment first.");
+    mutationFn: async ({ conversationId, body, attachment }: ReplyDraft) => {
+      if (!attachment) throw new Error("Choose an attachment first.");
       const prepared = await prepareAttachment({
         data: {
-          conversationId: selected.id,
+          conversationId,
           fileName: attachment.name,
           contentType: attachment.type,
           size: attachment.size,
@@ -973,7 +997,7 @@ function MessagesSection({
       if (error) throw new Error(error.message);
       return sendAttachment({
         data: {
-          conversationId: selected.id,
+          conversationId,
           body: body.trim() || "Shared an attachment.",
           attachmentPath: prepared.path,
           attachmentContentType: prepared.contentType,
@@ -981,33 +1005,31 @@ function MessagesSection({
         },
       });
     },
-    onSuccess: async () => {
-      setBody("");
-      setAttachment(null);
-      setFailedSend(null);
-      if (selected) setDetail(await fetchConversation({ data: { id: selected.id } }));
-      await queryClient.invalidateQueries({ queryKey: ["conversations"] });
-      await queryClient.invalidateQueries({ queryKey: ["notifications"] });
-    },
-    onError: (error) => sendFailed("attachment", error),
+    onSuccess: replySent,
+    onError: (error, draft) => sendFailed("attachment", error, draft.conversationId),
   });
   const submitMessage = () => {
     if (
       sendLockRef.current ||
+      !selectedId ||
+      detail?.id !== selectedId ||
       sendMutation.isPending ||
       sendAttachmentMutation.isPending ||
-      detail?.replyAvailable === false ||
+      detail.replyAvailable === false ||
       (!body.trim() && !attachment)
     ) {
       return;
     }
     sendLockRef.current = true;
     const mutation = attachment ? sendAttachmentMutation : sendMutation;
-    mutation.mutate(undefined, {
-      onSettled: () => {
-        sendLockRef.current = false;
+    mutation.mutate(
+      { conversationId: selectedId, body, attachment },
+      {
+        onSettled: () => {
+          sendLockRef.current = false;
+        },
       },
-    });
+    );
   };
   const blockMutation = useMutation({
     mutationFn: (id: string) => block({ data: { conversationId: id } }),
@@ -1029,7 +1051,7 @@ function MessagesSection({
       setFilter={setFilter}
       activeList={activeList}
       selected={selected}
-      detail={detail}
+      detail={detail?.id === selectedId ? detail : null}
       onOpen={onOpen}
       body={body}
       setBody={setBody}

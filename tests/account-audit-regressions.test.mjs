@@ -80,3 +80,14 @@ test("blocked message threads retain history and reporting without offering a se
   assert.match(render(true), /aria-label="Reply"/);
   assert.match(render(undefined), /Retry send/);
 });
+
+test("website send failures refer to the submitted conversation after the selection changes", () => {
+  const source = readFileSync(
+    new URL("../src/components/account/AccountCenter.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /mutation\.mutate\(\s*\{ conversationId: selectedId, body, attachment \}/);
+  for (const kind of ["message", "attachment"])
+    assert.ok(source.includes(`sendFailed("${kind}", error, draft.conversationId)`));
+  assert.match(source, /if \(visibleConversation\.current === id\)/);
+});
