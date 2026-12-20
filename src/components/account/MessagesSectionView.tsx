@@ -94,6 +94,7 @@ export function MessagesSectionView({
   error,
 }: MessagesSectionViewProps) {
   const attachmentInput = useRef<HTMLInputElement>(null);
+  const replyUnavailable = detail?.replyAvailable === false;
   useEffect(() => {
     if (!attachment && attachmentInput.current) attachmentInput.current.value = "";
   }, [attachment]);
@@ -232,20 +233,26 @@ export function MessagesSectionView({
                 className="border-t border-border px-2 pt-3"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  submitMessage();
+                  if (!replyUnavailable) submitMessage();
                 }}
               >
-                <textarea
-                  aria-label="Reply"
-                  value={body}
-                  onChange={(event) => setBody(event.target.value)}
-                  maxLength={5000}
-                  rows={3}
-                  className="w-full resize-none rounded-xl border border-input bg-background px-3 py-2.5 text-[12.5px] outline-none focus:ring-2 focus:ring-ring"
-                  placeholder="Write a reply…"
-                />
+                {replyUnavailable ? (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    Replies are disabled for this conversation.
+                  </p>
+                ) : (
+                  <textarea
+                    aria-label="Reply"
+                    value={body}
+                    onChange={(event) => setBody(event.target.value)}
+                    maxLength={5000}
+                    rows={3}
+                    className="w-full resize-none rounded-xl border border-input bg-background px-3 py-2.5 text-[12.5px] outline-none focus:ring-2 focus:ring-ring"
+                    placeholder="Write a reply…"
+                  />
+                )}
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-                  {attachmentsEnabled && (
+                  {attachmentsEnabled && !replyUnavailable && (
                     <label className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-2 text-[11px] font-semibold text-muted-foreground hover:text-foreground">
                       <input
                         aria-label="Add attachment"
@@ -278,7 +285,7 @@ export function MessagesSectionView({
                       </span>
                     </label>
                   )}
-                  {attachment && (
+                  {attachment && !replyUnavailable && (
                     <button
                       type="button"
                       onClick={() => setAttachment(null)}
@@ -298,14 +305,16 @@ export function MessagesSectionView({
                     >
                       Report conversation
                     </button>
-                    <button
-                      type="submit"
-                      disabled={sending || blocking || (!body.trim() && !attachment)}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
-                    >
-                      {sending ? "Sending…" : "Send"}
-                      <PaperPlaneTilt size={14} weight="fill" />
-                    </button>
+                    {!replyUnavailable && (
+                      <button
+                        type="submit"
+                        disabled={sending || blocking || (!body.trim() && !attachment)}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
+                      >
+                        {sending ? "Sending…" : "Send"}
+                        <PaperPlaneTilt size={14} weight="fill" />
+                      </button>
+                    )}
                   </div>
                 </div>
                 {reportSubmitted && (
@@ -318,7 +327,7 @@ export function MessagesSectionView({
                     duplicate.
                   </p>
                 )}
-                {failedSend && (
+                {failedSend && !replyUnavailable && (
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[11px] text-destructive">
                     <span>
                       {failedSend === "attachment"
@@ -337,7 +346,7 @@ export function MessagesSectionView({
                     </button>
                   </div>
                 )}
-                {attachmentsEnabled && (
+                {attachmentsEnabled && !replyUnavailable && (
                   <p className="mt-2 text-[10.5px] text-muted-foreground">
                     JPG, PNG, WebP, or PDF · 10 MB maximum. Never send payment details or sensitive
                     information.

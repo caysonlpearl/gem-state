@@ -915,6 +915,18 @@ function MessagesSection({
   const selected = activeList.find((item) => item.id === activeId) ?? activeList[0];
   const selectedId = selected?.id;
   const selectedUnread = selected?.unread ?? false;
+  const sendFailed = (kind: "message" | "attachment", error: unknown) => {
+    const message = error instanceof Error ? error.message : `Could not send ${kind}.`;
+    if (/^Messaging is unavailable for this conversation\.?$/.test(message)) {
+      setFailedSend(null);
+      setDetail((current) =>
+        current && current.id === selectedId ? { ...current, replyAvailable: false } : current,
+      );
+    } else {
+      setFailedSend(kind);
+    }
+    toast.error(message);
+  };
   useEffect(() => {
     if (!selectedId) {
       setDetail(null);
@@ -942,10 +954,7 @@ function MessagesSection({
       await queryClient.invalidateQueries({ queryKey: ["conversations"] });
       await queryClient.invalidateQueries({ queryKey: ["notifications"] });
     },
-    onError: (error) => {
-      setFailedSend("message");
-      toast.error(error instanceof Error ? error.message : "Could not send message.");
-    },
+    onError: (error) => sendFailed("message", error),
   });
   const sendAttachmentMutation = useMutation({
     mutationFn: async () => {
@@ -980,16 +989,14 @@ function MessagesSection({
       await queryClient.invalidateQueries({ queryKey: ["conversations"] });
       await queryClient.invalidateQueries({ queryKey: ["notifications"] });
     },
-    onError: (error) => {
-      setFailedSend("attachment");
-      toast.error(error instanceof Error ? error.message : "Could not send attachment.");
-    },
+    onError: (error) => sendFailed("attachment", error),
   });
   const submitMessage = () => {
     if (
       sendLockRef.current ||
       sendMutation.isPending ||
       sendAttachmentMutation.isPending ||
+      detail?.replyAvailable === false ||
       (!body.trim() && !attachment)
     ) {
       return;
@@ -1004,7 +1011,10 @@ function MessagesSection({
   };
   const blockMutation = useMutation({
     mutationFn: (id: string) => block({ data: { conversationId: id } }),
-    onSuccess: async () => {
+    onSuccess: async (_, id) => {
+      setDetail((current) =>
+        current?.id === id ? { ...current, replyAvailable: false } : current,
+      );
       toast.success("Member blocked.");
       await queryClient.invalidateQueries({ queryKey: ["conversations"] });
     },

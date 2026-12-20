@@ -1,5 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import * as jsxRuntime from "react/jsx-runtime";
+import ts from "typescript";
 import { sellerListingState } from "../src/lib/seller-listing-state.ts";
 import { searchOutcomeSummary } from "../src/lib/search-outcome-summary.ts";
 
@@ -35,4 +40,43 @@ test("empty-search rate includes both mutually exclusive outcomes in its denomin
   assert.deepEqual(searchOutcomeSummary(7, 0), { total: 7, emptyRate: "0% (0 of 7)" });
   assert.deepEqual(searchOutcomeSummary(0, 0), { total: 0, emptyRate: null });
   assert.deepEqual(searchOutcomeSummary(NaN, -1), { total: 0, emptyRate: null });
+});
+
+test("blocked message threads retain history and reporting without offering a send retry", () => {
+  const source = readFileSync(
+    new URL("../src/components/account/MessagesSectionView.tsx", import.meta.url),
+    "utf8",
+  );
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS,
+      jsx: ts.JsxEmit.ReactJSX,
+    },
+  });
+  const exports = {};
+  const stub = new Proxy({}, { get: () => () => null });
+  new Function("require", "exports", outputText)((name) => {
+    if (name === "react") return React;
+    if (name === "react/jsx-runtime") return jsxRuntime;
+    return stub;
+  }, exports);
+  const render = (replyAvailable) =>
+    renderToStaticMarkup(React.createElement(exports.MessagesSectionView, {
+      activeList: [],
+      body: "Draft",
+      failedSend: "message",
+      reportReason: "",
+      detail: {
+        messages: [{ id: "message", senderId: "seller", body: "Previous message" }],
+        replyAvailable,
+      },
+    }));
+  const blocked = render(false);
+  assert.match(blocked, /Replies are disabled for this conversation/);
+  assert.match(blocked, /Previous message/);
+  assert.match(blocked, /Report conversation/);
+  assert.doesNotMatch(blocked, /aria-label="Reply"|Add attachment|Retry send/);
+  assert.match(render(true), /aria-label="Reply"/);
+  assert.match(render(undefined), /Retry send/);
 });
