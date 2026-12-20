@@ -154,9 +154,11 @@ export const Route = createFileRoute("/listings/$listingId")({
       shareImage: listingPhotoUrl(listing),
       leadImage: listing.images[0]?.url,
       // Use the same partner eligibility gate when rendering pages and building sitemaps.
-      external: !listing.retailProductPath && !isIndexablePartnerDetail(listing),
-      retailProductPath: listing.retailProductPath,
-      retailOfferCount: listing.retailProduct?.offers.length ?? 0,
+      external: !isIndexablePartnerDetail(listing),
+      retailOption:
+        listing.retailProduct && listing.retailProduct.offers.length > 1
+          ? listing.externalMerchandise?.variants || `SKU ${listing.externalMerchandise?.sku}`
+          : undefined,
       onlineRetailer: Boolean(listing.externalMerchandise),
       retailComparison: listing.retailComparison?.kind,
       structuredData:
@@ -177,14 +179,14 @@ export const Route = createFileRoute("/listings/$listingId")({
     const endedLabel =
       loaderData.ended === "sold" ? "Sold" : loaderData.ended === "expired" ? "Expired" : null;
     const title = loaderData.onlineRetailer
-      ? `${loaderData.title} — ${loaderData.priceLabel} | ${brand.name}`
+      ? `${loaderData.title}${loaderData.retailOption ? ` · ${loaderData.retailOption}` : ""} — ${loaderData.priceLabel} | ${brand.name}`
       : endedLabel
         ? `${loaderData.title} (${endedLabel}) in ${loaderData.city}, ${loaderData.state}`
         : `${loaderData.title} — ${loaderData.priceLabel} in ${loaderData.city}, ${loaderData.state}`;
-    const description = loaderData.retailComparison
-      ? `Compare ${loaderData.title} at ${loaderData.priceLabel} with other ${loaderData.retailComparison} currently listed by Idaho sellers on Bluebird.`
-      : loaderData.retailOfferCount > 1
-        ? `See ${loaderData.retailOfferCount} retailer options for ${loaderData.title}, with prices and product links on ${brand.name}.`
+    const description = loaderData.retailOption
+      ? `See ${loaderData.title} (${loaderData.retailOption}) at ${loaderData.priceLabel}, with links to other retailer options on ${brand.name}.`
+      : loaderData.retailComparison
+        ? `Compare ${loaderData.title} at ${loaderData.priceLabel} with other ${loaderData.retailComparison} currently listed by Idaho sellers on Bluebird.`
         : loaderData.onlineRetailer
           ? `${loaderData.title}, listed by ${gunsComProfile.name} for ${loaderData.priceLabel} on ${brand.name}.`
           : endedLabel
