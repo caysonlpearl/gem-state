@@ -74,6 +74,17 @@ test("actual JPEG, PNG and WebP decoders produce bounded 640px thumbnails withou
     image.free();
   }
 });
+test("the homepage lead uses a smaller raster preview with the original aspect ratio", async () => {
+  const raw = new Uint8Array(640 * 480 * 4).fill(255);
+  const image = new PhotonImage(raw, 640, 480);
+  try {
+    const preview = await makePhotoThumbnail(image.get_bytes_jpeg(70), "image/jpeg", 1_640_000, 384);
+    assert.equal(preview.width, 384);
+    assert.equal(preview.height, 288);
+  } finally {
+    image.free();
+  }
+});
 test("portrait previews retain card width and JPEG EXIF orientation without changing originals", async () => {
   const raw = new Uint8Array(720 * 1280 * 4).fill(255);
   const image = new PhotonImage(raw, 720, 1280);

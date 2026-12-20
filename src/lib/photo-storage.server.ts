@@ -287,3 +287,12 @@ export async function signPrivatePhotoUrls(
   signal?.throwIfAborted();
   return urls;
 }
+
+export async function readHomepageListingThumbnail(path: string) {
+  const signal = AbortSignal.timeout(1500);
+  const store = await getPhotoStorage(false, signal);
+  const image = await store.readListingThumbnail(path, 256 * 1024);
+  if (!image) return undefined;
+  const { makePhotoThumbnail } = await import("./photo-thumbnail.server");
+  return makePhotoThumbnail(image.bytes, image.contentType, 1_640_000, 384).catch(() => image);
+}
