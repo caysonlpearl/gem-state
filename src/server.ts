@@ -9,9 +9,8 @@ import { brand } from "./config/brand";
 import { withRequestBackground } from "./lib/request-background.server";
 import {
   edgeHomepageCache,
+  homepageDocumentCache,
   homepageDocumentKey,
-  readHomepageDocument,
-  storeHomepageDocument,
 } from "./lib/homepage-document-cache.server";
 
 type ServerEntry = {
@@ -110,10 +109,10 @@ export default {
         if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
         return await handleStripeWebhook(request, env);
       }
-      const cache = background ? edgeHomepageCache() : undefined;
-      const cacheKey = cache && homepageDocumentKey(request, brand.domain);
-      if (cache && cacheKey) {
-        const hit = await readHomepageDocument(cache, cacheKey).catch(() => undefined);
+      const cacheKey = homepageDocumentKey(request, brand.domain);
+      const cache = cacheKey && background ? edgeHomepageCache() : undefined;
+      if (cacheKey) {
+        const hit = await homepageDocumentCache.read(cache, cacheKey);
         if (hit) return hit;
       }
       const entryStarted = performance.now();
@@ -171,8 +170,11 @@ export default {
           );
       }
       if (hostPolicy.preview) normalized.headers.set("X-Robots-Tag", "noindex, nofollow");
-      if (background && cache && cacheKey && normalized.status === 200)
-        background(storeHomepageDocument(cache, cacheKey, normalized.clone()).catch(() => null));
+      if (cacheKey && normalized.status === 200) {
+        const save = homepageDocumentCache.store(cache, cacheKey, normalized.clone()).catch(() => null);
+        if (background) background(save);
+        else await save;
+      }
       return normalized;
     } catch (error) {
       console.error(error);

@@ -46,9 +46,11 @@ export function nativeListingCoverUrl(id: string, revision?: string): string | n
 
 /** Use an upstream card rendition when a saved photo matches a supported
  * public CDN path. Gallery photos and signed URLs keep their original size. */
-export function homepageListingImage(listing: { imageUrl?: string | null }) {
+export function homepageListingImage(listing: { imageUrl?: string | null }, priority = false) {
   const original = listing.imageUrl;
   if (!original) return null;
+  if (priority && listingCardImageFallbackUrl(original)?.startsWith("/media/listings/"))
+    return `${original}&delivery=direct`;
   try {
     const url = new URL(original);
     if (

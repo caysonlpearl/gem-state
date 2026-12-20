@@ -78,3 +78,9 @@ test("a known full-resolution dealer source leaves the homepage preview budget t
   assert.equal(homepageListingImage({ imageUrl: url }), null);
   assert.equal(listingCardImageUrl(url), url);
 });
+
+test("only a prioritized native card requests same-origin delivery", () => {
+  const imageUrl = nativeListingCoverUrl("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+  assert.equal(homepageListingImage({ imageUrl }), imageUrl);
+  assert.equal(homepageListingImage({ imageUrl }, true), `${imageUrl}&delivery=direct`);
+});

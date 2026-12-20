@@ -1,9 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  createHomepageDocumentCache,
   homepageDocumentKey,
-  readHomepageDocument,
-  storeHomepageDocument,
 } from "../src/lib/homepage-document-cache.server.ts";
 import {
   runRequestBackground,
@@ -40,6 +39,8 @@ test("only canonical guest HTML can enter or read the shared homepage cache", as
   };
   const home = '<main data-public-home-ready="true">Listings</main>';
   const headers = { "content-type": "text/html" };
+  let when = 0;
+  const documents = createHomepageDocumentCache(() => when);
   for (const response of [
     new Response(home, { status: 500, headers }),
     new Response("Temporary catalog fallback", { headers }),
@@ -47,11 +48,17 @@ test("only canonical guest HTML can enter or read the shared homepage cache", as
     new Response(home, { headers: { ...headers, vary: "Cookie" } }),
     new Response(home, { headers: { ...headers, "cache-control": "private" } }),
   ])
-    await storeHomepageDocument(cache, key, response);
+    await documents.store(cache, key, response);
   assert.equal(saved.size, 0);
-  await storeHomepageDocument(cache, key, new Response(home, { headers }));
+  assert.equal(await documents.read(undefined, key), undefined);
+  await documents.store(cache, key, new Response(home, { headers }));
   assert.equal(saved.get(key.url).headers.get("cache-control"), "public, max-age=30");
-  const hit = await readHomepageDocument(cache, key);
+  const workerHit = await documents.read(undefined, key);
+  assert.equal(workerHit.headers.get("server-timing"), "home-worker;desc=hit");
+  assert.equal(await workerHit.text(), home);
+  when = 30_000;
+  assert.equal(await documents.read(undefined, key), undefined);
+  const hit = await createHomepageDocumentCache().read(cache, key);
   assert.equal(hit.headers.get("cache-control"), "no-cache");
   assert.equal(hit.headers.get("server-timing"), "home-edge;desc=hit");
   assert.equal(await hit.text(), home);

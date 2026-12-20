@@ -28,7 +28,7 @@ test("head preload uses the actual first default-location card and the same thum
   assert.doesNotMatch(source, /waitForHomeLead/);
   assert.match(source, /home\?\.forYouFallback\?\.\[0\]/);
   assert.match(source, /lead\?\.motors.find\(\(listing\) => listing.state === "ID"\)/);
-  assert.match(source, /leadImageUrl: firstCard \? homepageListingImage\(firstCard\) : null/);
+  assert.match(source, /leadImageUrl: firstCard \? homepageListingImage\(firstCard, true\) : null/);
   assert.match(source, /href: loaderData.leadImageUrl/);
   assert.match(source, /prefetchQuery\(homeQuery\)/);
 });
@@ -68,7 +68,9 @@ test("real route loader and head agree on first image, empty inventory and missi
     siteStructuredData: () => ({}),
   });
   vm.runInContext(code, context);
+  const nativeImage = "/media/listings/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/0?size=card";
   for (const [lead, expected, home] of [
+    [{ motors: [] }, `${nativeImage}&delivery=direct`, { forYouFallback: [{ imageUrl: nativeImage }] }],
     [
       { motors: [{ state: "ID", imageUrl: "https://example.com/vehicle.jpg" }] },
       "https://example.com/first.jpg",
