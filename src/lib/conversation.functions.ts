@@ -34,6 +34,7 @@ export type ConversationMessage = {
 
 export type ConversationDetail = ConversationSummary & {
   messages: ConversationMessage[];
+  replyAvailable?: boolean;
 };
 
 function summary(
@@ -148,21 +149,32 @@ export const getConversation = createServerFn({ method: "GET" })
     if (error) throw new Error(error.message);
     if (!row) throw new Error("Conversation not found.");
     const otherMemberNames = await conversationContext([row], context.userId);
-    const { data: messages, error: messageError } = await client
-      .from("conversation_messages")
-      .select(
-        "id,conversation_id,sender_id,body,attachment_path,attachment_content_type,attachment_size,sender_label,created_at",
-      )
-      .eq("conversation_id", data.id)
-      .order("created_at", { ascending: true })
-      .limit(200);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const [{ data: messages, error: messageError }, { data: blocked, error: blockError }] =
+      await Promise.all([
+        client
+          .from("conversation_messages")
+          .select(
+            "id,conversation_id,sender_id,body,attachment_path,attachment_content_type,attachment_size,sender_label,created_at",
+          )
+          .eq("conversation_id", data.id)
+          .order("created_at", { ascending: true })
+          .limit(200),
+        (supabaseAdmin as any)
+          .from("conversation_participants")
+          .select("conversation_id")
+          .eq("conversation_id", data.id)
+          .not("blocked_at", "is", null)
+          .abortSignal(AbortSignal.timeout(3000))
+          .retry(false)
+          .limit(1),
+      ]);
     if (messageError) throw new Error(messageError.message);
     const attachmentPaths = (messages ?? [])
       .map((message: any) => message.attachment_path)
       .filter((path: unknown): path is string => typeof path === "string" && path.length > 0);
     const attachmentUrls = new Map<string, string>();
     if (attachmentPaths.length > 0) {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const { data: signedUrls } = await supabaseAdmin.storage
         .from("conversation-attachments")
         .createSignedUrls(attachmentPaths, 60 * 60);
@@ -173,6 +185,7 @@ export const getConversation = createServerFn({ method: "GET" })
     }
     return {
       ...summary(row, context.userId, otherMemberNames),
+      replyAvailable: !blockError && Array.isArray(blocked) && blocked.length === 0,
       messages: (messages ?? []).map((message: any) => ({
         id: message.id,
         conversationId: message.conversation_id,
