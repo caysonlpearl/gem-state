@@ -3,6 +3,8 @@ import { sendTemplateEmail } from "./email-templates/send-email";
 import { runRequestBackground } from "./request-background.server";
 
 const OUTBOX = "marketplace_message_email_outbox";
+const BATCH_SIZE = 3;
+const BATCH_BUDGET_MS = 25_000;
 type Delivery = { message_id: string; attempts: number; lease_token: string };
 const deadline = () => AbortSignal.timeout(5_000);
 
@@ -98,34 +100,38 @@ export async function processMarketplaceMessageEmails(db?: any, id?: string) {
     if (expired.error) throw new Error("Expired marketplace email status could not be saved.");
   }
 
-  const { data, error } = await client
-    .rpc("claim_marketplace_message_email", {
-      p_message: id ?? null,
-      p_limit: id ? 1 : 8,
-    })
-    .abortSignal(deadline())
-    .retry(false);
-  if (error || !Array.isArray(data)) throw new Error("Marketplace email queue unavailable.");
-  for (const job of data as Delivery[]) {
-    let status: "sent" | "skipped" | "queued" | "failed";
-    try {
-      status = await deliver(client, job.message_id);
-    } catch {
-      status = job.attempts >= 5 ? "failed" : "queued";
-      if (status === "failed") console.error("Marketplace message email attempts exhausted.");
-    }
-    const saved = await client
-      .from(OUTBOX)
-      .update({
-        status,
-        lease_token: null,
-        next_attempt_at: new Date(Date.now() + 60_000 * 2 ** job.attempts).toISOString(),
-      })
-      .eq("message_id", job.message_id)
-      .eq("lease_token", job.lease_token)
+  const stopAt = Date.now() + BATCH_BUDGET_MS;
+  const batchSize = id ? 1 : BATCH_SIZE;
+  for (let batch = 0; batch < 4 && Date.now() < stopAt; batch++) {
+    const { data, error } = await client
+      .rpc("claim_marketplace_message_email", { p_message: id ?? null, p_limit: batchSize })
       .abortSignal(deadline())
       .retry(false);
-    if (saved.error) throw new Error("Marketplace email status could not be saved.");
+    if (error || !Array.isArray(data)) throw new Error("Marketplace email queue unavailable.");
+    await Promise.all(
+      (data as Delivery[]).map(async (job) => {
+        let status: "sent" | "skipped" | "queued" | "failed";
+        try {
+          status = await deliver(client, job.message_id);
+        } catch {
+          status = job.attempts >= 5 ? "failed" : "queued";
+          if (status === "failed") console.error("Marketplace message email attempts exhausted.");
+        }
+        const saved = await client
+          .from(OUTBOX)
+          .update({
+            status,
+            lease_token: null,
+            next_attempt_at: new Date(Date.now() + 60_000 * 2 ** job.attempts).toISOString(),
+          })
+          .eq("message_id", job.message_id)
+          .eq("lease_token", job.lease_token)
+          .abortSignal(deadline())
+          .retry(false);
+        if (saved.error) throw new Error("Marketplace email status could not be saved.");
+      }),
+    );
+    if (id || data.length < batchSize) return;
   }
 }
 
