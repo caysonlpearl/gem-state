@@ -5,18 +5,25 @@ import type { ClassifiedDetail } from "./classifieds.functions";
 export function isIndexablePartnerDetail(
   listing: Pick<
     ClassifiedDetail,
-    "directory" | "service" | "externalJob" | "externalMerchandise" | "job" | "city" | "state" | "retailComparison"
+    | "directory"
+    | "service"
+    | "externalJob"
+    | "externalMerchandise"
+    | "job"
+    | "city"
+    | "state"
+    | "retailProduct"
   >,
   now = Date.now(),
 ) {
-  if (listing.externalMerchandise) return (listing.retailComparison?.alternatives.length ?? 0) >= 2;
+  if (listing.externalMerchandise) return Boolean(listing.retailProduct?.offers.length);
   if (listing.externalJob) {
     return Boolean(
       listing.city.trim() &&
-        listing.state.trim() &&
-        listing.job?.employerName?.trim() &&
-        listing.job.jobSummary?.trim() &&
-        /^https:\/\//i.test(listing.externalJob.url),
+      listing.state.trim() &&
+      listing.job?.employerName?.trim() &&
+      listing.job.jobSummary?.trim() &&
+      /^https:\/\//i.test(listing.externalJob.url),
     );
   }
   if (!listing.directory) return true;

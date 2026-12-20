@@ -154,7 +154,9 @@ export const Route = createFileRoute("/listings/$listingId")({
       shareImage: listingPhotoUrl(listing),
       leadImage: listing.images[0]?.url,
       // Use the same partner eligibility gate when rendering pages and building sitemaps.
-      external: !isIndexablePartnerDetail(listing),
+      external: !listing.retailProductPath && !isIndexablePartnerDetail(listing),
+      retailProductPath: listing.retailProductPath,
+      retailOfferCount: listing.retailProduct?.offers.length ?? 0,
       onlineRetailer: Boolean(listing.externalMerchandise),
       retailComparison: listing.retailComparison?.kind,
       structuredData:
@@ -181,11 +183,13 @@ export const Route = createFileRoute("/listings/$listingId")({
         : `${loaderData.title} — ${loaderData.priceLabel} in ${loaderData.city}, ${loaderData.state}`;
     const description = loaderData.retailComparison
       ? `Compare ${loaderData.title} at ${loaderData.priceLabel} with other ${loaderData.retailComparison} currently listed by Idaho sellers on Bluebird.`
-      : loaderData.onlineRetailer
-        ? `${loaderData.title}, listed by ${gunsComProfile.name} for ${loaderData.priceLabel} on ${brand.name}.`
-        : endedLabel
-          ? `${loaderData.title} in ${loaderData.city}, ${loaderData.state} is no longer available. See similar listings from local sellers on ${brand.name}.`
-          : `${loaderData.title} listed for ${loaderData.priceLabel} by a seller in ${loaderData.city}, ${loaderData.state} on ${brand.name}.`;
+      : loaderData.retailOfferCount > 1
+        ? `See ${loaderData.retailOfferCount} retailer options for ${loaderData.title}, with prices and product links on ${brand.name}.`
+        : loaderData.onlineRetailer
+          ? `${loaderData.title}, listed by ${gunsComProfile.name} for ${loaderData.priceLabel} on ${brand.name}.`
+          : endedLabel
+            ? `${loaderData.title} in ${loaderData.city}, ${loaderData.state} is no longer available. See similar listings from local sellers on ${brand.name}.`
+            : `${loaderData.title} listed for ${loaderData.priceLabel} by a seller in ${loaderData.city}, ${loaderData.state} on ${brand.name}.`;
     return {
       meta: [
         { title },

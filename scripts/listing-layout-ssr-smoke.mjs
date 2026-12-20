@@ -30,6 +30,16 @@ const rows = Array.from({ length: 30 }, (_, i) => ({
       ...raw,
       lngProductId: String(1067506 + i),
       strProductName: i < 2 ? raw.strProductName : `Example shirt ${i + 1}`,
+      strProductURL: i < 2 ? raw.strProductURL : `${raw.strProductURL}-${i + 1}`,
+      strProductSKU: `SKU${i + 1}`,
+      txtVariants: i === 1 ? "Size L" : raw.txtVariants,
+      ...(i === 2 ? { strProductName: "Cotton socks" } : {}),
+      ...(i === 29
+        ? {
+            strProductName: "Example gear bundle",
+            strProductURL: "https://www.guns.com/gear/p/guns-com-gear-package",
+          }
+        : {}),
       strBuyURL: raw.strBuyURL.replace("1067506", String(1067506 + i)),
     },
   },
@@ -87,13 +97,30 @@ assert.ok(html.includes('rel="sponsored nofollow noopener noreferrer"'));
 assert.ok(html.includes("may earn a commission"));
 assert.ok(html.includes("Compare with Idaho"));
 assert.ok(html.includes("Plain linen shirt"));
+assert.ok(html.includes("Retailer options"));
+assert.ok(html.includes("Size M"));
+assert.ok(html.includes("Size L"));
+assert.ok(html.includes('data-offer-id="avantlink-1067507"'));
 assert.ok(html.includes("$15.00"));
 assert.ok(!html.includes('name="robots" content="noindex, follow"'));
 r = await request("/listings/avantlink-1067507");
 html = await r.text();
 assert.equal(r.status, 200);
-assert.ok(html.includes('name="robots" content="noindex, follow"'));
+assert.ok(!html.includes('name="robots" content="noindex, follow"'));
+assert.ok(html.includes('rel="canonical" href="https://onbluebird.com/listings/avantlink-1067506"'));
+assert.ok(html.includes("/listings/avantlink-1067506#retailer-options"));
 assert.ok(!html.includes("Compare with Idaho"));
+r = await request("/listings/avantlink-1067508");
+html = await r.text();
+assert.equal(r.status, 200);
+assert.ok(html.includes("Before you order"));
+assert.ok(html.includes("Check the shoe size range"));
+assert.ok(!html.includes('name="robots" content="noindex, follow"'));
+r = await request("/listings/avantlink-1067535");
+html = await r.text();
+assert.equal(r.status, 200);
+assert.ok(html.includes('name="robots" content="noindex, follow"'));
+assert.ok(!html.includes('id="retailer-options"'));
 r = await request("/retailers/guns-com?page=2");
 html = await r.text();
 assert.equal(r.status, 200);
@@ -111,6 +138,7 @@ console.log(
       "seller identity and actual contacts",
       "no retailer/check-time/verification copy",
       "affiliate destination and disclosure",
+      "grouped variants, canonical link, and single-product eligibility",
       "paginated public seller profile",
     ],
   }),

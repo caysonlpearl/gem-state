@@ -4,12 +4,6 @@ import type { LiveListingRow } from "./landing-pages.server";
 import { listingPath } from "./listing-url.ts";
 import { isSeoTestListing } from "./seo-policy.ts";
 
-export const COMPARISON_RETAIL_SCOPES = [
-  "Gear/Apparel",
-  "Gear/Drinkware",
-  "Gear/Hats",
-  "Gear/Shirts",
-];
 export const LOCAL_COMPARISON_CATEGORIES = [
   "apparel-accessories",
   "general",

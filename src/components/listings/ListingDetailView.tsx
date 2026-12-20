@@ -3805,6 +3805,15 @@ function GeneralListingDetail({
               )}
             </div>
           </section>
+          {listing.retailProduct && <RetailProductOptions listing={listing} />}
+          {listing.retailProductPath && (
+            <a
+              className="block rounded-xl border border-border p-4 font-semibold text-primary hover:underline"
+              href={`${listing.retailProductPath}#retailer-options`}
+            >
+              View all product options
+            </a>
+          )}
           {listing.retailComparison && <MerchandisePriceComparison listing={listing} />}
         </div>
 
@@ -3972,6 +3981,66 @@ function MerchandiseDetails({ listing }: { listing: ClassifiedDetail }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+function RetailProductOptions({ listing }: { listing: ClassifiedDetail }) {
+  const product = listing.retailProduct;
+  if (!product) return null;
+  return (
+    <section id="retailer-options" className="soft-card scroll-mt-24 p-5 sm:p-7">
+      <h2 className="text-[21px] font-bold">
+        {product.offers.length > 1 ? "Retailer options" : "Before you order"}
+      </h2>
+      {product.advice && <p className="mt-2 text-sm text-muted-foreground">{product.advice}</p>}
+      {product.offers.length > 1 && (
+        <ul aria-label="Retailer options" className="mt-4 divide-y divide-border">
+          {product.offers.map((offer) => (
+            <li
+              key={offer.id}
+              data-offer-id={offer.id}
+              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm"
+            >
+              <div>
+                <p className="font-medium">{offer.variants || `SKU ${offer.sku}`}</p>
+                {offer.variants && <p className="text-muted-foreground">SKU {offer.sku}</p>}
+              </div>
+              <div className="flex items-center gap-4">
+                <span className="numeric font-semibold">
+                  {formatClassifiedPrice(offer.priceCents)}
+                </span>
+                <a
+                  href={offer.buyUrl}
+                  target="_blank"
+                  rel="sponsored nofollow noopener noreferrer"
+                  aria-label={`View retailer option ${offer.sku}`}
+                  className="font-semibold text-primary hover:underline"
+                >
+                  View option
+                </a>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {product.alternatives.length > 0 && (
+        <>
+          <h3 className="mt-5 font-semibold">Similar retailer products</h3>
+          <ul className="mt-2 divide-y divide-border">
+            {product.alternatives.map((item) => (
+              <li key={item.path} className="flex justify-between gap-4 py-2 text-sm">
+                <a href={item.path} className="font-medium text-primary hover:underline">
+                  {item.title}
+                </a>
+                <span className="numeric shrink-0 font-semibold">
+                  {formatClassifiedPrice(item.priceCents)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }
 
