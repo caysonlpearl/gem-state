@@ -130,11 +130,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 });
 
 function CanonicalTags() {
-  const location = useRouterState({ select: (s) => s.location });
-  const href = `${brand.urls.siteUrl}${canonicalPagePath(
-    location.pathname,
-    location.search as Record<string, unknown>,
-  )}`;
+  const { location, retailProductPath } = useRouterState({
+    select: ({ location, matches }) => {
+      const listing = matches.find((match) => match.routeId === "/listings/$listingId");
+      return { location, retailProductPath: listing?.loaderData?.retailProductPath };
+    },
+  });
+  const path =
+    retailProductPath ??
+    canonicalPagePath(location.pathname, location.search as Record<string, unknown>);
+  const href = `${brand.urls.siteUrl}${path}`;
   return (
     <>
       <link rel="canonical" href={href} />

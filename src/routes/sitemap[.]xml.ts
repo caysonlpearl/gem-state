@@ -222,10 +222,10 @@ export const Route = createFileRoute("/sitemap.xml")({
         } catch {
           return unavailable("provider-inventory");
         }
-        const retailComparisons = await import("@/lib/retail-comparison.server")
-          .then(({ savedRetailComparisons }) => savedRetailComparisons(listings))
+        const retailCatalog = await import("@/lib/retail-comparison.server")
+          .then(({ savedRetailProducts }) => savedRetailProducts(listings))
           .catch(() => null);
-        if (!retailComparisons) return unavailable("retail-comparisons");
+        if (!retailCatalog) return unavailable("retail-products");
         const listingEntries = [
           ...cachedJobCards
             .filter((card) => isIndexablePartnerDetail(card))
@@ -233,8 +233,8 @@ export const Route = createFileRoute("/sitemap.xml")({
           ...[...cachedVehicles, ...cachedHomes, ...cachedPets].map((card) =>
             urlEntry(listingPath(card), { priority: "0.7" }),
           ),
-          ...[...retailComparisons.values()]
-            .filter(({ card, comparison }) => isIndexablePartnerDetail({ ...card, retailComparison: comparison }))
+          ...[...retailCatalog.products.values()]
+            .filter(({ card, product }) => isIndexablePartnerDetail({ ...card, retailProduct: product }))
             .map(({ card }) => urlEntry(listingPath(card), { priority: "0.7" })),
           ...listings.map((row) => {
             const details = Array.isArray(row.classified_listing_details)
