@@ -1,4 +1,7 @@
 export const CLASSIFIEDS_PAGE_SIZE = 24;
+// The browse UI does not offer deep offset access to hundreds of thousands of
+// rows. Reject those URLs before any native or partner source is contacted.
+export const MAX_CLASSIFIEDS_WEB_PAGE = 10_000;
 // Searches ranked or filtered in memory use one fixed native working set.
 // Page numbers may slice this set, but must never increase the database read.
 export const CLASSIFIEDS_MERGE_READ_LIMIT = 5_000;

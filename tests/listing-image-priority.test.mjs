@@ -252,10 +252,13 @@ test("the rendered listing photo emits eager/high only for the first visible fix
   const partner = {
     ...fixture,
     id: "openwebninja-113847999",
-    imageUrl: "https://ssl.cdn-redfin.com/photo/example.jpg",
+    imageUrl: "https://ssl.cdn-redfin.com/photo/240/bigphoto/548/26-11548_0.jpg",
   };
   const card = ListingCardPhoto({ listing: partner, priority: true }).props.children[0];
-  assert.equal(card.props.src, "/media/listings/openwebninja-113847999/0?size=card");
+  assert.equal(
+    card.props.src,
+    "https://ssl.cdn-redfin.com/photo/240/mbphoto/548/genMid.26-11548_0.jpg",
+  );
   card.props.onError();
   const originalPhoto = ListingCardPhoto({ listing: partner, priority: true }).props.children[0];
   assert.equal(originalPhoto.props.src, partner.imageUrl);

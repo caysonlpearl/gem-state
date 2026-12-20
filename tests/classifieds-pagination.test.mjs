@@ -14,6 +14,7 @@ import ts from "typescript";
 import {
   normalizeBrowsePage,
   CLASSIFIEDS_MERGE_READ_LIMIT,
+  MAX_CLASSIFIEDS_WEB_PAGE,
   assertNextBrowsePage,
   appendBrowseListings,
 } from "../src/lib/classifieds-pagination.ts";
@@ -219,6 +220,7 @@ function harness({
     isPowersportsCategory,
     powersportsCatalogOptions,
     CLASSIFIEDS_MERGE_READ_LIMIT,
+    MAX_CLASSIFIEDS_WEB_PAGE,
     comparableJobPay,
     PAGE_SIZE: 24,
     LISTING_SELECT: "synthetic,categories(slug, name)",
@@ -342,6 +344,13 @@ function harness({
     },
   };
 }
+
+test("the website rejects excessive page offsets without reading inventory", async () => {
+  const h = harness({ enabled: ["marketcheck"] });
+  await assert.rejects(h.load(MAX_CLASSIFIEDS_WEB_PAGE + 1), (error) => error.isNotFound);
+  assert.deepEqual(h.ranges, []);
+  assert.deepEqual(h.adapterCalls, []);
+});
 
 test("page 51 reaches record 1201 through the real server contract", async () => {
   const h = harness();
