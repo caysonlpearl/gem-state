@@ -97,7 +97,7 @@ function OrderPage() {
   });
 
   useEffect(() => {
-    if (confirmation.data?.state === "paid") {
+    if (confirmation.data?.state === "paid" || confirmation.data?.state === "expired") {
       void queryClient.invalidateQueries({ queryKey: ["order", orderId] });
       void queryClient.invalidateQueries({ queryKey: ["order-ops", orderId] });
     }

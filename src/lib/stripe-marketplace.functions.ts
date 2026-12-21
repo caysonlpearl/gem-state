@@ -905,7 +905,7 @@ export const acceptSecuredListingOffer = createServerFn({ method: "POST" })
 export const confirmOrderCheckout = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { orderId: string }) => ({ orderId: String(input.orderId) }))
-  .handler(async ({ data, context }): Promise<{ state: "paid" | "pending" | "unavailable" }> => {
+  .handler(async ({ data, context }): Promise<{ state: "paid" | "expired" | "pending" | "unavailable" }> => {
     const { data: order, error } = await context.supabase
       .from("orders")
       .select("id,buyer_id")
