@@ -58,16 +58,16 @@ const MODULE_PRELOAD = '<link rel="modulepreload"';
 const MODULE_PRELOAD_LOW = '<link rel="modulepreload" fetchpriority="low"';
 const MODULE_PRELOAD_TAG = /<link rel="modulepreload"[^>]*>/g;
 
-// The homepage already renders its first screen on the server. Let CSS
-// and its lead image get bandwidth before the module graph. The bootstrap
+// Home and browse already render their first screen on the server. Give CSS
+// and visible content the connection before the module graph. The bootstrap
 // script still loads normally and discovers its own dependencies.
-function prioritizeDocumentResources(response: Response, isHomepage: boolean): Response {
+function prioritizeDocumentResources(response: Response, deferModulePreloads: boolean): Response {
   const contentType = response.headers.get("content-type") ?? "";
   if (!response.body || !contentType.includes("text/html")) return response;
 
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
-  const rewrite = isHomepage
+  const rewrite = deferModulePreloads
     ? (html: string) => html.replace(MODULE_PRELOAD_TAG, "")
     : (html: string) => html.replaceAll(MODULE_PRELOAD, MODULE_PRELOAD_LOW);
   let carry = "";
@@ -155,7 +155,9 @@ export default {
       const renderMs = performance.now() - renderStarted;
       const normalized = prioritizeDocumentResources(
         await normalizeCatastrophicSsrResponse(response),
-        url.pathname === "/" && !hostPolicy.preview && response.status === 200,
+        (url.pathname === "/" || url.pathname === "/browse") &&
+          !hostPolicy.preview &&
+          response.status === 200,
       );
       // Numeric timings only: no queries, user IDs, headers or credentials.
       normalized.headers.append(

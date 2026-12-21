@@ -24,10 +24,8 @@ import {
 } from "@/config/powersports";
 /** Actual website category filter views. Navigation, cards and preview reads are adapters. */
 import { LocationOptions } from "@/components/classifieds/LocationOptions";
-import {
-  type LocationPoint,
-  LocationRadiusPicker,
-} from "@/components/classifieds/LocationRadiusPicker";
+import { LazyLocationRadiusPicker } from "@/components/classifieds/LazyLocationRadiusPicker";
+import type { LocationPoint } from "@/components/classifieds/LocationRadiusPicker";
 import { ResponsiveBrowseFilters } from "@/components/classifieds/ResponsiveBrowseFilters";
 import { BluebirdEmptyState } from "@/components/layout/BluebirdEmptyState";
 import {
@@ -2486,7 +2484,7 @@ export function VehicleResultsPage({
                 {mapOpen ? "Hide map" : "Choose anywhere on map"}
               </button>
               {mapOpen ? (
-                <LocationRadiusPicker
+                <LazyLocationRadiusPicker
                   city={city}
                   latitude={mapPoint?.latitude}
                   longitude={mapPoint?.longitude}
@@ -2842,7 +2840,7 @@ export function InlineLocationFilter({
         {mapOpen ? "Hide map" : "Choose anywhere on map"}
       </button>
       {mapOpen ? (
-        <LocationRadiusPicker
+        <LazyLocationRadiusPicker
           city={city}
           latitude={mapPoint?.latitude}
           longitude={mapPoint?.longitude}

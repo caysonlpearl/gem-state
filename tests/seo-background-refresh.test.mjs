@@ -120,7 +120,7 @@ test("a request-only background refresh failure preserves the successful cached 
   assert.equal(f.saved(), original);
 });
 
-test("only successful published home documents omit module preloads across stream chunks", async () => {
+test("successful published home and browse documents omit module preloads across stream chunks", async () => {
   const leading = '<!doctype html><link rel="stylesheet" href="/site.css"><link rel="preload" as="image" href="/hero.webp">';
   const preload = '<link rel="modulepreload" href="/vendor.js">';
   const trailing = '<script type="module" src="/entry.js"></script><h1>Bluebird 🐦</h1>';
@@ -139,12 +139,14 @@ test("only successful published home documents omit module preloads across strea
       },
     );
   const { server } = fixture({ render });
-  const home = await server.fetch(new Request("https://onbluebird.com/"), {}, undefined);
-  assert.equal(await home.text(), leading + trailing);
-  assert.equal(home.headers.get("content-length"), null);
+  for (const path of ["/", "/browse", "/browse?allCategories=true", "/browse?q=truck"]) {
+    const response = await server.fetch(new Request(`https://onbluebird.com${path}`), {}, undefined);
+    assert.equal(await response.text(), leading + trailing);
+    assert.equal(response.headers.get("content-length"), null);
+  }
   const withPreload =
     leading + preload.replace('rel="modulepreload"', 'rel="modulepreload" fetchpriority="low"') + trailing;
-  for (const url of ["https://onbluebird.com/browse", "https://bluebird.lovable.app/"]) {
+  for (const url of ["https://onbluebird.com/listings/example", "https://bluebird.lovable.app/"]) {
     const other = await server.fetch(new Request(url), {}, undefined);
     assert.equal(await other.text(), withPreload);
   }
