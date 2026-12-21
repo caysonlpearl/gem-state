@@ -9262,10 +9262,12 @@ export type Database = {
         Args: { _conversation_id: string }
         Returns: undefined
       }
-      browse_dealer_inventory_prefix: {
-        Args: { p_limit: number }
-        Returns: Json
-      }
+      browse_dealer_inventory_prefix:
+        | { Args: { p_limit: number }; Returns: Json }
+        | {
+            Args: { p_include_description: boolean; p_limit: number }
+            Returns: Json
+          }
       browse_merchandise_prefix: {
         Args: {
           p_category: string
