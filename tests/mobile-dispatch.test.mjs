@@ -1,3 +1,4 @@
+import * as bestMatch from "../src/lib/best-match.ts";
 import { loadSourceModule } from "./helpers/load-source-module.mjs";
 const listingContract = loadSourceModule("lib/mobile-listing-contract.ts");
 import * as deletionAccess from "../src/lib/account-deletion-access.server.ts";
@@ -41,6 +42,7 @@ function harness({
   terms = true,
   mobileTerms = terms,
   catalogError = false,
+  bestMatchReady = true,
   nativeConversation = false,
   missingContext = false,
   listingKind = "vehicle",
@@ -181,6 +183,8 @@ function harness({
     },
   };
   const modules = {
+    "./best-match.ts": bestMatch,
+    "./best-match.server": { bestMatchEnabled: () => bestMatchReady },
     "./listing-card-image.ts": cardImages,
     "./account-deletion-access.server": deletionAccess,
     "@supabase/supabase-js": {
@@ -986,6 +990,22 @@ test("full search capability is additive for installed clients", async () => {
   assert.equal(features.fullSearch, true);
   assert.equal(features.push, false);
   assert.equal(features.advertising, false);
+});
+
+test("Best Match is additive and falls back to Newest under its server switch", async () => {
+  const url = "search?q=outback&category=cars-trucks&state=ID&priceMax=25000&sort=best_match";
+  for (const enabled of [true, false]) {
+    const h = harness({ bestMatchReady: enabled });
+    const features = (await (await h.request("bootstrap")).json()).data.features;
+    assert.equal(features.bestMatch, enabled);
+    const response = await h.request(url);
+    assert.equal(response.status, 200);
+    const result = (await response.json()).data;
+    assert.equal(result.feedModel, enabled ? bestMatch.BEST_MATCH_MODEL : undefined);
+    assert.equal(h.catalogInputs[0].sort, enabled ? "best_match" : "newest");
+    assert.equal(h.catalogInputs[0].priceMax, 25000);
+    assert.equal(h.catalogInputs[0].state, "ID");
+  }
 });
 
 test("account reviews require the live member and never trust a caller-provided seller", async () => {

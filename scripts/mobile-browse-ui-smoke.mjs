@@ -127,6 +127,8 @@ const cards = [
       offeredBy: "Rescue / shelter",
     },
   }),
+  card("desk-unit", "Fixture wooden desk", "furniture", { priceCents: 8000 }),
+  card("desk-lamp", "Fixture desk lamp", "home-garden", { priceCents: 3000 }),
   card("restricted", "Fixture rifle", "firearms"),
 ];
 const dto = (card) => ({
@@ -269,6 +271,7 @@ try {
             features: {
               accountControls: true,
               fullSearch: true,
+              bestMatch: true,
               durableSavedSearches: ready,
               push: false,
               advertising: false,
@@ -688,11 +691,35 @@ try {
         .filter({ hasText: "This category is unavailable in the app." })
         .waitFor();
       assert.equal(await page.getByRole("link", { name: /Fixture rifle/ }).count(), 0);
+      for (const { params, expected } of [
+        { params: "category=cars-trucks&make=Ford&priceMax=30000", expected: /Fixture Ford/ },
+        {
+          params: "category=other-real-estate&homeTab=buy&bedrooms=4",
+          expected: /Fixture family home/,
+        },
+        { params: "q=desk&priceMax=100", expected: /Fixture wooden desk/ },
+      ]) {
+        await page.goto(origin + "/#/search?" + params);
+        await page.getByRole("link", { name: expected }).first().waitFor();
+        const controls = page.getByRole("combobox", { name: /^Sort(?: by)?$/ });
+        await controls.selectOption("best_match");
+        await page.waitForURL(/sort=best_match/);
+        await page.getByRole("link", { name: expected }).first().waitFor();
+        const sent = new URLSearchParams(
+          queries.findLast((query) => query.includes("sort=best_match")),
+        );
+        for (const [key, value] of new URLSearchParams(params)) assert.equal(sent.get(key), value);
+        if (params.startsWith("q=desk")) {
+          const matched = page.getByRole("link", { name: /Fixture (wooden desk|desk lamp)/ });
+          assert.match(await matched.first().getAttribute("aria-label"), /Fixture wooden desk/);
+        }
+      }
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
       assert.equal(overflow, false);
       results.push({
         viewport: viewport.width,
         filters: true,
+        bestMatch: true,
         searchBackNavigation: true,
         nativeHashHistory: true,
         backClosesFilterDrawer: true,

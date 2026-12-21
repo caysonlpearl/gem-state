@@ -1,5 +1,6 @@
 import { VehicleSectionTabs } from "../../../src/components/classifieds/VehicleSectionTabs";
 import { vehicleSectionPatch } from "../../../src/lib/browse-search";
+import { supportsBestMatch } from "../../../src/lib/best-match";
 import { sortOptions, type Sort } from "../../../src/lib/browse-search";
 import { mobileSaleScope } from "../../../src/lib/mobile-sale-feed";
 import { trackShopping } from "./shopping";
@@ -270,6 +271,7 @@ export function NativeBrowse({
     page: result?.page ?? 1,
     pageSize: result?.pageSize ?? 24,
     incomplete: result?.incomplete,
+    bestMatchAvailable: bootstrap.features.bestMatch === true && supportsBestMatch(search),
   };
   const motors =
     search.group === "motors" ||
@@ -463,7 +465,11 @@ export function NativeBrowse({
                 id="sort"
                 aria-label="Sort"
                 className="select-chevron h-11 rounded-full border border-input bg-card pl-4 pr-8 text-[13px] font-medium"
-                value={search.sort ?? "for_you"}
+                value={
+                  search.sort === "best_match" && !resultView.bestMatchAvailable
+                    ? "newest"
+                    : (search.sort ?? "for_you")
+                }
                 onChange={(event) =>
                   apply({
                     sort:
@@ -472,11 +478,15 @@ export function NativeBrowse({
                 }
               >
                 <option value="for_you">For you</option>
-                {sortOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
+                {sortOptions
+                  .filter(
+                    (option) => option.value !== "best_match" || resultView.bestMatchAvailable,
+                  )
+                  .map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
               </select>
             ) : undefined
           }

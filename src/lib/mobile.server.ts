@@ -12,6 +12,8 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_PUBLISHABLE_KEY } from "@/config/supabase-public";
 import { serverEnv } from "./runtime-env.server";
+import { bestMatchEnabled } from "./best-match.server";
+import { BEST_MATCH_MODEL, supportsBestMatch } from "./best-match.ts";
 import { createMobileHandler, MobileApiError, mobileJson } from "./mobile-api";
 import { mobileWriteId } from "./mobile-write";
 import {
@@ -381,6 +383,7 @@ export const handleMobileRequest = createMobileHandler(async (request, path) => 
           await import("./mobile-listing-capability.server")
         ).mobileListingManagementReady(),
         fullSearch: true,
+        bestMatch: bestMatchEnabled(),
         notificationCenter: true,
         listingAlerts: true,
         listingDetails: true,
@@ -414,13 +417,19 @@ export const handleMobileRequest = createMobileHandler(async (request, path) => 
     return { motors: home.motors.map(dto), recent: home.recent.map(dto) };
   }
   if (method === "GET" && path === "search") {
-    const filters = mobileSearchInput(new URL(request.url).searchParams);
-    if (!filters)
+    const requested = mobileSearchInput(new URL(request.url).searchParams);
+    if (!requested)
       throw new MobileApiError(
         400,
         "invalid_filters",
         "Check your search filters. Some saved filters may need to be updated.",
       );
+    const bestMatch =
+      requested.sort === "best_match" && bestMatchEnabled() && supportsBestMatch(requested);
+    const filters =
+      requested.sort === "best_match" && !bestMatch
+        ? { ...requested, sort: "newest" as const }
+        : requested;
     if (filters.category && !mobileCategoryAllowed(filters.category))
       return {
         items: [],
@@ -466,7 +475,11 @@ export const handleMobileRequest = createMobileHandler(async (request, path) => 
       );
     }
     return {
-      ...(!filters.sort && mobileSaleScope(filters) ? { feedModel } : {}),
+      ...(bestMatch
+        ? { feedModel: BEST_MATCH_MODEL }
+        : !filters.sort && mobileSaleScope(filters)
+          ? { feedModel }
+          : {}),
       items: page.listings.filter(mobileListingAllowed).map(dto),
       nextPage: page.page * page.pageSize < page.total ? page.page + 1 : null,
       incomplete: page.incomplete === true,

@@ -18,7 +18,7 @@ export type BrowseResultsProps = {
   homeLanding: boolean;
   pets: boolean;
   firearms: boolean;
-  result: { listings: ListingCardSummary[]; total: number };
+  result: { listings: ListingCardSummary[]; total: number; bestMatchAvailable?: boolean };
   shownListings: ListingCardSummary[];
   activeFilterCount: number;
   filterLabels: string[];
@@ -94,7 +94,7 @@ export function BrowseResultsView({
         <div
           className={`flex flex-wrap items-center justify-between gap-3${compact ? " native-results-toolbar" : ""}`}
         >
-          {!motors && (!homes || compact) && (
+          {!motors && (!homes || compact || result.bestMatchAvailable) && (
             <div className="flex w-full flex-wrap items-center gap-2">
               <label className="sr-only" htmlFor="sort">
                 Sort
@@ -102,15 +102,21 @@ export function BrowseResultsView({
               {sortControl ?? (
                 <select
                   id="sort"
-                  value={search.sort ?? "newest"}
+                  value={
+                    search.sort === "best_match" && !result.bestMatchAvailable
+                      ? "newest"
+                      : (search.sort ?? "newest")
+                  }
                   onChange={(event) => onApply({ sort: event.target.value as Sort })}
                   className="select-chevron h-11 rounded-full border border-input bg-card pl-4 pr-8 text-[13px] font-medium shadow-sm"
                 >
-                  {sortOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
+                  {sortOptions
+                    .filter((option) => option.value !== "best_match" || result.bestMatchAvailable)
+                    .map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
                 </select>
               )}
               <BrowseLink

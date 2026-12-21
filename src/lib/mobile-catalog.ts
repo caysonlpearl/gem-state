@@ -1,3 +1,4 @@
+import { rankBestMatch } from "./best-match.ts";
 import { matchesLandingCard, landingCards } from "./landing-card-pool.ts";
 import type { ClassifiedBrowseInput } from "./classified-browse-contract.ts";
 import { classifiedCategories, isRecreationalVehicleCategory } from "../config/classifieds.ts";
@@ -123,18 +124,21 @@ export function mobileCachedSearch(
         mobileListingAllowed(card) &&
         (!card.externalHome?.cacheExpiresAt || Date.parse(card.externalHome.cacheExpiresAt) > now),
     );
-  const matching = landingCards(cards, filters).filter(
+  const matchInput = filters.sort === "best_match" ? { ...filters, q: undefined } : filters;
+  const matching = landingCards(cards, matchInput).filter(
     (card) => !mobileSaleScope(filters) || mobileSaleItem(card),
   );
   const page = filters.page ?? 1,
     pageSize = 24;
   const matches =
-    mobileSaleScope(filters) && !filters.sort
-      ? mixMobileSaleFeed(matching, [], page * pageSize)
-      : matching;
+    filters.sort === "best_match"
+      ? rankBestMatch(matching, filters, { now })
+      : mobileSaleScope(filters) && !filters.sort
+        ? mixMobileSaleFeed(matching, [], page * pageSize)
+        : matching;
   return {
     listings: matches.slice((page - 1) * pageSize, page * pageSize),
-    total: matching.length,
+    total: filters.sort === "best_match" ? matches.length : matching.length,
     page,
     pageSize,
     incomplete: true,
@@ -145,10 +149,22 @@ export function mobileCachedSearch(
  * public predicate before exposing a full-search page. Ownership filtering was already
  * resolved by the domain service; a snapshot cannot establish it and stays fail-closed. */
 export function mobileSearchPage<T extends ListingCardSummary>(
-  page: { listings: T[]; total: number; page: number; pageSize: number; incomplete?: boolean },
+  page: {
+    listings: T[];
+    total: number;
+    page: number;
+    pageSize: number;
+    incomplete?: boolean;
+    limitedResults?: boolean;
+  },
   filters: ClassifiedBrowseInput,
 ) {
-  const publicFilters = { ...filters, sellerSlug: undefined, dealerSlug: undefined };
+  const publicFilters = {
+    ...filters,
+    q: filters.sort === "best_match" ? undefined : filters.q,
+    sellerSlug: undefined,
+    dealerSlug: undefined,
+  };
   const listings = page.listings.filter(
     (card) =>
       mobileListingAllowed(card) &&
@@ -158,6 +174,9 @@ export function mobileSearchPage<T extends ListingCardSummary>(
   return {
     ...page,
     listings,
-    incomplete: page.incomplete === true || listings.length !== page.listings.length,
+    incomplete:
+      page.incomplete === true ||
+      page.limitedResults === true ||
+      listings.length !== page.listings.length,
   };
 }

@@ -114,7 +114,7 @@ export type ClassifiedBrowseInput = RvSpecFilters & {
   firearmAccessoryType?: string | undefined;
   itemDetailKey?: string | undefined;
   itemDetailValue?: string | undefined;
-  sort?: "newest" | "price_low" | "price_high" | "mileage_low" | undefined;
+  sort?: "best_match" | "newest" | "price_low" | "price_high" | "mileage_low" | undefined;
   page?: number | undefined;
 };
 
@@ -253,7 +253,7 @@ export const normalizeClassifiedBrowseInput = (
   firearmAccessoryType: listedValue(input?.firearmAccessoryType, firearmAccessoryTypes, 80),
   itemDetailKey: text(input?.itemDetailKey, 60),
   itemDetailValue: text(input?.itemDetailValue, 200),
-  sort: (["newest", "price_low", "price_high", "mileage_low"] as const).includes(
+  sort: (["best_match", "newest", "price_low", "price_high", "mileage_low"] as const).includes(
     input?.sort as never,
   )
     ? input.sort

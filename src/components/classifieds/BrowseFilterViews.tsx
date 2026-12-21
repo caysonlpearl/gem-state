@@ -61,6 +61,7 @@ export type BrowseFilterResult = {
   page: number;
   pageSize: number;
   incomplete?: boolean;
+  bestMatchAvailable?: boolean;
   powersportsCatalog?: PowersportsCatalogOption[];
   rvCatalog?: RvCatalogOption[];
 };
@@ -2538,9 +2539,14 @@ export function VehicleResultsPage({
               Sort by
               <select
                 className="select-chevron h-9 rounded-lg border border-input bg-card pl-2 pr-7 text-[12px] text-foreground"
-                value={search.sort ?? "newest"}
+                value={
+                  search.sort === "best_match" && !result.bestMatchAvailable
+                    ? "newest"
+                    : (search.sort ?? "newest")
+                }
                 onChange={(event) => onApply({ sort: event.target.value as Sort })}
               >
+                {result.bestMatchAvailable && <option value="best_match">Best Match</option>}
                 <option value="newest">Newest first</option>
                 <option value="price_low">Lowest price</option>
                 <option value="price_high">Highest price</option>

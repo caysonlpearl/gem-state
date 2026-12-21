@@ -24,6 +24,12 @@ import { homeRecommendationRows } from "./home-shopping.ts";
 import { discoverySellerToken } from "./discovery-ranking.ts";
 import { mixMobileSaleFeed, mobileSaleScope, mobileSaleItem } from "./mobile-sale-feed.ts";
 import { matchesLandingCard } from "./landing-card-pool.ts";
+import { bestMatchCategories, rankBestMatch, supportsBestMatch } from "./best-match.ts";
+import {
+  bestMatchEnabled,
+  bestMatchStructuredFilter,
+  bestMatchTextFilter,
+} from "./best-match.server";
 import { mixPetSpecies } from "./pet-mix.ts";
 import { getPhotoStorageModule } from "./photo-storage-access";
 import { nativeListingCoverUrl } from "./listing-card-image";
@@ -255,6 +261,7 @@ export type ClassifiedBrowseResult = {
   pageSize: number;
   /** A bounded in-memory search omitted native rows; totals cover the pageable window only. */
   limitedResults?: boolean;
+  bestMatchAvailable?: boolean;
   powersportsCatalog?: PowersportsCatalogOption[];
   rvCatalog?: RvCatalogOption[];
 };
@@ -1763,7 +1770,11 @@ async function runBrowseClassifieds(
     }
     const client = publicServerClient();
     const page = data.page ?? 1;
-    const empty = { listings: [], total: 0, page, pageSize: pageSize };
+    const bestMatchAvailable =
+      !options.unfilteredCountOnly && bestMatchEnabled() && supportsBestMatch(data);
+    const bestMatch = bestMatchAvailable && data.sort === "best_match";
+    if (data.sort === "best_match" && !bestMatch) data = { ...data, sort: "newest" };
+    const empty = { listings: [], total: 0, page, pageSize, bestMatchAvailable };
     if (
       isInvertedRange(data.priceMin, data.priceMax) ||
       isInvertedRange(data.yearMin, data.yearMax) ||
@@ -1809,25 +1820,35 @@ async function runBrowseClassifieds(
         : data.powersportsOnly
           ? ["motorcycles", "powersports"]
           : groupSlugs;
-    const categorySlugs = data.mobileCatalog
-      ? (requestedCategorySlugs.length
-          ? requestedCategorySlugs
-          : classifiedCategories.map((c) => c.slug)
-        ).filter(
-          (slug) => slug !== "firearms" && (!saleFeed || !["jobs", "services"].includes(slug)),
-        )
-      : requestedCategorySlugs;
-    if (data.mobileCatalog && !categorySlugs.length) return empty;
+    const categorySlugs =
+      data.mobileCatalog || bestMatch
+        ? (requestedCategorySlugs.length
+            ? requestedCategorySlugs
+            : classifiedCategories.map((c) => c.slug)
+          ).filter(
+            (slug) =>
+              slug !== "firearms" &&
+              (!bestMatch || bestMatchCategories.some((category) => category === slug)) &&
+              (!saleFeed || !["jobs", "services"].includes(slug)),
+          )
+        : requestedCategorySlugs;
+    if ((data.mobileCatalog || bestMatch) && !categorySlugs.length) return empty;
     const scopedSelection = categorySlugs.length
       ? LISTING_SELECT.replace("categories(slug, name)", "categories!inner(slug, name)")
       : LISTING_SELECT;
     // The empty embeds allow a single, paginatable OR while returning the ordinary listing data.
+    const structuredMatch =
+      bestMatch && data.q && data.searchDescriptions !== false
+        ? bestMatchStructuredFilter(data)
+        : undefined;
     const selection = options.unfilteredCountOnly
       ? "id,products!inner(name,status),classified_listing_details!inner(listing_id)"
       : industrialVehicles
         ? scopedSelection +
           ", industrial_category:products(categories!inner()), industrial_details:classified_listing_details(), industrial_title:products(), commercial_details:classified_listing_details()"
-        : scopedSelection;
+        : structuredMatch
+          ? scopedSelection + ", match_text:products(), match_facts:classified_listing_details()"
+          : scopedSelection;
 
     let query = client
       .from("asks")
@@ -1874,15 +1895,20 @@ async function runBrowseClassifieds(
 
     if (categorySlugs.length) query = query.in("products.categories.slug", categorySlugs);
     if (data.q) {
-      const q = escapeFilterValue(data.q);
-      query = query.or(
+      const q = escapeFilterValue(bestMatch ? escapeLikeValue(data.q) : data.q);
+      const exact =
         data.searchDescriptions === false
           ? `name.ilike.%${q}%`
-          : `name.ilike.%${q}%,description.ilike.%${q}%`,
-        {
-          referencedTable: "products",
-        },
-      );
+          : `name.ilike.%${q}%,description.ilike.%${q}%`;
+      const lexical =
+        (bestMatch ? bestMatchTextFilter(data.q, data.searchDescriptions !== false) : undefined) ??
+        exact;
+      query = structuredMatch
+        ? query
+            .or(lexical, { referencedTable: "match_text" })
+            .or(structuredMatch, { referencedTable: "match_facts" })
+            .or("match_text.not.is.null,match_facts.not.is.null")
+        : query.or(lexical, { referencedTable: "products" });
     }
     // Regions match the way the landing pages derive them (saved region, else
     // the Idaho city's), so older listings saved as "ID" still count; like
@@ -2242,7 +2268,8 @@ async function runBrowseClassifieds(
         import("./dealer-feed.server"),
       ]),
     );
-    const includeAdzuna = !saleFeed && adzuna.canIncludeAdzuna(data);
+    const providerData = bestMatch ? { ...data, q: undefined } : data;
+    const includeAdzuna = !bestMatch && !saleFeed && adzuna.canIncludeAdzuna(data);
     const includeMashvisor = mashvisor.canIncludeMashvisor(data);
     const includeOpenWebNinja = openWebNinja.canIncludeOpenWebNinja(data);
     const openWebNinjaEnabled =
@@ -2251,12 +2278,15 @@ async function runBrowseClassifieds(
     const includeMarketCheck = marketCheck.canIncludeMarketCheck(data);
     const includeDealerFeed = dealerFeed.canIncludeDealerFeed(data);
     const includeRescueGroups =
-      rescueGroups.canIncludeRescueGroups(data) && rescueGroups.rescueGroupsConfigured();
+      !bestMatch &&
+      rescueGroups.canIncludeRescueGroups(data) &&
+      rescueGroups.rescueGroupsConfigured();
     const includeExternalHomes = includeMashvisor || includeOpenWebNinja;
     // Local businesses from the services directory follow members' service
     // listings, paged in the database rather than loaded all at once.
-    const includeDirectory = !saleFeed && directoryAdapter.canIncludeDirectory(data);
-    const includeMerchandise = !data.mobileCatalog && merchandise.canIncludeMerchandise(data);
+    const includeDirectory = !bestMatch && !saleFeed && directoryAdapter.canIncludeDirectory(data);
+    const includeMerchandise =
+      !bestMatch && !data.mobileCatalog && merchandise.canIncludeMerchandise(data);
     const from = (page - 1) * pageSize;
     // Pay units are deliberately normalized in `comparableJobPay` (hourly
     // annualized, salary/commission/contract kept in their stated units).
@@ -2267,6 +2297,7 @@ async function runBrowseClassifieds(
     const unitAwareJobSort =
       data.category === "jobs" && (data.sort === "price_low" || data.sort === "price_high");
     const mergeBeforePaging =
+      bestMatch ||
       options.mobileDiscovery ||
       options.readOnlyHome ||
       includeAdzuna ||
@@ -2280,7 +2311,9 @@ async function runBrowseClassifieds(
       data.radiusMiles != null ||
       Boolean(data.region);
     const useNativePrefix = publicNewestPrefix && mergeBeforePaging;
-    if (!data.sort || data.sort === "newest") {
+    if (bestMatch) {
+      query = query.order("created_at", { ascending: false });
+    } else if (!data.sort || data.sort === "newest") {
       query = useNativePrefix
         ? query.order("created_at", { ascending: false })
         : query.order("ranking_at", { ascending: false });
@@ -2288,9 +2321,11 @@ async function runBrowseClassifieds(
     // Deterministic tiebreaker so paging never repeats or skips a listing.
     query = query.order("id", { ascending: true });
     // Read only the prefix that could contribute to this page.
-    const nativeWindow = useNativePrefix
-      ? Math.min(CLASSIFIEDS_MERGE_READ_LIMIT, page * pageSize)
-      : CLASSIFIEDS_MERGE_READ_LIMIT;
+    const nativeWindow = bestMatch
+      ? 1_000
+      : useNativePrefix
+        ? Math.min(CLASSIFIEDS_MERGE_READ_LIMIT, page * pageSize)
+        : CLASSIFIEDS_MERGE_READ_LIMIT;
     const resultRange = mergeBeforePaging
       ? { from: 0, to: nativeWindow - 1 }
       : { from, to: from + pageSize - 1 };
@@ -2299,11 +2334,15 @@ async function runBrowseClassifieds(
     let jobsUnavailable = false;
     let providerUnavailable = false;
     function readOptionalSource<T>(stage: string, read: Promise<T>, fallback: T): Promise<T> {
-      if (!options.seoPage && (options.readOnlyProviders || data.sellerSlug || data.dealerSlug))
+      if (
+        !bestMatch &&
+        !options.seoPage &&
+        (options.readOnlyProviders || data.sellerSlug || data.dealerSlug)
+      )
         return read;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const bounded =
-        options.publicBrowse && !data.dealerSlug && !data.sellerSlug
+        (bestMatch || options.publicBrowse) && !data.dealerSlug && !data.sellerSlug
           ? Promise.race([
               read,
               new Promise<never>((_, reject) => {
@@ -2386,6 +2425,7 @@ async function runBrowseClassifieds(
         }
         if (
           !mergeBeforePaging ||
+          bestMatch ||
           (useNativePrefix && nativeWindow <= 1_000) ||
           options.readOnlyHome ||
           options.includeExactCount === false
@@ -2443,9 +2483,9 @@ async function runBrowseClassifieds(
       options.unfilteredCountOnly
         ? openWebNinja.openWebNinjaCards({ category: "other-real-estate", state: "ID" })
         : openWebNinjaEnabled
-          ? readOptionalSource("homes", openWebNinja.openWebNinjaCards(data), [])
+          ? readOptionalSource("homes", openWebNinja.openWebNinjaCards(providerData), [])
           : includeMashvisor
-            ? readOptionalSource("homes", mashvisor.mashvisorCards(data), [])
+            ? readOptionalSource("homes", mashvisor.mashvisorCards(providerData), [])
             : [],
       options.unfilteredCountOnly
         ? marketCheck.cachedRegionalMarketCheckCards().then(({ all }) => all)
@@ -2453,7 +2493,7 @@ async function runBrowseClassifieds(
           ? readOptionalSource(
               "vehicles",
               measure("vehicleRead", async () =>
-                marketCheck.marketCheckCards(data, {
+                marketCheck.marketCheckCards(providerData, {
                   preparedHomeCache: await preparedHomeCache,
                   cacheOnly:
                     options.publicBrowse || options.readOnlyHome || options.readOnlyProviders,
@@ -2492,7 +2532,7 @@ async function runBrowseClassifieds(
             "dealers",
             useDealerPrefix
               ? dealerFeed.dealerFeedBrowsePrefix(nativeWindow)
-              : dealerFeed.dealerFeedCards(data),
+              : dealerFeed.dealerFeedCards(providerData),
             noDealers,
           )
         : noDealers,
@@ -2646,9 +2686,33 @@ async function runBrowseClassifieds(
     const candidates = saleFeed
       ? [...new Map(matchingCandidates.map((card) => [card.id, card])).values()]
       : matchingCandidates;
-    const orderedListings = options.mobileDiscovery
-      ? mixMobileSaleFeed(candidates, options.preferredIds, from + resultLimit)
-      : candidates;
+    const orderedListings = bestMatch
+      ? await measure("bestMatch", () => {
+          const descriptions = new Map(
+            visibleRows.map((row) => {
+              const record = row as unknown as { id: string; products?: { description?: string } };
+              return [record.id, record.products?.description] as const;
+            }),
+          );
+          return rankBestMatch(
+            candidates.filter((card) =>
+              matchesLandingCard(
+                coverPathById.get(card.id)
+                  ? { ...card, imageUrl: coverPathById.get(card.id)! }
+                  : card,
+                providerData,
+              ),
+            ),
+            data,
+            {
+              description: (id) => descriptions.get(id),
+              hasPhoto: (id) => (coverPathById.get(id) ? true : undefined),
+            },
+          );
+        })
+      : options.mobileDiscovery
+        ? mixMobileSaleFeed(candidates, options.preferredIds, from + resultLimit)
+        : candidates;
     const nativePage = mergeBeforePaging
       ? orderedListings.slice(from, from + resultLimit)
       : orderedListings.slice(0, resultLimit);
@@ -2748,6 +2812,7 @@ async function runBrowseClassifieds(
           )
         : combinedListings,
       incomplete: incomplete || providerUnavailable,
+      bestMatchAvailable,
       // Only advertise cards that can actually be reached. In-memory filters
       // and merged ranking cannot page native rows outside the fixed window.
       // The directory remains independently database-paged after that window.
