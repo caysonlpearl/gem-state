@@ -201,6 +201,7 @@ function harness({
       canIncludeMerchandise: () => includes.has("avantlink"),
       merchandiseCards: async () => ({ cards: await cards("avantlink")(), limited: false }),
       canIncludeEverydayMerchandise,
+      canReadMerchandisePrefix: () => false,
       everydayMerchandiseCards: async () => [],
       mergeMerchandiseCards,
     },

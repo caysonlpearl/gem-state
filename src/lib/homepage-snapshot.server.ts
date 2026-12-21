@@ -161,9 +161,14 @@ const shared = createHomepageSnapshotCache(
     (await import("./homepage-snapshot-build.server")).buildHomepageSnapshot(previous),
 );
 
+// The lead and the main homepage rows read the same snapshot during SSR.
+const pendingVisibility = new WeakMap<HomepageSnapshot, Promise<HomepageSnapshot>>();
+
 export const readHomepageSnapshot = async () => {
   const snapshot = await shared.read();
-  return filterDealerHomepageHolds(snapshot, async (ids) => {
+  const pending = pendingVisibility.get(snapshot);
+  if (pending) return pending;
+  const checked = filterDealerHomepageHolds(snapshot, async (ids) => {
     const { publicServerClient } = await import("./supabase-public.server");
     const { data, error } = await (publicServerClient() as any)
       .rpc("suppressed_dealer_listing_ids", { _ids: ids })
@@ -171,6 +176,8 @@ export const readHomepageSnapshot = async () => {
       .retry(false);
     if (error || !Array.isArray(data)) throw Error("Dealer visibility could not be checked.");
     return data as string[];
-  });
+  }).finally(() => pendingVisibility.delete(snapshot));
+  pendingVisibility.set(snapshot, checked);
+  return checked;
 };
 export const refreshHomepageSnapshot = (force = false) => shared.refresh(force);

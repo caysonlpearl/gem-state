@@ -216,6 +216,46 @@ export async function everydayMerchandiseCards(data: ClassifiedBrowseInput, inje
   return cards.filter(isOrdinaryRetailProduct);
 }
 
+/** A database-ordered prefix is enough for newest-first browse. Filters that
+ * depend on normalized details still use the full matching candidate set. */
+export function canReadMerchandisePrefix(data: ClassifiedBrowseInput) {
+  return (
+    data.category !== "firearms" &&
+    !data.hasPhotos &&
+    (!data.itemDetailKey || !data.itemDetailValue) &&
+    !firearmFilters.some((key) => present(data[key as keyof ClassifiedBrowseInput]))
+  );
+}
+
+export async function browseMerchandisePrefix(
+  data: ClassifiedBrowseInput,
+  limit: number,
+  injectedDb?: any,
+): Promise<{ cards: ClassifiedCard[]; limited: boolean; total: number }> {
+  const db = injectedDb ?? (await import("@/integrations/supabase/client.server")).supabaseAdmin;
+  const { data: result, error } = await withCatalogReadDeadline<any>(
+    db.rpc("browse_merchandise_prefix", {
+      p_limit: limit,
+      p_category: data.category ?? null,
+      p_term_pattern: data.q ? `%${data.q.replace(/[\\%_]/g, "\\$&")}%` : null,
+      p_min_cents: data.priceMin == null ? null : Math.round(data.priceMin * 100),
+      p_max_cents: data.priceMax == null ? null : Math.round(data.priceMax * 100),
+      p_ordinary_scopes: canIncludeEverydayMerchandise(data) ? RETAIL_PRODUCT_SCOPES : [],
+    }),
+    1_750,
+  );
+  if (error || !Array.isArray(result?.rows) || typeof result?.total !== "number")
+    throw new Error("Retail listings could not be read.");
+  const cards = result.rows.map(
+    (row: { id: string; first_seen_at: string; source_refreshed_at: string; raw: unknown }) => {
+      const product = normalizeMerchandise(row.raw);
+      if (!product || product.id !== row.id) throw new Error("Retail listing could not be read.");
+      return merchandiseCard(product, row);
+    },
+  );
+  return { cards, limited: result.limited === true, total: result.total };
+}
+
 export function mergeMerchandiseCards(browse: ClassifiedCard[], everyday: ClassifiedCard[]) {
   const existing = new Set(browse.map((card) => card.id));
   return [...browse, ...everyday.filter((card) => !existing.has(card.id))];

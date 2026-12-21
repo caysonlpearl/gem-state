@@ -152,10 +152,7 @@ export default {
       );
       // Preview is embedded by the editing host. Restrict framing on the
       // published marketplace without disabling the editor's preview.
-      if (
-        !hostPolicy.preview &&
-        normalized.headers.get("content-type")?.includes("text/html")
-      ) {
+      if (!hostPolicy.preview && normalized.headers.get("content-type")?.includes("text/html")) {
         if (!normalized.headers.has("content-security-policy"))
           normalized.headers.set(
             "Content-Security-Policy",
@@ -171,9 +168,12 @@ export default {
       }
       if (hostPolicy.preview) normalized.headers.set("X-Robots-Tag", "noindex, nofollow");
       if (cacheKey && normalized.status === 200) {
-        const save = homepageDocumentCache.store(cache, cacheKey, normalized.clone()).catch(() => null);
+        const save = homepageDocumentCache
+          .store(cache, cacheKey, normalized.clone())
+          .catch(() => null);
         if (background) background(save);
-        else await save;
+        // The response clone reads alongside the outgoing stream on hosts
+        // without waitUntil. A cache miss should never buffer the guest page.
       }
       return normalized;
     } catch (error) {
