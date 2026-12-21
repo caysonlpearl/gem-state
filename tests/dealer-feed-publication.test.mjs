@@ -160,6 +160,10 @@ test("public RPC requires authorization and exposes only safe current eligible i
       new URL("../supabase/migrations/20261221164000_build_only_visible_dealer_cards.sql", import.meta.url),
       "utf8",
     ));
+    await db.exec(await readFile(
+      new URL("../supabase/migrations/20261221181000_compact_dealer_browse_catalog.sql", import.meta.url),
+      "utf8",
+    ));
     assert.equal(
       (await db.query("SELECT name FROM categories WHERE slug='boats'")).rows[0].name,
       "Boats & Marine",
@@ -220,6 +224,7 @@ test("public RPC requires authorization and exposes only safe current eligible i
       `INSERT INTO dealer_feed_publications(source_id,slug,display_name,website,city,state,authorized_by,authorization_reference,enabled) VALUES ($1,'authorized-dealer','Authorized Dealer','https://dealer.example','Twin Falls','ID',$2,'Private written approval reference',true)`,
       [source, id],
     );
+    await db.query("UPDATE dealer_inventory_records SET description='Detail page description' WHERE id=$1", [rec]);
     let data = await read();
     assert.equal(data.vehicles.length, 1);
     assert.equal(data.vehicles[0].photos.length, 1);
@@ -228,6 +233,16 @@ test("public RPC requires authorization and exposes only safe current eligible i
     const serverResult = (await db.query("SELECT browse_dealer_inventory_prefix(24) AS data")).rows[0].data;
     assert.equal(serverResult.total, 1);
     assert.deepEqual(serverResult.vehicles, data.vehicles);
+    assert.equal(serverResult.vehicles[0].description, "Detail page description");
+    const compact = (await db.query(
+      "SELECT browse_dealer_inventory_prefix(5000,false) AS data",
+    )).rows[0].data;
+    assert.deepEqual(compact, {
+      ...serverResult,
+      vehicles: serverResult.vehicles.map((row) => ({ ...row, description: null })),
+    });
+    await db.exec("RESET ROLE; SET ROLE anon");
+    await assert.rejects(db.query("SELECT browse_dealer_inventory_prefix(5000,false)"), /permission denied/);
     await db.exec("RESET ROLE");
     for (const [url, expected] of [
       [

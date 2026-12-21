@@ -94,23 +94,38 @@ function cards(feed: Feed, data: ClassifiedBrowseInput): ClassifiedCard[] {
     ];
   });
 }
-export async function dealerFeedCards(data: ClassifiedBrowseInput) {
+export async function dealerFeedCards(data: ClassifiedBrowseInput, browseSummaries = false) {
   if (!canIncludeDealerFeed(data)) return { cards: [], dealers: [], rvCatalogCards: [] };
   const feed = data.dealerSlug
     ? await readFeed(data.dealerSlug)
-    : await shortCache("public-dealer-inventory", 60_000, () => readFeed());
+    : browseSummaries
+      ? await shortCache("public-dealer-browse-catalog", 60_000, async () => {
+          const { data, error } = await readBrowseProjection(5_000, false);
+          // During schema rollout only, keep the existing public feed readable.
+          if (error?.code === "PGRST202") return readFeed();
+          if (error || !data) throw new Error("Dealer inventory could not be read.");
+          return data;
+        })
+      : await shortCache("public-dealer-inventory", 60_000, () => readFeed());
   return {
     cards: cards(feed, data),
     dealers: feed.dealers,
     rvCatalogCards: data.category === "rvs-campers" ? cards(feed, { category: "rvs-campers" }) : [],
   };
 }
-export async function dealerFeedBrowsePrefix(limit: number) {
+async function readBrowseProjection(limit: number, includeDescription = true) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data, error } = await withCatalogReadDeadline<{
+  return withCatalogReadDeadline<{
     data: (Feed & { total: number }) | null;
-    error: unknown;
-  }>((supabaseAdmin as any).rpc("browse_dealer_inventory_prefix", { p_limit: limit }), 1_750);
+    error: { code?: string } | null;
+  }>((supabaseAdmin as any).rpc("browse_dealer_inventory_prefix", {
+    p_limit: limit,
+    ...(includeDescription ? {} : { p_include_description: false }),
+  }), 1_750);
+}
+
+export async function dealerFeedBrowsePrefix(limit: number) {
+  const { data, error } = await readBrowseProjection(limit);
   if (error || !data || !Array.isArray(data.vehicles) || !Array.isArray(data.dealers))
     throw new Error("Dealer inventory could not be read.");
   const page = cards(data, {});
