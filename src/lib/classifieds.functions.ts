@@ -2305,6 +2305,14 @@ async function runBrowseClassifieds(
         })
         .finally(() => clearTimeout(timer));
     }
+    const useMerchandisePrefix =
+      includeMerchandise &&
+      (useNativePrefix || options.unfilteredCountOnly) &&
+      merchandise.canReadMerchandisePrefix(data);
+    const noMerchandise: { cards: ClassifiedCard[]; limited: boolean; total?: number } = {
+      cards: [],
+      limited: false,
+    };
     const [
       native,
       jobCards,
@@ -2399,9 +2407,17 @@ async function runBrowseClassifieds(
           )
         : [],
       includeMerchandise
-        ? readOptionalSource(merchandise.merchandiseCards(data), { cards: [], limited: false })
-        : { cards: [], limited: false },
-      includeMerchandise && merchandise.canIncludeEverydayMerchandise(data)
+        ? readOptionalSource<typeof noMerchandise>(
+            useMerchandisePrefix
+              ? merchandise.browseMerchandisePrefix(
+                  data,
+                  options.unfilteredCountOnly ? 0 : nativeWindow,
+                )
+              : merchandise.merchandiseCards(data),
+            noMerchandise,
+          )
+        : noMerchandise,
+      includeMerchandise && !useMerchandisePrefix && merchandise.canIncludeEverydayMerchandise(data)
         ? readOptionalSource(merchandise.everydayMerchandiseCards(data), [])
         : [],
       includeDealerFeed
@@ -2442,6 +2458,12 @@ async function runBrowseClassifieds(
         .mergeMerchandiseCards(merchandiseResult.cards, everydayMerchandise)
         .filter(matchesRegion),
     ];
+    // Unreturned retailer rows still count toward pagination. They cannot
+    // outrank the complete prefix for this page.
+    const remainingMerchandise =
+      merchandiseResult.total == null
+        ? 0
+        : merchandiseResult.total - merchandiseResult.cards.length;
     const incomplete = Boolean(error) || jobsUnavailable || providerUnavailable;
     const limitedResults =
       merchandiseResult.limited ||
@@ -2452,7 +2474,8 @@ async function runBrowseClassifieds(
         ...empty,
         total:
           (mergeBeforePaging ? Math.min(count ?? 0, CLASSIFIEDS_MERGE_READ_LIMIT) : (count ?? 0)) +
-          externalListings.length,
+          externalListings.length +
+          remainingMerchandise,
         incomplete: incomplete || count == null,
         limitedResults,
       };
@@ -2562,6 +2585,7 @@ async function runBrowseClassifieds(
       : orderedListings.slice(0, resultLimit);
     const orderedTotal =
       orderedListings.length +
+      remainingMerchandise +
       (useNativePrefix
         ? Math.max(
             0,

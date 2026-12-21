@@ -3,7 +3,11 @@ import { ImageBroken } from "@phosphor-icons/react";
 
 /** Retains the photo's footprint through loading, cached loads, and failures. */
 export const PhotoImage = forwardRef<HTMLImageElement, ImgHTMLAttributes<HTMLImageElement>>(
-  function PhotoImage({ className = "", onLoad, onError, src, ...props }, forwarded) {
+  function PhotoImage(
+    { className = "", fetchPriority, onLoad, onError, src, ...props },
+    forwarded,
+  ) {
+    const priority = fetchPriority === "high";
     // SSR images remain visible without JavaScript; fade is a client enhancement.
     const [hydrated, setHydrated] = useState(false);
     useEffect(() => setHydrated(true), []);
@@ -12,6 +16,7 @@ export const PhotoImage = forwardRef<HTMLImageElement, ImgHTMLAttributes<HTMLIma
       status: "loading",
     });
     const status = state.src === src ? state.status : "loading";
+    const visible = status === "ready" || (status === "loading" && (priority || !hydrated));
     const ref = useCallback(
       (image: HTMLImageElement | null) => {
         if (typeof forwarded === "function") forwarded(image);
@@ -42,9 +47,10 @@ export const PhotoImage = forwardRef<HTMLImageElement, ImgHTMLAttributes<HTMLIma
         )}
         <img
           {...props}
+          fetchPriority={fetchPriority}
           src={src}
           ref={ref}
-          className={`relative ${className} transition-opacity duration-200 motion-reduce:transition-none ${status === "ready" || (!hydrated && status !== "error") ? "opacity-100" : "opacity-0"}`}
+          className={`relative ${className} ${priority ? "" : "transition-opacity duration-200 motion-reduce:transition-none"} ${visible ? "opacity-100" : "opacity-0"}`}
           onLoad={(event) => {
             setState({ src, status: "ready" });
             onLoad?.(event);
