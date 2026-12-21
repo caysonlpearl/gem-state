@@ -603,7 +603,7 @@ function Browse() {
       Object.entries({
         ...search,
         ...patch,
-        page: undefined,
+        page: patch.page,
         ...(Object.prototype.hasOwnProperty.call(patch, "category") &&
         patch.category !== search.category
           ? { itemDetailKey: undefined, itemDetailValue: undefined }

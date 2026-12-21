@@ -224,6 +224,11 @@ test("public RPC requires authorization and exposes only safe current eligible i
     assert.equal(data.vehicles.length, 1);
     assert.equal(data.vehicles[0].photos.length, 1);
     assert.equal(data.vehicles[0].source_url, "https://dealer.example/inventory/car");
+    await db.exec("SET ROLE service_role");
+    const serverResult = (await db.query("SELECT browse_dealer_inventory_prefix(24) AS data")).rows[0].data;
+    assert.equal(serverResult.total, 1);
+    assert.deepEqual(serverResult.vehicles, data.vehicles);
+    await db.exec("RESET ROLE");
     for (const [url, expected] of [
       [
         "https://dealer.example/vehicle-details/car-1?token=private",

@@ -4,7 +4,9 @@ begin;
 -- Use the same publication predicates as read_published_dealer_inventory.
 create or replace function public.browse_dealer_inventory_prefix(p_limit integer)
 returns jsonb
-language sql stable security invoker set search_path = '' as $$
+-- Only the server may invoke this projection. Its owner supplies the limited
+-- auth.users lookups already used by the published dealer feed.
+language sql stable security definer set search_path = '' as $$
   WITH dealers AS (
     SELECT p.source_id, p.slug, coalesce(d.display_name,p.display_name) display_name,
       coalesce(d.website,p.website) website,coalesce(d.phone,p.phone) phone,coalesce(d.address_line1,p.address_line1) address_line1,

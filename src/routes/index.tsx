@@ -1081,7 +1081,7 @@ function HomepageListingRow({
     <MarketplaceListingSection
       eyebrow={eyebrow}
       title={title}
-      className={className}
+      className={`[content-visibility:auto] [contain-intrinsic-block-size:auto_320px] sm:[contain-intrinsic-block-size:auto_360px] ${className ?? ""}`}
       action={
         <Link to="/browse" search={search} className={seeAll}>
           {action} <ArrowRight size={12} />
