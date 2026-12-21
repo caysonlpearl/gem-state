@@ -241,6 +241,7 @@ function RootComponent() {
               <SiteHeader />
             </>
           )}
+          <ShoppingExperience />
           {isNavigating && (
             <div
               role="progressbar"
@@ -262,7 +263,6 @@ function RootComponent() {
           )}
         </div>
         <Toaster />
-        <ShoppingExperience />
       </WebsiteComparison>
     </QueryClientProvider>
   );
