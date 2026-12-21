@@ -1,8 +1,15 @@
 import { bestMatchIntent } from "./best-match.ts";
+import { readHumanBestMatchModel } from "./best-match-human-model.ts";
 import { serverEnv } from "./runtime-env.server.ts";
 
 export function bestMatchEnabled() {
   return serverEnv("BLUEBIRD_BEST_MATCH_ENABLED").toLowerCase() !== "false";
+}
+
+/** Promotion requires its own switch and a held-out, release-gated artifact. */
+export function bestMatchHumanModel() {
+  if (serverEnv("BLUEBIRD_BEST_MATCH_HUMAN_ENABLED") !== "true") return undefined;
+  return readHumanBestMatchModel(serverEnv("BLUEBIRD_BEST_MATCH_HUMAN_MODEL"));
 }
 
 /** One bounded read of the union of keyword and concept matches. Category,

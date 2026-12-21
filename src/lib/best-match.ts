@@ -137,7 +137,7 @@ export function bestMatchCandidateAllowed(card: Candidate, description?: string)
   );
 }
 
-function structuredText(card: Candidate) {
+function structuredText(card: Pick<Candidate, "vehicle" | "home" | "city" | "itemDetails">) {
   if (card.vehicle) {
     const { make, model, year, trim, bodyStyle, drivetrain, fuelType, vin } = card.vehicle;
     return normalize([make, model, year, trim, bodyStyle, drivetrain, fuelType, vin].join(" "));
@@ -161,6 +161,88 @@ function newest<T extends Candidate>(a: T, b: T) {
     (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0) ||
     a.id.localeCompare(b.id)
   );
+}
+
+export const BEST_MATCH_JUDGMENT_FEATURES = [
+  "phrase",
+  "titleCoverage",
+  "titleConcept",
+  "factCoverage",
+  "factConcept",
+  "distance",
+  "freshness",
+  "listedPrice",
+  "accessoryMatch",
+  "baselinePosition",
+] as const;
+export const BEST_MATCH_JUDGMENT_WINDOW = 10;
+export const BEST_MATCH_RATING_DOMAINS = ["vehicles", "homes", "items"] as const;
+export type BestMatchRatingDomain = (typeof BEST_MATCH_RATING_DOMAINS)[number];
+export type BestMatchJudgmentCard = Pick<
+  Candidate,
+  "title" | "categorySlug" | "city" | "state" | "createdAt" | "priceCents" | "vehicle" | "home"
+>;
+
+export function bestMatchRatingDomain(category: string | null): BestMatchRatingDomain | null {
+  if (!category || !eligibleCategories.has(category)) return null;
+  if (category === "other-real-estate") return "homes";
+  if (category === "auto-parts") return "items";
+  return classifiedCategories.some((row) => row.slug === category && row.group === "motors")
+    ? "vehicles"
+    : "items";
+}
+
+/** Only fields available in both public search snapshots and the live catalog.
+ * Seller IDs, raw descriptions, contact details and viewer data are excluded. */
+export function bestMatchJudgmentFeatures(
+  card: BestMatchJudgmentCard,
+  input: ClassifiedBrowseInput,
+  position: number,
+  asOf: number,
+): number[] {
+  const intent = bestMatchIntent(input.q);
+  const title = normalize(card.title);
+  const facts = structuredText({
+    ...card,
+    // The public feature contract excludes VIN and arbitrary item detail text.
+    vehicle: card.vehicle && { ...card.vehicle, vin: null },
+  });
+  const evidenceFields = input.searchDescriptions === false ? "" : facts;
+  const signals = evidence(title, evidenceFields, "", intent);
+  const terms = Math.max(1, intent.terms.length);
+  const hasQuery = intent.terms.length > 0;
+  const center =
+    input.latitude != null && input.longitude != null
+      ? [input.latitude, input.longitude]
+      : classifiedCoordinatesForCity(input.city, input.state);
+  const point = center ? classifiedCoordinatesForCity(card.city, card.state) : undefined;
+  const distance =
+    center && point ? classifiedDistanceMiles(center[0]!, center[1]!, point[0], point[1]) : null;
+  const age = Math.max(
+    0,
+    (Math.floor(asOf / dayMs) * dayMs - (Date.parse(card.createdAt) || 0)) / dayMs,
+  );
+  const accessoryMatch =
+    hasQuery &&
+    !card.vehicle &&
+    !card.home &&
+    ![...intent.phrase.matchAll(accessories)].length &&
+    signals.titleMatch &&
+    [...title.split(/ with | includes? | featuring /, 1)[0]!.matchAll(accessories)].some(
+      ([word]) => !contains(intent.phrase, word),
+    );
+  return [
+    Number(signals.phraseMatch),
+    signals.titleHits / terms,
+    Number(hasQuery && signals.titleMatch),
+    signals.structuredHits / terms,
+    Number(hasQuery && signals.structuredMatch),
+    distance == null ? 0 : 1 / (1 + distance / 20),
+    Math.exp(-age / 21),
+    Number(card.priceCents > 0),
+    Number(accessoryMatch),
+    Math.max(0, 1 - position / (BEST_MATCH_JUDGMENT_WINDOW - 1)),
+  ];
 }
 
 type RankContext = {

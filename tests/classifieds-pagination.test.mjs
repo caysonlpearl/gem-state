@@ -1,3 +1,4 @@
+import { rerankHumanBestMatch } from "../src/lib/best-match-human-model.ts";
 import { bestMatchCategories, rankBestMatch, supportsBestMatch } from "../src/lib/best-match.ts";
 import { bestMatchEnabled, bestMatchStructuredFilter, bestMatchTextFilter } from "../src/lib/best-match.server.ts";
 import { mobileSaleScope, mixMobileSaleFeed, mobileSaleItem } from "../src/lib/mobile-sale-feed.ts";
@@ -247,6 +248,8 @@ function harness({
     bestMatchStructuredFilter,
     bestMatchTextFilter,
     rankBestMatch,
+    rerankHumanBestMatch,
+    bestMatchHumanModel: () => undefined,
     supportsBestMatch,
     console,
     AbortSignal,

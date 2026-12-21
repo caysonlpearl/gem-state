@@ -459,6 +459,7 @@ export const handleMobileRequest = createMobileHandler(async (request, path) => 
         // Public shopping remains available when history/permissions are unavailable.
       }
     }
+    let appliedBestMatch = BEST_MATCH_MODEL;
     let page;
     try {
       page = mobileSearchPage(
@@ -467,6 +468,7 @@ export const handleMobileRequest = createMobileHandler(async (request, path) => 
         ).loadMobileBrowseInventory(filters, preferredIds),
         filters,
       );
+      appliedBestMatch = page.bestMatchModel ?? BEST_MATCH_MODEL;
     } catch {
       feedModel = "category-mix-v1";
       page = mobileCachedSearch(
@@ -476,7 +478,7 @@ export const handleMobileRequest = createMobileHandler(async (request, path) => 
     }
     return {
       ...(bestMatch
-        ? { feedModel: BEST_MATCH_MODEL }
+        ? { feedModel: appliedBestMatch }
         : !filters.sort && mobileSaleScope(filters)
           ? { feedModel }
           : {}),
