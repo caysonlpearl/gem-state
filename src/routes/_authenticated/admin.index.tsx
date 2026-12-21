@@ -1,5 +1,7 @@
 import { useEffect } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMutation } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import {
   Car,
   ShieldCheck,
@@ -13,6 +15,7 @@ import {
 
 import { brand } from "@/config/brand";
 import { trackEvent } from "@/lib/analytics";
+import { getPaymentEnvironmentReadiness } from "@/lib/stripe-marketplace.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
   head: () => ({
@@ -196,6 +199,9 @@ function AdminNavigation() {
 }
 
 function AdminPage() {
+  const checkPaymentMode = useServerFn(getPaymentEnvironmentReadiness);
+  const paymentMode = useMutation({ mutationFn: () => checkPaymentMode() });
+
   useEffect(() => {
     void trackEvent("pilot_console_viewed", {});
   }, []);
@@ -209,6 +215,20 @@ function AdminPage() {
         </p>
       </header>
       <AdminNavigation />
+      <section aria-labelledby="payments-heading" className="rounded-xl border border-border bg-card p-4">
+        <h2 id="payments-heading" className="text-sm font-semibold">Stripe payment environment</h2>
+        <button
+          type="button"
+          className="mt-3 rounded-lg border border-input px-3 py-2 text-sm font-medium"
+          disabled={paymentMode.isPending}
+          onClick={() => paymentMode.mutate()}
+        >
+          {paymentMode.isPending ? "Checking…" : "Check payment mode"}
+        </button>
+        <p role="status" className="mt-2 text-xs text-muted-foreground">
+          {paymentMode.isError ? "The payment mode could not be verified." : paymentMode.data?.message}
+        </p>
+      </section>
     </div>
   );
 }

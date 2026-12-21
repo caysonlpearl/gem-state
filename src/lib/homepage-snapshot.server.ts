@@ -161,23 +161,42 @@ const shared = createHomepageSnapshotCache(
     (await import("./homepage-snapshot-build.server")).buildHomepageSnapshot(previous),
 );
 
-// The lead and the main homepage rows read the same snapshot during SSR.
-const pendingVisibility = new WeakMap<HomepageSnapshot, Promise<HomepageSnapshot>>();
-
-export const readHomepageSnapshot = async () => {
-  const snapshot = await shared.read();
-  const pending = pendingVisibility.get(snapshot);
-  if (pending) return pending;
-  const checked = filterDealerHomepageHolds(snapshot, async (ids) => {
-    const { publicServerClient } = await import("./supabase-public.server");
-    const { data, error } = await (publicServerClient() as any)
-      .rpc("suppressed_dealer_listing_ids", { _ids: ids })
-      .abortSignal(AbortSignal.timeout(2500))
+async function readHomepageDealerHolds(): Promise<Set<string> | null> {
+  try {
+    const { createSupabaseAdminClient } = await import("@/integrations/supabase/client.server");
+    const { data, error } = await (createSupabaseAdminClient(AbortSignal.timeout(750)) as any)
+      .rpc("homepage_dealer_hold_ids")
       .retry(false);
-    if (error || !Array.isArray(data)) throw Error("Dealer visibility could not be checked.");
-    return data as string[];
-  }).finally(() => pendingVisibility.delete(snapshot));
-  pendingVisibility.set(snapshot, checked);
-  return checked;
-};
+    if (error || !Array.isArray(data) || data.some((id) => typeof id !== "string")) return null;
+    return new Set(data);
+  } catch {
+    return null;
+  }
+}
+
+// The lead and the other homepage rows share one in-flight read, even when
+// storage and Postgres are cold. An unavailable fast read falls back to the
+// existing card-scoped visibility check.
+let pendingVisibility: Promise<HomepageSnapshot> | undefined;
+
+export function readHomepageSnapshot() {
+  if (pendingVisibility) return pendingVisibility;
+  pendingVisibility = Promise.all([shared.read(), readHomepageDealerHolds()])
+    .then(([snapshot, holds]) =>
+      filterDealerHomepageHolds(snapshot, async (ids) => {
+        if (holds) return ids.filter((id) => holds.has(id));
+        const { publicServerClient } = await import("./supabase-public.server");
+        const { data, error } = await (publicServerClient() as any)
+          .rpc("suppressed_dealer_listing_ids", { _ids: ids })
+          .abortSignal(AbortSignal.timeout(2500))
+          .retry(false);
+        if (error || !Array.isArray(data)) throw new Error("Dealer visibility could not be checked.");
+        return data as string[];
+      }),
+    )
+    .finally(() => {
+      pendingVisibility = undefined;
+    });
+  return pendingVisibility;
+}
 export const refreshHomepageSnapshot = (force = false) => shared.refresh(force);
