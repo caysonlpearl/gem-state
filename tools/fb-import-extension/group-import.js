@@ -269,6 +269,7 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
   });
   const details = new Map(resume?.details);
   const blockedSites = new Map();
+  let reader;
   if (resume) {
     run.groups = last.groups.filter((group) => group.complete);
     run.staged = last.staged;
@@ -357,7 +358,7 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
     if (jobs.length) {
       let checked = 0;
       await readListingJobs(jobs, {
-        concurrency: 1,
+        readerWindow: reader,
         blockedSites,
         onItemDone() {
           updateImportRun({ done: ++checked, total: jobs.length });
@@ -450,7 +451,6 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
     }
     checkpoint(journal);
   });
-  let reader;
   try {
     reader = await chrome.windows.create({
       url: "about:blank",

@@ -129,6 +129,39 @@ test("one import reads each listing once through exactly two reusable windows, a
   assert.equal(new Set(h.seen).size, 9);
   assert.deepEqual(h.stats(), { open: 0, maxOpen: 2, maxActive: 2, creates: 2 });
 });
+test("a group detail batch uses its discovery window alongside one additional reader", async () => {
+  const h = harness();
+  const readerWindow = await h.context.chrome.windows.create();
+  const input = jobs.map((job) => ({ ...job, item: { ...job.item } }));
+  await h.context.readListingJobs(input, { readerWindow });
+  assert.equal(h.seen.length, input.length);
+  assert.equal(new Set(h.seen).size, input.length);
+  assert.deepEqual(h.stats(), { open: 1, maxOpen: 2, maxActive: 2, creates: 2 });
+});
+
+test("both group readers stop opening listings when either sees a Facebook rate limit", async () => {
+  const h = harness();
+  const readerWindow = await h.context.chrome.windows.create();
+  const navigate = h.context.chrome.tabs.update;
+  const navigations = [];
+  h.context.chrome.tabs.update = async (id, { url }) => {
+    navigations.push(url);
+    return navigate(id, { url });
+  };
+  const input = jobs.map((job) => ({
+    ...job,
+    item: { ...job.item },
+    siteName: "Facebook",
+    sourceAccessCheck: async (tabId) => (tabId === readerWindow.tabs[0].id ? "rate_limited" : null),
+  }));
+  const blockedSites = new Map();
+  await h.context.readListingJobs(input, { readerWindow, blockedSites });
+  assert.equal(blockedSites.get("Facebook"), "rate_limited");
+  assert.ok(navigations.length <= 2);
+  assert.ok(input.slice(2).every(({ item }) => item.unreadableReason === "rate_limited"));
+  assert.equal(h.stats().open, 1);
+});
+
 test("a reader-window creation failure waits for the surviving worker and leaves no background run", async () => {
   const h = harness({ failCreate: true });
   const input = jobs.map((j) => ({ ...j, item: { ...j.item } }));
