@@ -54,37 +54,48 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
-// Pages are fully server-rendered, so the ~50 module preloads only need to
-// arrive in time to make the page interactive. At their default high
-// priority they compete with the CSS and fonts the first paint needs, which
-// on slow phones delays it by about a second. Marking them low priority lets
-// the page paint first and hydrate right after.
 const MODULE_PRELOAD = '<link rel="modulepreload"';
 const MODULE_PRELOAD_LOW = '<link rel="modulepreload" fetchpriority="low"';
+const MODULE_PRELOAD_TAG = /<link rel="modulepreload"[^>]*>/g;
 
-function lowerModulePreloadPriority(response: Response): Response {
+// The homepage already renders its first screen on the server. Let CSS
+// and its lead image get bandwidth before the module graph. The bootstrap
+// script still loads normally and discovers its own dependencies.
+function prioritizeDocumentResources(response: Response, isHomepage: boolean): Response {
   const contentType = response.headers.get("content-type") ?? "";
   if (!response.body || !contentType.includes("text/html")) return response;
 
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
-  // A tag can be split across chunks; hold back a tail shorter than the
-  // pattern so it is matched once the next chunk arrives.
+  const rewrite = isHomepage
+    ? (html: string) => html.replace(MODULE_PRELOAD_TAG, "")
+    : (html: string) => html.replaceAll(MODULE_PRELOAD, MODULE_PRELOAD_LOW);
   let carry = "";
-  const keep = MODULE_PRELOAD.length - 1;
   const body = response.body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
-        const text = (carry + decoder.decode(chunk, { stream: true })).replaceAll(
-          MODULE_PRELOAD,
-          MODULE_PRELOAD_LOW,
-        );
-        carry = text.slice(-keep);
-        controller.enqueue(encoder.encode(text.slice(0, -keep)));
+        const html = carry + decoder.decode(chunk, { stream: true });
+        const lastTagStart = html.lastIndexOf("<");
+        const tail = lastTagStart < 0 ? "" : html.slice(lastTagStart);
+        // Keep an unfinished modulepreload tag until we can rewrite it as
+        // a unit. Stream all other HTML as soon as it arrives.
+        if (
+          tail &&
+          (MODULE_PRELOAD.startsWith(tail) ||
+            (tail.startsWith(MODULE_PRELOAD) && !tail.includes(">")))
+        ) {
+          carry = tail;
+          if (lastTagStart > 0) {
+            controller.enqueue(encoder.encode(rewrite(html.slice(0, lastTagStart))));
+          }
+        } else {
+          carry = "";
+          if (html) controller.enqueue(encoder.encode(rewrite(html)));
+        }
       },
       flush(controller) {
-        const text = (carry + decoder.decode()).replaceAll(MODULE_PRELOAD, MODULE_PRELOAD_LOW);
-        controller.enqueue(encoder.encode(text));
+        const html = carry + decoder.decode();
+        if (html) controller.enqueue(encoder.encode(rewrite(html)));
       },
     }),
   );
@@ -142,8 +153,9 @@ export default {
           })(),
         );
       const renderMs = performance.now() - renderStarted;
-      const normalized = lowerModulePreloadPriority(
+      const normalized = prioritizeDocumentResources(
         await normalizeCatastrophicSsrResponse(response),
+        url.pathname === "/" && !hostPolicy.preview && response.status === 200,
       );
       // Numeric timings only: no queries, user IDs, headers or credentials.
       normalized.headers.append(

@@ -350,6 +350,8 @@ function Home() {
       <HomeCategoryShortcuts />
       <MarketplaceHero items={headlineItems} rotated={headlineRotated} headingRef={headlineRef}>
         <form
+          action="/browse"
+          method="get"
           className="floating-card mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-1.5 border border-brand-blue/15 ring-1 ring-brand-warm/10 p-1.5 sm:mt-5 sm:gap-2 sm:p-2 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_auto] sm:p-3"
           onSubmit={(event) => {
             event.preventDefault();
@@ -366,6 +368,7 @@ function Home() {
               onValueChange={setTerm}
               onSearch={submitSearch}
               onCategory={(slug) => submitSearch("", slug)}
+              name="q"
               placeholder="Search listings"
               aria-label="Search listings"
               className="h-11 w-full rounded-full border-0 bg-transparent pl-9 sm:h-12 pr-3 text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none"

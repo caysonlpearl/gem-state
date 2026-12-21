@@ -25,7 +25,7 @@ function compile(path, dependencies) {
   return exports;
 }
 
-function fixture({ failRefresh = false } = {}) {
+function fixture({ failRefresh = false, render } = {}) {
   const { createSeoPageCache, SEO_REFRESH_MS } = compile("../src/lib/seo-page-cache.server.ts", {
     "./homepage-snapshot-contract": { homepageCard },
     "./runtime-env.server": { serverEnv: () => "" },
@@ -57,6 +57,7 @@ function fixture({ failRefresh = false } = {}) {
     "./lib/request-background.server": { withRequestBackground: (_, handler) => handler() },
     "@tanstack/react-start/server-entry": { default: {
       async fetch() {
+        if (render) return render();
         const value = await cache.read(key, async () => {
           builds++;
           if (failRefresh) throw new Error("Stored inventory unavailable");
@@ -117,4 +118,38 @@ test("a request-only background refresh failure preserves the successful cached 
   assert.equal(await response.text(), "3");
   assert.equal(f.builds(), 1);
   assert.equal(f.saved(), original);
+});
+
+test("only successful published home documents omit module preloads across stream chunks", async () => {
+  const leading = '<!doctype html><link rel="stylesheet" href="/site.css"><link rel="preload" as="image" href="/hero.webp">';
+  const preload = '<link rel="modulepreload" href="/vendor.js">';
+  const trailing = '<script type="module" src="/entry.js"></script><h1>Bluebird 🐦</h1>';
+  const bytes = new TextEncoder().encode(leading + preload + trailing);
+  const render = (status = 200) =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+          controller.close();
+        },
+      }),
+      {
+        status,
+        headers: { "Content-Type": "text/html; charset=utf-8", "Content-Length": String(bytes.length) },
+      },
+    );
+  const { server } = fixture({ render });
+  const home = await server.fetch(new Request("https://onbluebird.com/"), {}, undefined);
+  assert.equal(await home.text(), leading + trailing);
+  assert.equal(home.headers.get("content-length"), null);
+  const withPreload =
+    leading + preload.replace('rel="modulepreload"', 'rel="modulepreload" fetchpriority="low"') + trailing;
+  for (const url of ["https://onbluebird.com/browse", "https://bluebird.lovable.app/"]) {
+    const other = await server.fetch(new Request(url), {}, undefined);
+    assert.equal(await other.text(), withPreload);
+  }
+  const failure = fixture({ render: () => render(500) });
+  const error = await failure.server.fetch(new Request("https://onbluebird.com/"), {}, undefined);
+  assert.equal(error.status, 500);
+  assert.equal(await error.text(), withPreload);
 });
