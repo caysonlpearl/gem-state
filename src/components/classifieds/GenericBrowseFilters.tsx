@@ -63,7 +63,12 @@ export function BrowseLocationFields({ search }: { search: Search }) {
       <p className="mb-1 text-[11px] leading-relaxed text-muted-foreground">
         Choose a city or ZIP first. Region and state are optional broader browsing controls.
       </p>
-      <select name="region" defaultValue={search.region ?? ""} className="filter-input">
+      <select
+        name="region"
+        aria-label="Region"
+        defaultValue={search.region ?? ""}
+        className="filter-input"
+      >
         <option value="">Any region (optional)</option>
         {idahoRegions.map((region) => (
           <option key={region} value={region}>
@@ -71,7 +76,12 @@ export function BrowseLocationFields({ search }: { search: Search }) {
           </option>
         ))}
       </select>
-      <select name="state" defaultValue={search.state ?? ""} className="filter-input">
+      <select
+        name="state"
+        aria-label="State"
+        defaultValue={search.state ?? ""}
+        className="filter-input"
+      >
         <option value="">Any state (optional)</option>
         {usStates.map(([code, name]) => (
           <option key={code} value={code}>
@@ -194,7 +204,12 @@ export function GenericBrowseFilters({
     >
       <input type="hidden" name="group" value={search.group ?? ""} />
       <FilterSection title="Category">
-        <select name="category" defaultValue={search.category ?? ""} className="filter-input">
+        <select
+          name="category"
+          aria-label="Category"
+          defaultValue={search.category ?? ""}
+          className="filter-input"
+        >
           <option value="">All categories</option>
           {[...categories]
             .sort((a, b) => a.name.localeCompare(b.name))
@@ -290,7 +305,12 @@ export function GenericBrowseFilters({
       </FilterSection>
 
       <FilterSection title="Condition and fulfillment">
-        <select name="condition" defaultValue={search.condition ?? ""} className="filter-input">
+        <select
+          name="condition"
+          aria-label="Condition"
+          defaultValue={search.condition ?? ""}
+          className="filter-input"
+        >
           <option value="">Any condition</option>
           {conditionOptions.map(([value, label]) => (
             <option key={value} value={value}>
@@ -298,7 +318,12 @@ export function GenericBrowseFilters({
             </option>
           ))}
         </select>
-        <select name="fulfillment" defaultValue={search.fulfillment ?? ""} className="filter-input">
+        <select
+          name="fulfillment"
+          aria-label="Pickup or shipping"
+          defaultValue={search.fulfillment ?? ""}
+          className="filter-input"
+        >
           <option value="">Any fulfillment</option>
           <option value="local_pickup">Local pickup</option>
           <option value="shipping">Ships</option>

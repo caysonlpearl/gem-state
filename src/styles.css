@@ -144,7 +144,7 @@
   --nav-accent: oklch(0.86 0.18 92);
   --product-well: oklch(0.94 0.02 88);
   --product-ink: oklch(0.55 0.025 245);
-  --destructive: oklch(0.62 0.16 27);
+  --destructive: oklch(0.54 0.16 27);
   --destructive-foreground: oklch(0.98 0.003 95);
 
   --border: oklch(0.88 0.018 88);

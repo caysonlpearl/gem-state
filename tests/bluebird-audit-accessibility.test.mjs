@@ -132,7 +132,7 @@ test("pets and firearms stay adjacent in the compact category header without dup
 test("photo-only listing links expose a title-based accessible name", () => {
   assert.match(
     listingCardSource,
-    /<ListingLink\s+listing=\{listing\}\s+className="block"\s+ariaLabel=\{"View listing: " \+ listingPreviewTitle\(listing\)\}\s*>\s*<ListingCardPhoto/,
+    /<ListingLink\s+listing=\{listing\}\s+className="block"\s+ariaLabel=\{`View listing: \$\{listingPreviewTitle\(listing\)\}\$\{photoBadge\}`\}\s*>\s*<ListingCardPhoto/,
   );
 
   const component = componentSource(listingCardSource, "ListingCard.tsx", "ListingLink");
