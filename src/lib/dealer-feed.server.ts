@@ -104,6 +104,20 @@ export async function dealerFeedCards(data: ClassifiedBrowseInput) {
     rvCatalogCards: data.category === "rvs-campers" ? cards(feed, { category: "rvs-campers" }) : [],
   };
 }
+export async function dealerFeedBrowsePrefix(limit: number) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data, error } = await withCatalogReadDeadline<{
+    data: (Feed & { total: number }) | null;
+    error: unknown;
+  }>((supabaseAdmin as any).rpc("browse_dealer_inventory_prefix", { p_limit: limit }), 1_750);
+  if (error || !data || !Array.isArray(data.vehicles) || !Array.isArray(data.dealers))
+    throw new Error("Dealer inventory could not be read.");
+  const page = cards(data, {});
+  if (page.length !== data.vehicles.length || typeof data.total !== "number")
+    throw new Error("Dealer inventory could not be read.");
+  return { cards: page, dealers: data.dealers, rvCatalogCards: [], total: data.total };
+}
+
 export async function dealerFeedDetail(id: string): Promise<ClassifiedDetail | null> {
   if (!DEALER_FEED_ID.test(id)) return null;
   const feed = await readFeed(undefined, id.slice("dealerfeed-".length), true);

@@ -50,9 +50,9 @@ function fixture({ failRefresh = false } = {}) {
     "./lib/stripe-marketplace.server": { handleStripeWebhook() { assert.fail("Unexpected webhook"); } },
     "./lib/seo-policy": { seoHostPolicy },
     "./config/brand": { brand: { domain: "onbluebird.com" } },
-    "./lib/homepage-document-cache.server": {
-      edgeHomepageCache: () => undefined,
-      homepageDocumentKey: () => null,
+    "./lib/guest-document-cache.server": {
+      edgeGuestCache: () => undefined,
+      guestDocumentKey: () => null,
     },
     "./lib/request-background.server": { withRequestBackground: (_, handler) => handler() },
     "@tanstack/react-start/server-entry": { default: {
