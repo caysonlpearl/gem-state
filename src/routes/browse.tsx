@@ -4184,8 +4184,8 @@ function renderBrowseResultListing(
   view: "grid" | "list",
 ) {
   return view === "list" ? (
-    <ListingRow listing={listing} deferPhoto={index >= 4} />
+    <ListingRow listing={listing} deferPhoto={index >= 2} />
   ) : (
-    <ListingCard listing={listing} priority={index === 0} deferPhoto={index >= 4} />
+    <ListingCard listing={listing} priority={index === 0} deferPhoto={index >= 2} />
   );
 }

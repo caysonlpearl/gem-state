@@ -1,1 +1,4 @@
 project_id = "qgxmlzsnfqmvsetpzisz"
+
+[functions.dealer-card-cover]
+verify_jwt = false
