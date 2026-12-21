@@ -403,6 +403,7 @@ export function VisualSimilarShopping({ listingId }: { listingId: string }) {
       renderCard={(card, index) => (
         <ListingCard
           listing={card as unknown as ListingCardSummary}
+          deferPhoto
           shoppingContext={{
             placement: "visual_similar",
             source: "siglip2",

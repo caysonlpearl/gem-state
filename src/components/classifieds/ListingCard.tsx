@@ -38,12 +38,14 @@ export function ListingCard({
   listing,
   soldAt,
   priority,
+  deferPhoto,
   shoppingContext,
   density = "standard",
 }: {
   listing: ListingCardSummary;
   soldAt?: string;
   priority?: boolean;
+  deferPhoto?: boolean;
   shoppingContext?: Record<string, unknown>;
   density?: "standard" | "compact" | "browse" | "mobile-compact";
 }) {
@@ -80,6 +82,7 @@ export function ListingCard({
       density={density}
       soldAt={soldAt}
       priority={priority}
+      deferPhoto={deferPhoto}
       shoppingContext={shoppingContext}
       elementRef={shoppingRef}
       renderLink={ListingLink}
@@ -87,6 +90,12 @@ export function ListingCard({
     />
   );
 }
-export function ListingRow({ listing }: { listing: ListingCardSummary }) {
-  return <ListingRowView listing={listing} renderLink={ListingLink} />;
+export function ListingRow({
+  listing,
+  deferPhoto,
+}: {
+  listing: ListingCardSummary;
+  deferPhoto?: boolean;
+}) {
+  return <ListingRowView listing={listing} deferPhoto={deferPhoto} renderLink={ListingLink} />;
 }
