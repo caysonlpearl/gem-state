@@ -1,3 +1,26 @@
+export function isAutoManagerCardPhoto(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      url.origin === "https://automanager.blob.core.windows.net" &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
+      /^\/wmphotos\/\d{1,12}\/[a-f0-9]{32}\/[a-f0-9]{1,64}_800_overlay\.jpg$/i.test(url.pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function dealerListingCoverUrl(id: string, original: string): string | null {
+  return /^dealerfeed-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id) &&
+    isAutoManagerCardPhoto(original)
+    ? `/media/listings/${id}/0?size=card`
+    : null;
+}
+
 /** Use the provider's existing thumbnail variant only on listing cards.
  * Detail galleries keep the original image. Unknown/signed URLs stay untouched.
  */

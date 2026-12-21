@@ -7,6 +7,7 @@ import { withCatalogReadDeadline } from "../src/lib/catalog-read-deadline.ts";
 import { OPENWEBNINJA_ID } from "../src/lib/openwebninja-contract.ts";
 import { MARKETCHECK_ID } from "../src/lib/marketcheck-contract.ts";
 import { listingPhotoUrl } from "../src/lib/listing-photo-url.ts";
+import { dealerListingCoverUrl } from "../src/lib/listing-card-image.ts";
 
 const source = readFileSync(
   new URL("../src/routes/media.listings.$listingId.$photo.ts", import.meta.url),
@@ -27,6 +28,7 @@ function fixture({
   partnerListing = null,
   partnerFailure = false,
   readThumbnail,
+  readDealerThumbnail,
 } = {}) {
   const state = {
     reads: 0,
@@ -104,6 +106,9 @@ function fixture({
       if (name === "@/lib/openwebninja-listings.server")
         return { openWebNinjaDetail: partnerDetail };
       if (name === "@/lib/marketcheck.server") return { marketCheckDetail: partnerDetail };
+      if (name === "@/lib/dealer-feed.server") return { dealerFeedDetail: partnerDetail };
+      if (name === "@/lib/dealer-card-photo.server")
+        return { readDealerCardPhoto: readDealerThumbnail };
       if (name === "@/lib/classifieds.functions") return { ENDED_LISTING_RETENTION_DAYS: 60 };
       if (name === "@/lib/photo-storage-access")
         return {
@@ -202,6 +207,35 @@ test("previously advertised partner URLs redirect to public gallery photos using
     if (key.startsWith("marketcheck-")) assert.equal(f.state.partners[0].options.cacheOnly, true);
   }
 });
+test("only eligible public AutoManager cards use the resized cover and keep their gallery photo", async () => {
+  const key = `dealerfeed-${id}`;
+  const source = "https://automanager.blob.core.windows.net/wmphotos/123456/0123456789abcdef0123456789abcdef/0123456789_800_overlay.jpg";
+  assert.equal(dealerListingCoverUrl(key, source), `/media/listings/${key}/0?size=card`);
+  assert.equal(dealerListingCoverUrl(id, source), null);
+  assert.equal(dealerListingCoverUrl(key, source + "?signed=fixture"), null);
+  assert.equal(dealerListingCoverUrl(key, source.replace(".windows.net", ".windows.net.example")), null);
+
+  const photos = [];
+  const partnerListing = { externalVehicle: {}, images: [{ url: source }] };
+  const f = fixture({
+    partnerListing,
+    readDealerThumbnail: async (url) => {
+      photos.push(url);
+      return { bytes: new TextEncoder().encode("small cover"), contentType: "image/jpeg" };
+    },
+  });
+  const card = await f.render(key, "0", "?size=card");
+  assert.equal(card.status, 200);
+  assert.equal(await card.text(), "small cover");
+  assert.equal(card.headers.get("content-type"), "image/jpeg");
+  assert.deepEqual(photos, [source]);
+  assert.equal((await f.render(key, "0")).headers.get("Location"), source);
+  assert.deepEqual(photos, [source]);
+  assert.equal((await fixture().render(key, "0", "?size=card")).status, 404);
+  const fallback = fixture({ partnerListing, readDealerThumbnail: async () => { throw Error("Unavailable"); } });
+  assert.equal((await fallback.render(key, "0", "?size=card")).headers.get("Location"), source);
+});
+
 test("missing, unsafe or temporarily unavailable partner photos keep distinct responses", async () => {
   const key = "openwebninja-113847999";
   for (const options of [

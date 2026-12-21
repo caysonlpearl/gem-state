@@ -69,6 +69,7 @@ import { selectDiscoveryCards } from "@/lib/discovery-ranking";
 import { homeRowFilters } from "@/lib/landing-home-filters";
 import { mixPetSpecies } from "@/lib/pet-mix";
 import { rememberHomepageSearch } from "@/lib/homepage-for-you";
+import { listingCardImageUrl } from "@/lib/listing-card-image";
 import { shoppingTrack } from "@/lib/shopping-client";
 import {
   ArrowRight,
@@ -519,7 +520,14 @@ export const Route = createFileRoute("/browse")({
         true,
       );
     if (outOfRange) throw notFound();
-    return { total: result.total };
+    const firstGridPhoto =
+      !deps.allCategories && !deps.category && !deps.group && deps.view !== "list"
+        ? result.listings[0]?.imageUrl
+        : null;
+    return {
+      total: result.total,
+      leadImageUrl: firstGridPhoto ? listingCardImageUrl(firstGridPhoto) : null,
+    };
   },
   head: ({ match, loaderData }) => {
     const search = match.search as Search;
@@ -544,6 +552,9 @@ export const Route = createFileRoute("/browse")({
         { property: "og:type", content: "website" },
         { name: "twitter:card", content: "summary_large_image" },
       ],
+      links: loaderData?.leadImageUrl
+        ? [{ rel: "preload", as: "image", href: loaderData.leadImageUrl, fetchPriority: "high" }]
+        : [],
     };
   },
   component: Browse,

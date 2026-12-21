@@ -32,7 +32,7 @@ import {
 } from "./best-match.server";
 import { mixPetSpecies } from "./pet-mix.ts";
 import { getPhotoStorageModule } from "./photo-storage-access";
-import { nativeListingCoverUrl } from "./listing-card-image";
+import { dealerListingCoverUrl, nativeListingCoverUrl } from "./listing-card-image";
 import { listingCoverRevision } from "./listing-cover-revision.server";
 import { selectLandingCoverage } from "./landing-coverage";
 import { withCatalogReadDeadline } from "./catalog-read-deadline";
@@ -1689,7 +1689,14 @@ async function readPublicBrowse(data: ClassifiedBrowseInput): Promise<Classified
       .map(([stage, duration]) => `browse-${stage};dur=${duration}`)
       .join(", "),
   );
-  return result;
+  if (data.mobileCatalog) return result;
+  return {
+    ...result,
+    listings: result.listings.map((listing) => {
+      const cover = listing.imageUrl && dealerListingCoverUrl(listing.id, listing.imageUrl);
+      return cover ? { ...listing, imageUrl: cover } : listing;
+    }),
+  };
 }
 
 /** Count public marketplace inventory, including dedicated vehicle and home feeds. */
