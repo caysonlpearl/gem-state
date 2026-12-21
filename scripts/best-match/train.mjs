@@ -19,7 +19,7 @@ const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.
 const featureCount = BEST_MATCH_JUDGMENT_FEATURES.length;
 const finiteUnit = (n) => Number.isFinite(n) && n >= 0 && n <= 1;
 
-export function judgedQueries(dataset, submissions) {
+function collectJudgedQueries(dataset, submissions, synthetic) {
   if (dataset.schema !== 1 || dataset.baselineModel !== BEST_MATCH_MODEL)
     throw new Error("Use the original Best Match review dataset.");
   const queries = new Map(dataset.queries.map((query) => [query.id, query]));
@@ -72,10 +72,16 @@ export function judgedQueries(dataset, submissions) {
       submission.schema !== 1 ||
       submission.datasetId !== dataset.id ||
       !packet ||
-      submission.humanAttestation !== true ||
+      (synthetic
+        ? submission.source !== "synthetic" || submission.humanAttestation !== false
+        : submission.source === "synthetic" || submission.humanAttestation !== true) ||
       !/^[a-z0-9][a-z0-9 _-]{1,39}$/.test(reviewer)
     )
-      throw new Error("Each submission needs its original packet and a human reviewer code.");
+      throw new Error(
+        synthetic
+          ? "Synthetic submissions need their original packet and explicit synthetic provenance."
+          : "Each submission needs its original packet and a human reviewer code.",
+      );
     const submissionId = JSON.stringify([packet.id, reviewer]);
     if (submissionsByReviewer.has(submissionId))
       throw new Error(`Duplicate submission for ${packet.id} and this reviewer.`);
@@ -116,6 +122,9 @@ export function judgedQueries(dataset, submissions) {
     // Compare both rankings on exactly the same fully judged window.
     return cards.some(({ grade }) => grade === null) ? [] : [{ ...query, cards }];
   });
+}
+export function judgedQueries(dataset, submissions) {
+  return collectJudgedQueries(dataset, submissions, false);
 }
 function sameKeys(a, b) {
   return a.length === b.length && a.every((key) => b.includes(key));
@@ -175,8 +184,7 @@ function bootstrapLowerBound(strata) {
   return samples[100];
 }
 
-export function evaluateJudgments(dataset, submissions) {
-  const judged = judgedQueries(dataset, submissions);
+function evaluateRankings(dataset, judged, synthetic) {
   const train = judged.filter((query) => query.split === "train" && trainingPairs(query).length);
   const holdout = judged.filter(
     (query) => query.split === "holdout" && trainingPairs(query).length,
@@ -192,13 +200,19 @@ export function evaluateJudgments(dataset, submissions) {
       },
     ]),
   );
+  const sufficient = Object.values(counts).every(
+    ({ train, holdout }) =>
+      train >= HUMAN_BEST_MATCH_MIN_TRAIN && holdout >= HUMAN_BEST_MATCH_MIN_HOLDOUT,
+  );
+  // Simulated reviews can still diagnose behavior on a small sample.
+  // They never qualify a production artifact.
   if (
-    Object.values(counts).some(
-      ({ train, holdout }) =>
-        train < HUMAN_BEST_MATCH_MIN_TRAIN || holdout < HUMAN_BEST_MATCH_MIN_HOLDOUT,
-    )
+    synthetic ? Object.values(counts).some(({ train, holdout }) => !train || !holdout) : !sufficient
   )
-    return { status: "insufficient-human-ratings", counts };
+    return {
+      status: synthetic ? "insufficient-synthetic-ratings" : "insufficient-human-ratings",
+      counts,
+    };
 
   const weights = fit(train);
   const rows = holdout.map(({ id, domain, cards }) => {
@@ -213,6 +227,7 @@ export function evaluateJudgments(dataset, submissions) {
       domain,
       baseline: ndcgAtFive(cards.map(({ grade }) => grade)),
       challenger: ndcgAtFive(scored.map(({ grade }) => grade)),
+      topFiveReordered: scored.slice(0, 5).some(({ i }, position) => i !== position),
     };
   });
   const domains = Object.fromEntries(
@@ -232,6 +247,7 @@ export function evaluateJudgments(dataset, submissions) {
   const report = {
     trainingQueries: train.length,
     heldoutQueries: holdout.length,
+    topFiveReorderedQueries: rows.filter((row) => row.topFiveReordered).length,
     baseline: mean(Object.values(domains).map((row) => row.baseline)),
     challenger: mean(Object.values(domains).map((row) => row.challenger)),
     lowerBound: bootstrapLowerBound(
@@ -241,7 +257,17 @@ export function evaluateJudgments(dataset, submissions) {
     ),
     domains,
   };
-  const eligible = passesHumanBestMatchGate(report);
+  const meetsOfflineThresholds = sufficient && passesHumanBestMatchGate(report);
+  if (synthetic)
+    return {
+      status: "synthetic-evaluation-only",
+      qualifiesForRelease: false,
+      meetsOfflineThresholds,
+      counts,
+      report,
+      rows,
+    };
+  const eligible = meetsOfflineThresholds;
   return {
     status: eligible ? "eligible-for-reviewed-release" : "current-version-retained",
     counts,
@@ -263,17 +289,25 @@ export function evaluateJudgments(dataset, submissions) {
   };
 }
 
+export function evaluateJudgments(dataset, submissions) {
+  return evaluateRankings(dataset, judgedQueries(dataset, submissions), false);
+}
+
+export function evaluateSyntheticJudgments(dataset, submissions) {
+  return evaluateRankings(dataset, collectJudgedQueries(dataset, submissions, true), true);
+}
+
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  const [datasetPath, reportPath, ...reviewPaths] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const synthetic = args[0] === "--synthetic";
+  const [datasetPath, reportPath, ...reviewPaths] = synthetic ? args.slice(1) : args;
   if (!datasetPath || !reportPath)
     throw new Error(
-      "Usage: node --experimental-strip-types scripts/best-match/train.mjs DATASET REPORT [REVIEW ...]",
+      "Usage: node --experimental-strip-types scripts/best-match/train.mjs [--synthetic] DATASET REPORT [REVIEW ...]",
     );
   const load = async (path) => JSON.parse(await readFile(path, "utf8"));
-  const result = evaluateJudgments(
-    await load(datasetPath),
-    await Promise.all(reviewPaths.map(load)),
-  );
+  const evaluate = synthetic ? evaluateSyntheticJudgments : evaluateJudgments;
+  const result = evaluate(await load(datasetPath), await Promise.all(reviewPaths.map(load)));
   const { artifact, ...report } = result;
   await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n", { flag: "wx" });
   if (artifact)

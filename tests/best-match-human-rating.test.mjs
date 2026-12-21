@@ -9,7 +9,11 @@ import {
   readHumanBestMatchModel,
   rerankHumanBestMatch,
 } from "../src/lib/best-match-human-model.ts";
-import { evaluateJudgments, judgedQueries } from "../scripts/best-match/train.mjs";
+import {
+  evaluateJudgments,
+  evaluateSyntheticJudgments,
+  judgedQueries,
+} from "../scripts/best-match/train.mjs";
 
 function fixture() {
   const queryList = BEST_MATCH_RATING_DOMAINS.flatMap((domain) =>
@@ -111,6 +115,29 @@ test("an illustrative ranked fixture must beat the frozen baseline before produc
   assert.equal(readHumanBestMatchModel("{}"), undefined);
   const bad = { ...result.artifact, report: { ...result.report, lowerBound: 0 } };
   assert.equal(readHumanBestMatchModel(JSON.stringify(bad)), undefined);
+});
+
+test("synthetic scores can benchmark an improved ranker but cannot authorize release", () => {
+  const { dataset, reviews } = fixture();
+  const synthetic = reviews.map((review) => ({
+    ...review,
+    source: "synthetic",
+    humanAttestation: false,
+  }));
+  const result = evaluateSyntheticJudgments(dataset, synthetic);
+  assert.equal(result.status, "synthetic-evaluation-only");
+  assert.equal(result.meetsOfflineThresholds, true);
+  assert.equal(result.qualifiesForRelease, false);
+  assert.equal(result.artifact, undefined);
+  assert.throws(
+    () =>
+      evaluateJudgments(
+        dataset,
+        synthetic.map((review) => ({ ...review, humanAttestation: true })),
+      ),
+    /human reviewer/,
+  );
+  assert.throws(() => evaluateSyntheticJudgments(dataset, reviews), /synthetic provenance/);
 });
 
 test("the human challenger cannot add, remove, or rerank listings outside its reviewed window", () => {

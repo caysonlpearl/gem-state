@@ -24,3 +24,6 @@ The trainer accepts grades only for the assigned packet and requires two human r
 The report compares exact V1 order and challenger order on the same held-out candidates using nDCG for the first five results. The challenger needs a two-point mean improvement on the 0–100 scale, a positive lower bound from a paired bootstrap across searches, and no category decline greater than one point. An eligible artifact still requires reviewing the report before deployment. Its scope is the first ten results of a single-domain result set, with the existing retrieval, filters and remaining result order preserved.
 
 Only set `BLUEBIRD_BEST_MATCH_HUMAN_ENABLED=true` together with the eligible artifact JSON in `BLUEBIRD_BEST_MATCH_HUMAN_MODEL` after review. Omit the switch for V1. The API reports the applied model. Keep reviewer submissions and owner snapshots outside the Git repository.
+
+
+For an offline simulation, pass `--synthetic` before the dataset path and label all exports `source: "synthetic"` with `humanAttestation: false`. The simulator writes a comparison report only. Simulated reviews are rejected by the human path even if their attestation flag is changed.
