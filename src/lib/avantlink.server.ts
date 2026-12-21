@@ -167,14 +167,20 @@ export async function advanceMerchandiseFeed(db?: Database) {
   return due[0] ? refreshMerchandisePage(due[0], db) : { skipped: true, reason: "fresh" };
 }
 
-/** Three pages per existing scheduled run; reservations still enforce global budgets. */
+/** Pages per scheduled run. 48 runs a day cover the ~135-page catalog daily
+ * while staying under the database's 200-request daily budget. */
+export const MERCHANDISE_BATCH_PAGES = 4;
+
+/** A bounded batch per existing scheduled run; reservations still enforce
+ * global budgets, and a provider failure ends the run instead of spreading
+ * cooldowns to other sections. */
 export async function advanceMerchandiseBatch(db?: Database) {
   const started = Date.now();
   const pages: Awaited<ReturnType<typeof advanceMerchandiseFeed>>[] = [];
-  for (let step = 0; step < 3; step++) {
+  for (let step = 0; step < MERCHANDISE_BATCH_PAGES; step++) {
     const result = await advanceMerchandiseFeed(db);
     pages.push(result);
-    if (result.skipped || Date.now() - started >= 15000) break;
+    if (result.skipped || "error" in result || Date.now() - started >= 15000) break;
   }
   return { pages, completedSteps: pages.length };
 }

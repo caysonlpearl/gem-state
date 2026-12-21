@@ -2477,10 +2477,9 @@ async function runBrowseClassifieds(
         ? readOptionalSource<typeof noMerchandise>(
             "merchandise",
             useMerchandisePrefix
-              ? merchandise.browseMerchandisePrefix(
-                  data,
-                  options.unfilteredCountOnly ? 0 : nativeWindow,
-                )
+              ? options.unfilteredCountOnly
+                ? merchandise.merchandiseCatalogTotal()
+                : merchandise.browseMerchandisePrefix(data, nativeWindow)
               : merchandise.merchandiseCards(data),
             noMerchandise,
           )

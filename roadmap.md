@@ -4,6 +4,9 @@
 - [x] Expand refresh pages, advance up to three budgeted pages per scheduled run, and align browse/detail/home/fast-prefix freshness at 21 days.
 - [x] Backfill available firearm scopes within existing provider budgets; 16,794 active products now pass the freshness window.
 - [ ] Finish Rifle Ammo, Bolt Action Rifles, Semi Auto Shotguns and Over Under Shotguns when the provider returns valid pages; progress and failure cooldowns remain intact.
+- [x] Homepage Search button shows the full site total, counting the whole live Guns.com catalog rather than the newest 5,000.
+- [x] Scheduled refresh advances four pages per run (covers the catalog daily within the 200-request budget) and stops a run on a provider failure. Takes effect on the live site after publishing, since the scheduler calls the published site.
+- [ ] All-listings browse (no category or search) still merges only the newest 5,000 Guns.com items and its result count is capped to match; deep paging the full catalog there needs a keyed paging design. Category and search results already read the full catalog.
 - [x] Include eligible active firearm and related-gear links in both sitemap views and match detail indexing: 15,041 unique Guns.com URLs verified.
 - [x] Verify 123 focused tests, both HTTP 200 sitemaps, a restored listing and 240 retailer links on the firearm landing; automatic build checks passed. Code changes await publishing.
 

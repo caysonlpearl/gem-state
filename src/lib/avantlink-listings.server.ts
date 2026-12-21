@@ -257,6 +257,51 @@ export async function browseMerchandisePrefix(
   return { cards, limited: result.limited === true, total: result.total };
 }
 
+/** Count-only read of the whole visible retailer catalog. Browse pages keep
+ * the newest-5,000 window; the site-wide total must not inherit that cap. */
+export async function merchandiseCatalogTotal(injectedDb?: any): Promise<{
+  cards: ClassifiedCard[];
+  limited: boolean;
+  total: number;
+}> {
+  const db = injectedDb ?? (await import("@/integrations/supabase/client.server")).supabaseAdmin;
+  const eligible = () =>
+    db
+      .from("avantlink_merchandise")
+      .select("id", { count: "exact", head: true })
+      .eq("active", true)
+      .gte("source_refreshed_at", maxAge());
+  const [catalog, reports] = await Promise.all([
+    withCatalogReadDeadline<any>(eligible(), 1_750),
+    withCatalogReadDeadline<any>(
+      db
+        .from("partner_job_reports")
+        .select("listing_id")
+        .eq("status", "reviewed")
+        .like("listing_id", "avantlink-%")
+        .limit(1000),
+      1_750,
+    ),
+  ]);
+  if (catalog.error || typeof catalog.count !== "number" || reports.error)
+    throw new Error("Retail listings could not be counted.");
+  const removedIds = [
+    ...new Set<string>(
+      (reports.data ?? []).map((row: { listing_id: string }) =>
+        row.listing_id.slice("avantlink-".length),
+      ),
+    ),
+  ];
+  let removed = 0;
+  if (removedIds.length) {
+    const hidden = await withCatalogReadDeadline<any>(eligible().in("id", removedIds), 1_750);
+    if (hidden.error || typeof hidden.count !== "number")
+      throw new Error("Retail listings could not be counted.");
+    removed = hidden.count;
+  }
+  return { cards: [], limited: false, total: catalog.count - removed };
+}
+
 export function mergeMerchandiseCards(browse: ClassifiedCard[], everyday: ClassifiedCard[]) {
   const existing = new Set(browse.map((card) => card.id));
   return [...browse, ...everyday.filter((card) => !existing.has(card.id))];

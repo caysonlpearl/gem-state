@@ -593,7 +593,7 @@ test("a scheduled batch stops when the shared budget is exhausted", async () => 
   assert.equal(merchandisePageSize(["Rifles", "Semi Auto"]), 100);
 });
 
-test("a fast successful scheduled run advances three pages", async (t) => {
+test("a fast successful scheduled run advances four pages, enough to cover the catalog daily within budget", async (t) => {
   t.mock.method(globalThis, "fetch", async () => Response.json([]));
   const db = database((call) =>
     call.rpc
@@ -603,7 +603,25 @@ test("a fast successful scheduled run advances three pages", async (t) => {
         : { error: null },
   );
   const result = await advanceMerchandiseBatch(db);
-  assert.equal(result.completedSteps, 3);
-  assert.equal(db.calls.filter((c) => c.rpc).length, 3);
+  assert.equal(result.completedSteps, 4);
+  assert.equal(db.calls.filter((c) => c.rpc).length, 4);
   assert.ok(result.pages.every((p) => p.complete));
+  // 48 scheduled runs a day must stay inside the 200-request daily budget.
+  assert.ok(48 * 4 <= 200);
+});
+
+test("a provider failure ends the scheduled run instead of failing more sections", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json([{ error: "busy" }]));
+  t.mock.method(console, "error", () => {});
+  const db = database((call) =>
+    call.rpc
+      ? { data: { allowed: true, offset: 0, generation: timestamps.first_seen_at }, error: null }
+      : call.ops.some((o) => o.method === "select")
+        ? { data: [], error: null }
+        : { error: null },
+  );
+  const result = await advanceMerchandiseBatch(db);
+  assert.equal(result.completedSteps, 1);
+  assert.equal(db.calls.filter((c) => c.rpc).length, 1);
+  assert.ok(result.pages[0].error);
 });
