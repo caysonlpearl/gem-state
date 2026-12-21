@@ -453,6 +453,7 @@ export function ListingCardPhoto({
     if (image?.complete && image.naturalWidth === 0) recoverPhoto();
   }, [recoverPhoto, src]);
   const ratio = short ? "aspect-[3/2]" : "aspect-[4/3]";
+  const savings = retailSavings(listing);
   if (defer)
     return <div ref={deferredPhoto} className={`${ratio} bg-secondary`} aria-hidden="true" />;
   const logoUrl = listingLogoUrl(listing);
@@ -481,9 +482,9 @@ export function ListingCardPhoto({
         <span className="absolute left-2 top-2 z-10">
           <FeaturedBadge />
         </span>
-      ) : retailSavings(listing) ? (
+      ) : savings ? (
         <span className="absolute left-2 top-2 z-10 rounded-full bg-destructive px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-destructive-foreground shadow-sm">
-          {retailSavings(listing)!.percent}% off
+          {savings.percent}% off
         </span>
       ) : null}
     </div>
@@ -591,6 +592,8 @@ export function ListingCardView({
   density?: "standard" | "compact" | "browse" | "mobile-compact";
 }) {
   const hasStandardBody = density === "standard" || density === "mobile-compact";
+  const savings = listing.imageUrl ? retailSavings(listing) : null;
+  const photoBadge = listing.isFeatured ? ", Featured" : savings ? `, ${savings.percent}% off` : "";
   return (
     <article
       ref={elementRef}
@@ -612,7 +615,7 @@ export function ListingCardView({
         <ListingLink
           listing={listing}
           className="block"
-          ariaLabel={"View listing: " + listingPreviewTitle(listing)}
+          ariaLabel={`View listing: ${listingPreviewTitle(listing)}${photoBadge}`}
         >
           <ListingCardPhoto listing={listing} priority={priority} short={density === "browse"} />
         </ListingLink>
