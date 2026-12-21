@@ -1,6 +1,12 @@
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
+
+/* Returning visitors keep their choice without a prompt flashing before hydration. */
+html[data-privacy-choice-exists] [data-initial-privacy-prompt] {
+  display: none;
+}
+
 /*
  * Self-hosted (Latin and Latin Extended only) so text never waits on a
  * third-party font server. `font-display: optional`: the preloaded fonts are

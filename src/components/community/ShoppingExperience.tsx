@@ -41,7 +41,7 @@ type ShoppingStatus = {
 };
 
 export function ShoppingExperience() {
-  const [privacyOpen, setPrivacyOpen] = useState(false),
+  const [privacyPrompt, setPrivacyPrompt] = useState<"initial" | "settings" | null>("initial"),
     [privacy, setPrivacy] = useState(shoppingPrivacy),
     [status, setStatus] = useState<ShoppingStatus | null>(null),
     [accepted, setAccepted] = useState(false),
@@ -66,7 +66,7 @@ export function ShoppingExperience() {
             /* The explicit account choices remain available. */
           }
         }
-        if (!result.privacy && shoppingPrivacy().personalization) setPrivacyOpen(true);
+        if (!result.privacy && shoppingPrivacy().personalization) setPrivacyPrompt("settings");
         void import("@/lib/shopping-advertising-client").then((m) => {
           if (
             shoppingPrivacy().advertising &&
@@ -83,11 +83,11 @@ export function ShoppingExperience() {
   useEffect(() => {
     const stop = startShopping();
     setPrivacy(shoppingPrivacy());
-    setPrivacyOpen(!hasShoppingPrivacyChoice());
+    setPrivacyPrompt(hasShoppingPrivacyChoice() ? null : "initial");
     refresh();
     const open = () => {
       setPrivacy(shoppingPrivacy());
-      setPrivacyOpen(true);
+      setPrivacyPrompt("settings");
     };
     window.addEventListener("shopping-privacy-open", open);
     window.addEventListener("shopping-account-changed", refresh);
@@ -118,13 +118,14 @@ export function ShoppingExperience() {
   };
   return (
     <>
-      {privacyOpen && !needsTerms && (
+      {privacyPrompt && !needsTerms && (
         <ShoppingPrivacyDialog
           initialChoices={privacy}
+          initialPrompt={privacyPrompt === "initial"}
           onSave={async (choices) => {
             await setShoppingPrivacy(choices);
             setPrivacy(shoppingPrivacy());
-            setPrivacyOpen(false);
+            setPrivacyPrompt(null);
           }}
           onClearHistory={async () => {
             clearHomepageActivity();
