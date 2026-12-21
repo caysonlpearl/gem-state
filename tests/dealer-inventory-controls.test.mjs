@@ -114,6 +114,18 @@ test("real database enforces dealer ownership, durable VIN holds, moderation, re
     const duplicate = await insert(source, "replacement");
     assert.equal((await visible()).length, 0, "same VIN in a new record stays hidden");
     const ids = [`dealerfeed-${record}`, `dealerfeed-${duplicate}`, `dealerfeed-${unrelated}`];
+    await db.exec(await sql("supabase/migrations/20261221190000_parallel_homepage_dealer_holds.sql"));
+    const parallelHolds = (await db.query("SELECT homepage_dealer_hold_ids() AS ids")).rows[0].ids;
+    assert.deepEqual(new Set(parallelHolds), new Set(ids.slice(0, 2)));
+    assert.equal(
+      (await db.query(`SELECT
+        has_function_privilege('anon', 'public.homepage_dealer_hold_ids()', 'execute') AS guest,
+        has_function_privilege('service_role', 'public.homepage_dealer_hold_ids()', 'execute') AS worker`
+      )).rows[0].guest, false,
+    );
+    await db.exec("SET ROLE service_role");
+    assert.deepEqual(new Set((await db.query("SELECT homepage_dealer_hold_ids() AS ids")).rows[0].ids), new Set(ids.slice(0, 2)));
+    await db.exec("RESET ROLE");
     assert.equal(
       (await db.query("SELECT suppressed_dealer_listing_ids($1::text[]) AS ids", [ids])).rows[0].ids
         .length,
