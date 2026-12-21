@@ -939,6 +939,7 @@ function Browse() {
 
   return (
     <main
+      data-public-browse-ready={!result.incomplete && result.listings.length ? "true" : undefined}
       className={`mx-auto px-4 pb-10 ${isLandingPage(search) ? "max-w-[1360px] sm:px-6" : "max-w-[1400px] sm:px-8"} ${allCategoriesLanding ? "pt-3 sm:pt-4" : "pt-10"}`}
     >
       {allCategoriesLanding && (

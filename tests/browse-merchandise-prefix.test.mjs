@@ -64,3 +64,36 @@ test("Browse counts and pages the sorted retail union after moderation", async (
   `);
   assert.deepEqual(grants, { guest: false, member: false, server: true });
 });
+
+test("dealer Browse only transports records from the latest published prefix", async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(`
+    create role anon;
+    create role authenticated;
+    create role service_role;
+    create function public.read_published_dealer_inventory(
+      _record_id uuid, _dealer_slug text, _full_photos boolean, _rv_specs boolean
+    ) returns jsonb language sql stable as $$
+      select '{"dealers":[{"slug":"published"}],"vehicles":[
+        {"id":"b","first_seen_at":"2026-12-21T12:00:00Z"},
+        {"id":"c","first_seen_at":null},
+        {"id":"a","first_seen_at":"2026-12-21T12:00:00Z"}
+      ]}'::jsonb
+    $$;
+  `);
+  await db.exec(await readFile(new URL(
+    "../supabase/migrations/20261221162000_page_public_browse_dealers.sql",
+    import.meta.url,
+  ), "utf8"));
+  const { rows: [{ result }] } = await db.query(
+    "select public.browse_dealer_inventory_prefix(2) as result",
+  );
+  assert.equal(result.total, 3);
+  assert.deepEqual(result.dealers, [{ slug: "published" }]);
+  assert.deepEqual(result.vehicles.map(({ id }) => id), ["a", "b"]);
+  const { rows: [{ allowed }] } = await db.query(
+    "select has_function_privilege('anon', 'public.browse_dealer_inventory_prefix(integer)', 'execute') as allowed",
+  );
+  assert.equal(allowed, false);
+});

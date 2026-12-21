@@ -73,7 +73,7 @@ export function canIncludeAdzuna(data: ClassifiedBrowseInput) {
 export async function adzunaCards(
   data: ClassifiedBrowseInput,
   reportStatus?: (status: AdzunaResult["status"]) => void,
-  options?: { cacheOnly?: boolean; searchCacheOnly?: boolean; countOnly?: boolean },
+  options?: { cacheOnly?: boolean; searchCacheOnly?: boolean; omitLogos?: boolean },
 ): Promise<ClassifiedCard[]> {
   const selectedCategories = data.jobCategory?.split("||").filter(Boolean) ?? [];
   if (selectedCategories.some((category) => !categories[category])) return [];
@@ -144,7 +144,7 @@ export async function adzunaCards(
     await notePartnerEmployers(cards.map((card) => card.job?.employerName ?? ""));
   const removed = await removedPartnerJobIds(cards.map((card) => card.id));
   const visible = cards.filter((card) => !removed.has(card.id));
-  if (options?.searchCacheOnly || options?.countOnly) return visible;
+  if (options?.searchCacheOnly || options?.omitLogos) return visible;
   const { withEmployerLogos } = await import("./employer-logos.server");
   return withEmployerLogos(visible, { cacheOnly: options?.cacheOnly });
 }

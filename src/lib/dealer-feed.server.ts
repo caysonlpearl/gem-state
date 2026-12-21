@@ -5,6 +5,7 @@ import { matchesRvSpecs, rvMakeKey } from "@/config/recreational-vehicles";
 import { dealerInventoryPage } from "./vehicle-shopping";
 /* eslint-disable @typescript-eslint/no-explicit-any -- publication RPC is migration-backed */
 import { shortCache } from "./short-cache.server";
+import { withCatalogReadDeadline } from "./catalog-read-deadline";
 import { publicServerClient } from "./supabase-public.server";
 import { marketCheckCard, matchesProviderFilters } from "./marketcheck.server";
 import { marketCheckDescription } from "./marketcheck-contract";
@@ -104,6 +105,20 @@ export async function dealerFeedCards(data: ClassifiedBrowseInput) {
     rvCatalogCards: data.category === "rvs-campers" ? cards(feed, { category: "rvs-campers" }) : [],
   };
 }
+export async function dealerFeedBrowsePrefix(limit: number) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data, error } = await withCatalogReadDeadline<{
+    data: (Feed & { total: number }) | null;
+    error: unknown;
+  }>((supabaseAdmin as any).rpc("browse_dealer_inventory_prefix", { p_limit: limit }), 1_750);
+  if (error || !data || !Array.isArray(data.vehicles) || !Array.isArray(data.dealers))
+    throw new Error("Dealer inventory could not be read.");
+  const page = cards(data, {});
+  if (page.length !== data.vehicles.length || typeof data.total !== "number")
+    throw new Error("Dealer inventory could not be read.");
+  return { cards: page, dealers: data.dealers, rvCatalogCards: [], total: data.total };
+}
+
 export async function dealerFeedDetail(id: string): Promise<ClassifiedDetail | null> {
   if (!DEALER_FEED_ID.test(id)) return null;
   const feed = await readFeed(undefined, id.slice("dealerfeed-".length), true);

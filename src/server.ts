@@ -8,10 +8,10 @@ import { seoHostPolicy } from "./lib/seo-policy";
 import { brand } from "./config/brand";
 import { withRequestBackground } from "./lib/request-background.server";
 import {
-  edgeHomepageCache,
-  homepageDocumentCache,
-  homepageDocumentKey,
-} from "./lib/homepage-document-cache.server";
+  edgeGuestCache,
+  guestDocumentCache,
+  guestDocumentKey,
+} from "./lib/guest-document-cache.server";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -109,10 +109,10 @@ export default {
         if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
         return await handleStripeWebhook(request, env);
       }
-      const cacheKey = homepageDocumentKey(request, brand.domain);
-      const cache = cacheKey && background ? edgeHomepageCache() : undefined;
+      const cacheKey = guestDocumentKey(request, brand.domain);
+      const cache = cacheKey && background ? edgeGuestCache() : undefined;
       if (cacheKey) {
-        const hit = await homepageDocumentCache.read(cache, cacheKey);
+        const hit = await guestDocumentCache.read(cache, cacheKey);
         if (hit) return hit;
       }
       const entryStarted = performance.now();
@@ -168,7 +168,7 @@ export default {
       }
       if (hostPolicy.preview) normalized.headers.set("X-Robots-Tag", "noindex, nofollow");
       if (cacheKey && normalized.status === 200) {
-        const save = homepageDocumentCache
+        const save = guestDocumentCache
           .store(cache, cacheKey, normalized.clone())
           .catch(() => null);
         if (background) background(save);

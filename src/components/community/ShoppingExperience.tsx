@@ -4,7 +4,7 @@ import { SignupShoppingChoices } from "./SignupShoppingChoices";
 export { SignupShoppingChoices } from "./SignupShoppingChoices";
 import { ShoppingPrivacyDialog } from "./ShoppingPrivacyDialog";
 import { ShoppingListingRowView } from "./ShoppingListingRowView";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   hasShoppingPrivacyChoice,
@@ -31,6 +31,7 @@ import { LISTING_PREVIEW_LIMIT } from "@/lib/listing-preview";
 import { HOMEPAGE_ROW_SIZE } from "@/lib/homepage-initial-payload";
 import { mobileSaleItem } from "@/lib/mobile-sale-feed";
 import type { ListingCardSummary } from "@/lib/listing-card-summary";
+import { afterLeadPaint } from "@/lib/lead-paint-ready";
 
 type ShoppingStatus = {
   signedIn: boolean;
@@ -217,7 +218,7 @@ export function ShoppingAlertPreference() {
     />
   );
 }
-function useShoppingRecommendations(scope?: "home") {
+function useShoppingRecommendations(scope?: "home", ready = true) {
   const [enabled, setEnabled] = useState(false),
     [revision, setRevision] = useState(0);
   const cache = useQueryClient();
@@ -242,7 +243,7 @@ function useShoppingRecommendations(scope?: "home") {
       signal.throwIfAborted();
       return shoppingFetch("recommendations", undefined, scope ? { scope } : {}, signal);
     },
-    enabled,
+    enabled: enabled && ready,
     staleTime: scope === "home" ? 0 : 60000,
     retry: false,
   });
@@ -258,10 +259,21 @@ export function HomepageForYouRow({
   candidates: readonly ListingCardSummary[];
   context: Parameters<typeof contextualHomepageForYou>[2];
 }) {
-  const { enabled, result } = useShoppingRecommendations("home");
+  const rail = useRef<HTMLDivElement>(null);
+  const [leadReady, setLeadReady] = useState(false);
+  const { enabled, result } = useShoppingRecommendations("home", leadReady);
   const [activity, setActivity] = useState<ReturnType<typeof readHomepageActivity>>();
   const [visit, setVisit] = useState(0);
+  useEffect(
+    () =>
+      afterLeadPaint(
+        rail.current?.querySelector<HTMLImageElement>('img[fetchpriority="high"]') ?? null,
+        () => setLeadReady(true),
+      ),
+    [],
+  );
   useEffect(() => {
+    if (!leadReady) return;
     setVisit(homepageDiscoveryVisit());
     const update = () => setActivity(readHomepageActivity());
     update();
@@ -273,7 +285,7 @@ export function HomepageForYouRow({
       window.removeEventListener("shopping-account-changed", update);
       window.removeEventListener("pageshow", update);
     };
-  }, []);
+  }, [leadReady]);
   const ranked: (ListingCardSummary & { shoppingFeatures?: Record<string, number | string> })[] =
     enabled && Array.isArray(result.data?.recommended)
       ? result.data.recommended.filter(mobileSaleItem)
@@ -292,39 +304,41 @@ export function HomepageForYouRow({
   if (!items.length) return null;
   return (
     <MarketplaceListingSection eyebrow="" title="For You" className="mt-6 sm:mt-10" action={null}>
-      <ListingPreviewRail
-        label="For You"
-        items={items.slice(0, HOMEPAGE_ROW_SIZE)}
-        className="mt-3 sm:mt-5"
-        onCardClick={(card, position) => {
-          if (rankedById.has(card.id))
-            shoppingTrack("recommendation_click", card.id, {
-              placement: "recommended",
-              position,
-              model: result.data.model,
-            });
-        }}
-        renderCard={(listing, position) => {
-          const recommendation = rankedById.get(listing.id);
-          return (
-            <ListingCard
-              listing={listing}
-              priority={position === 0}
-              shoppingContext={
-                recommendation
-                  ? {
-                      ...recommendation.shoppingFeatures,
-                      placement: "recommended",
-                      position,
-                      model: result.data.model,
-                      source: "recommendation",
-                    }
-                  : undefined
-              }
-            />
-          );
-        }}
-      />
+      <div ref={rail}>
+        <ListingPreviewRail
+          label="For You"
+          items={items.slice(0, HOMEPAGE_ROW_SIZE)}
+          className="mt-3 sm:mt-5"
+          onCardClick={(card, position) => {
+            if (rankedById.has(card.id))
+              shoppingTrack("recommendation_click", card.id, {
+                placement: "recommended",
+                position,
+                model: result.data.model,
+              });
+          }}
+          renderCard={(listing, position) => {
+            const recommendation = rankedById.get(listing.id);
+            return (
+              <ListingCard
+                listing={listing}
+                priority={position === 0 && listing.id === fallback[0]?.id}
+                shoppingContext={
+                  recommendation
+                    ? {
+                        ...recommendation.shoppingFeatures,
+                        placement: "recommended",
+                        position,
+                        model: result.data.model,
+                        source: "recommendation",
+                      }
+                    : undefined
+                }
+              />
+            );
+          }}
+        />
+      </div>
     </MarketplaceListingSection>
   );
 }
