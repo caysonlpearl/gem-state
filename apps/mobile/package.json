@@ -41,6 +41,8 @@
     "@grpc/grpc-js": "1.13.6",
     "@capacitor/cli": {
       "tar": "8.1.0"
-    }
+    },
+    "plist": "5.0.1",
+    "minimatch@^11": "11.0.10"
   }
 }
