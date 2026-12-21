@@ -8,18 +8,24 @@ export function dealerListingCoverUrl(id: string, original: string): string | nu
 }
 
 /** Use the provider's existing thumbnail variant only on listing cards.
- * Detail galleries keep the original image. Unknown/signed URLs stay untouched.
+ * Detail galleries keep the original image. Unknown and signed URLs stay untouched.
  */
-export function listingCardImageUrl(value: string): string {
+export function listingCardImageUrl(value: string, priority = false): string {
+  if (priority && listingCardImageFallbackUrl(value)?.startsWith("/media/listings/"))
+    return `${value}&delivery=direct`;
   try {
     const url = new URL(value);
-    if (
-      url.protocol !== "https:" ||
-      url.hostname !== "images.craigslist.org" ||
-      url.search ||
-      url.hash
-    )
+    if (url.protocol !== "https:" || url.username || url.password || url.port || url.hash)
       return value;
+    if (
+      url.hostname === "cdn.rescuegroups.org" &&
+      /^\/\d+\/pictures\/animals\/\d+\/\d+\/\d+\.jpg$/.test(url.pathname) &&
+      url.search === "?width=500"
+    ) {
+      url.searchParams.set("width", "320");
+      return url.toString();
+    }
+    if (url.hostname !== "images.craigslist.org" || url.search) return value;
     if (!/^\/[A-Za-z0-9_]+_1200x900\.jpg$/.test(url.pathname)) return value;
     url.pathname = url.pathname.replace(/_1200x900\.jpg$/, "_600x450.jpg");
     return url.toString();
@@ -41,6 +47,7 @@ export function listingCardImageFallbackUrl(value: string): string | null {
   const params = new URLSearchParams(query);
   if (params.get("size") !== "card") return null;
   params.delete("size");
+  params.delete("delivery");
   return params.size ? `${path}?${params}` : path;
 }
 
@@ -58,8 +65,6 @@ export function nativeListingCoverUrl(id: string, revision?: string): string | n
 export function homepageListingImage(listing: { imageUrl?: string | null }, priority = false) {
   const original = listing.imageUrl;
   if (!original) return null;
-  if (priority && listingCardImageFallbackUrl(original)?.startsWith("/media/listings/"))
-    return `${original}&delivery=direct`;
   try {
     const url = new URL(original);
     if (
@@ -94,5 +99,5 @@ export function homepageListingImage(listing: { imageUrl?: string | null }, prio
   } catch {
     // Relative URLs, including native card covers, already select their size.
   }
-  return listingCardImageUrl(original);
+  return listingCardImageUrl(original, priority);
 }

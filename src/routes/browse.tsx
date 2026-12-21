@@ -526,7 +526,7 @@ export const Route = createFileRoute("/browse")({
         : null;
     return {
       total: result.total,
-      leadImageUrl: firstGridPhoto ? listingCardImageUrl(firstGridPhoto) : null,
+      leadImageUrl: firstGridPhoto ? listingCardImageUrl(firstGridPhoto, true) : null,
     };
   },
   head: ({ match, loaderData }) => {
@@ -4184,8 +4184,8 @@ function renderBrowseResultListing(
   view: "grid" | "list",
 ) {
   return view === "list" ? (
-    <ListingRow listing={listing} deferPhoto={index >= 2} />
+    <ListingRow listing={listing} deferPhoto={index > 0} />
   ) : (
-    <ListingCard listing={listing} priority={index === 0} deferPhoto={index >= 2} />
+    <ListingCard listing={listing} priority={index === 0} deferPhoto={index > 0} />
   );
 }

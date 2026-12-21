@@ -23,6 +23,16 @@ test("card thumbnails use the verified Craigslist variant without touching detai
     assert.equal(listingCardImageUrl(url), url);
 });
 
+test("RescueGroups cards use the smaller option and can recover the gallery original", () => {
+  const original =
+    "https://cdn.rescuegroups.org/2901/pictures/animals/23006/23006644/104350470.jpg?width=500";
+  const card = original.replace("width=500", "width=320");
+  assert.equal(listingCardImageUrl(original), card);
+  assert.equal(listingCardImageUrl(card), card);
+  assert.equal(listingCardImageFallbackUrl(original), original);
+  assert.equal(listingCardImageUrl(original + "&token=abc"), original + "&token=abc");
+});
+
 test("opaque cover revisions change cache addresses without exposing storage paths", async () => {
   const { listingCoverRevision } = await import("../src/lib/listing-cover-revision.server.ts");
   const id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
@@ -79,8 +89,12 @@ test("a known full-resolution dealer source leaves the homepage preview budget t
   assert.equal(listingCardImageUrl(url), url);
 });
 
-test("only a prioritized native card requests same-origin delivery", () => {
+test("prioritized native card photos use same-origin delivery for browse and home", () => {
   const imageUrl = nativeListingCoverUrl("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+  assert.equal(listingCardImageUrl(imageUrl), imageUrl);
+  const directUrl = `${imageUrl}&delivery=direct`;
+  assert.equal(listingCardImageUrl(imageUrl, true), directUrl);
+  assert.equal(listingCardImageFallbackUrl(directUrl), imageUrl.split("?")[0]);
   assert.equal(homepageListingImage({ imageUrl }), imageUrl);
   assert.equal(homepageListingImage({ imageUrl }, true), `${imageUrl}&delivery=direct`);
 });
