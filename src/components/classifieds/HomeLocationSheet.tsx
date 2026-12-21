@@ -1,12 +1,11 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { HomeSearchDropdown } from "./HomeSearchDropdown";
 import { locationMapPoint, suggestLocations } from "@/lib/location-suggest";
 import type { LocationPoint } from "./LocationRadiusPicker";
 
-const LocationRadiusPicker = lazy(() =>
-  import("./LocationRadiusPicker").then((module) => ({ default: module.LocationRadiusPicker })),
-);
+import { LazyLocationRadiusPicker } from "./LazyLocationRadiusPicker";
+
 export function HomeLocationSheet({
   open,
   onOpenChange,
@@ -67,29 +66,18 @@ export function HomeLocationSheet({
                 value: /^\d/.test(option.value) ? option.value : option.label,
               }))}
             />
-            <Suspense
-              fallback={
-                <div
-                  role="status"
-                  className="grid h-56 place-items-center rounded-2xl bg-secondary text-sm text-muted-foreground"
-                >
-                  Loading map…
-                </div>
-              }
-            >
-              <LocationRadiusPicker
-                city={draftPoint?.city}
-                latitude={draftPoint?.latitude}
-                longitude={draftPoint?.longitude}
-                radiusMiles={radius}
-                showLocationButton={false}
-                compact
-                onChange={(next) => {
-                  setDraftPoint(next);
-                  setDraft(next.city ?? "");
-                }}
-              />
-            </Suspense>
+            <LazyLocationRadiusPicker
+              city={draftPoint?.city}
+              latitude={draftPoint?.latitude}
+              longitude={draftPoint?.longitude}
+              radiusMiles={radius}
+              showLocationButton={false}
+              compact
+              onChange={(next) => {
+                setDraftPoint(next);
+                setDraft(next.city ?? "");
+              }}
+            />
             <label className="flex min-h-11 items-center gap-3 text-sm">
               <span>Distance</span>
               <input

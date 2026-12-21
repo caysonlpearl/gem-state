@@ -1,10 +1,8 @@
 /** The website's complete general/category/pet filter form. */
 import { isPostalCode } from "@/components/classifieds/BrowseFilterViews";
 import { LocationOptions } from "@/components/classifieds/LocationOptions";
-import {
-  type LocationPoint,
-  LocationRadiusPicker,
-} from "@/components/classifieds/LocationRadiusPicker";
+import { LazyLocationRadiusPicker } from "@/components/classifieds/LazyLocationRadiusPicker";
+import type { LocationPoint } from "@/components/classifieds/LocationRadiusPicker";
 import {
   classifiedSubcategoryField,
   fieldsForClassifiedItem,
@@ -112,7 +110,7 @@ export function BrowseLocationFields({ search }: { search: Search }) {
         {mapOpen ? "Hide map" : "Choose anywhere on map"}
       </button>
       {mapOpen ? (
-        <LocationRadiusPicker
+        <LazyLocationRadiusPicker
           city={city}
           latitude={mapPoint?.latitude}
           longitude={mapPoint?.longitude}
