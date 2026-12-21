@@ -2165,7 +2165,11 @@ function CategoryListingPreview({
         items={listings}
         className="mt-3 sm:mt-4"
         renderCard={(listing, index) => (
-          <ListingCard listing={listing} priority={priority && index === 0} />
+          <ListingCard
+            listing={listing}
+            priority={priority && index === 0}
+            deferPhoto={!priority || index >= 4}
+          />
         )}
       />
     </MarketplaceListingSection>
@@ -2277,11 +2281,12 @@ function HomepageShowcaseRows({
 }
 
 function BrowseShowcaseView({ rows }: { rows: ReturnType<typeof classifiedsShowcase> }) {
-  return rows.map((row) => (
+  return rows.map((row, index) => (
     <CategoryListingPreview
       key={row.title}
       title={row.title}
       listings={row.listings}
+      priority={index === 0}
       action={
         <a href={row.href} className={categoryPreviewAction}>
           {row.action} <ArrowRight size={12} aria-hidden="true" />
