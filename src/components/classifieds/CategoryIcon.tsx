@@ -198,10 +198,12 @@ export type CategoryArtworkSlug = keyof typeof categoryArtwork;
 export function CategoryArtwork({
   slug,
   size = 72,
+  loading = "eager",
   className,
 }: {
   slug: string;
   size?: number;
+  loading?: "eager" | "lazy";
   className?: string;
 }) {
   const alias = artworkAliases[slug];
@@ -221,7 +223,7 @@ export function CategoryArtwork({
       aria-hidden="true"
       width={size}
       height={size}
-      loading="eager"
+      loading={loading}
       // Small decorative art: never worth competing with the page's CSS,
       // fonts and main photo (React would otherwise preload every one).
       fetchPriority="low"

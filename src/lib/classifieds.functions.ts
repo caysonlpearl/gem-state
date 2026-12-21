@@ -2332,14 +2332,13 @@ async function runBrowseClassifieds(
       merchandise.canReadMerchandisePrefix(data);
     // The unfiltered page does not need the dealer catalog for filters or
     // aggregator VIN deduplication. A sorted dealer prefix preserves paging.
-    const useDealerPrefix =
+    const unfilteredNewestPrefix =
       useNativePrefix &&
-      includeDealerFeed &&
-      !includeMarketCheck &&
       Object.entries(data).every(
         ([key, value]) =>
           value == null || value === false || ["page", "sort", "searchDescriptions"].includes(key),
       );
+    const useDealerPrefix = unfilteredNewestPrefix && includeDealerFeed && !includeMarketCheck;
     const noDealers: Awaited<ReturnType<typeof dealerFeed.dealerFeedCards>> & { total?: number } = {
       cards: [],
       dealers: [],
@@ -2359,8 +2358,32 @@ async function runBrowseClassifieds(
       everydayMerchandise,
       directVehicles,
     ] = await Promise.all([
-      measure("nativeRead", () => {
+      measure("nativeRead", async () => {
         if (options.unfilteredCountOnly) return withCatalogReadDeadline(query.range(0, 0));
+        if (unfilteredNewestPrefix && nativeWindow <= 96) {
+          const { data: ranked, error } = await withCatalogReadDeadline<{
+            data: { ids: string[]; count: number } | null;
+            error: { code?: string } | null;
+          }>((client as any).rpc("rank_native_browse_ids", { p_limit: nativeWindow }));
+          if (!error && ranked) {
+            if (!ranked.ids.length) return { data: [], count: ranked.count, error: null };
+            const selected = await withCatalogReadDeadline(
+              query
+                .setHeader("Prefer", "")
+                .in("id", ranked.ids)
+                .range(0, ranked.ids.length - 1),
+            );
+            return { ...selected, count: ranked.count };
+          }
+          // Keep the existing read during rollout until PostgREST sees the RPC.
+          if (error?.code !== "PGRST202") {
+            return {
+              data: null,
+              count: null,
+              error: new Error("The newest public listings could not be ranked."),
+            };
+          }
+        }
         if (
           !mergeBeforePaging ||
           (useNativePrefix && nativeWindow <= 1_000) ||
@@ -3519,6 +3542,18 @@ export const getClassifiedsLandingHome = createServerFn({ method: "GET" }).handl
     return homepagePayload(await readHomepageSnapshot(), Date.now(), true).home;
   },
 );
+
+/** All Items is a curated navigation page. Transport only the rendered rows. */
+export const getAllItemsOverview = createServerFn({ method: "GET" }).handler(async () => {
+  const [{ readHomepageSnapshot }, { homepagePayload }, { prepareAllItemsOverview }] =
+    await Promise.all([
+      import("./homepage-snapshot.server"),
+      import("./homepage-snapshot-contract"),
+      import("./classified-overview"),
+    ]);
+  const snapshot = await readHomepageSnapshot();
+  return prepareAllItemsOverview(homepagePayload(snapshot, Date.now(), true).home);
+});
 
 /** Pet previews need species outside the newest browse page. Saved public
  * inventory only; the existing location filters remain authoritative. */
