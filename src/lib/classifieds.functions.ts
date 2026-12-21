@@ -2353,7 +2353,7 @@ async function runBrowseClassifieds(
                 // must not be discarded by the two-second single-read deadline.
                 timer = setTimeout(
                   () => reject(new Error("Partner inventory is slow.")),
-                  stage === "merchandise" ? 15_000 : 2_000,
+                  stage === "merchandise" ? 15_000 : deadlineMs,
                 );
               }),
             ])
