@@ -360,26 +360,37 @@ function shoppingNotificationRows(eligible: any[], userId: string) {
   }));
 }
 /** Website notifications stay prompt even when the email frequency limit is reached. */
-export async function publishPendingShoppingNotifications(db: any) {
+export async function publishPendingShoppingNotifications(db: any, requestedSearchesOnly = false) {
   const byUser = new Map<string, string[]>();
-  for (let offset = 0; ; offset += 500) {
-    const page = await db
-      .from("shopping_queue")
-      .select("id,user_id")
-      .eq("status", "pending")
-      .order("id")
-      .range(offset, offset + 499);
+  const statuses = requestedSearchesOnly ? ["pending", "processing"] : ["pending"];
+  let afterId: string | undefined;
+  for (;;) {
+    let page;
+    if (requestedSearchesOnly) {
+      page = await db.rpc("pending_requested_shopping_inbox", { _after: afterId ?? null });
+    } else {
+      let query = db
+        .from("shopping_queue")
+        .select("id,user_id")
+        .eq("status", "pending")
+        .order("id")
+        .limit(500);
+      if (afterId) query = query.gt("id", afterId);
+      page = await query;
+    }
     if (page.error) throw Error("Pending notifications unavailable.");
     for (const item of page.data)
       byUser.set(item.user_id, [...(byUser.get(item.user_id) ?? []), item.id]);
     if (page.data.length < 500) break;
+    afterId = page.data[page.data.length - 1].id;
   }
+  let published = 0;
   for (const [user_id, queue_ids] of byUser) {
     for (let start = 0; start < queue_ids.length; start += 200) {
       const { eligible } = await deliveryCandidates(
         db,
         { user_id, queue_ids: queue_ids.slice(start, start + 200) },
-        ["pending"],
+        statuses,
       );
       if (eligible.length) {
         const result = await db
@@ -387,11 +398,21 @@ export async function publishPendingShoppingNotifications(db: any) {
           .upsert(shoppingNotificationRows(eligible, user_id), {
             onConflict: "id",
             ignoreDuplicates: true,
-          });
+          })
+          .select("id");
         if (result.error) throw Error("Website notifications unavailable.");
+        published += result.data.length;
       }
     }
   }
+  return published;
+}
+
+/** Deliver explicit saved-search inbox entries independently of the catalog and email workers. */
+export async function processRequestedShoppingInbox() {
+  const db = await shoppingDb();
+  if (!(await shoppingControls(db)).notifications) return { paused: true, published: 0 };
+  return { published: await publishPendingShoppingNotifications(db, true) };
 }
 export async function deliverShoppingAlerts(db: any, limit = 20) {
   await recoverExhaustedDeliveries(db);

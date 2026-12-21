@@ -33,7 +33,7 @@ export async function shoppingDeliveryCandidates(
   const progress = await shoppingReminderProgress(db, `u:${delivery.user_id}`);
   const activity = await shoppingActivity(db, `u:${delivery.user_id}`);
   const [accountResult, permission, queued, searches, prefs] = await Promise.all([
-    db.from("shopping_accounts").select("*").eq("user_id", delivery.user_id).single(),
+    db.from("shopping_accounts").select("*").eq("user_id", delivery.user_id).maybeSingle(),
     shoppingPermission(db, `u:${delivery.user_id}`),
     db
       .from("shopping_queue")
@@ -54,7 +54,13 @@ export async function shoppingDeliveryCandidates(
   ]);
   if (accountResult.error || queued.error || searches.error || prefs.error)
     throw Error("Delivery preferences unavailable.");
-  const account = accountResult.data;
+  // Legacy web searches can predate the shopping account. Honor their explicit
+  // inbox request without inferring any email or personalization permission.
+  const account = accountResult.data ?? {
+    history_after: permission?.history_after ?? "1970-01-01",
+    shopping_alerts: false,
+    delivery_blocked: true,
+  };
   const items = queued.data ?? [];
   if (!items.length) return { account, permission, eligible: [] };
   const inventory = await db
@@ -139,7 +145,7 @@ export async function shoppingDeliveryCandidates(
         inv.price_cents >= item.payload.previous_price_cents)
     )
       continue;
-    let email = marketingAllowed(account, campaign);
+    let email = accountResult.data !== null && marketingAllowed(account, campaign);
     if (item.requested) {
       const matching = searches.data.filter(
         (s: any) =>

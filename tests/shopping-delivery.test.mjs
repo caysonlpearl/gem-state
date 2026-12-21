@@ -18,6 +18,7 @@ function harness({
   alerts = true,
   requested = false,
   confirmed = true,
+  notifications = true,
   beforeHandoff = () => {},
   duringActivity = () => {},
 } = {}) {
@@ -280,6 +281,20 @@ function harness({
       }
       if (name === "read_published_dealer_inventory")
         return { data: { vehicles: tables.published_feed ?? [{ id: "a" }] }, error: null };
+      if (name === "pending_requested_shopping_inbox") {
+        return {
+          data: tables.shopping_queue
+            .filter(
+              (row) =>
+                row.requested &&
+                row.kind === "match" &&
+                ["pending", "processing"].includes(row.status) &&
+                !tables.notifications.some((notice) => notice.id === row.notification_id),
+            )
+            .map(({ id, user_id }) => ({ id, user_id })),
+          error: null,
+        };
+      }
       assert.equal(name, "claim_shopping_delivery");
       const rows = tables.shopping_queue.filter((r) => r.status === "pending");
       if (!rows.length) return { data: [], error: null };
@@ -325,7 +340,8 @@ function harness({
     if (name === "./shopping.server")
       return {
         shoppingExternalEligibility: gateExports.shoppingExternalEligibility,
-        shoppingControls: async () => ({ notifications: true, catalog_ready_at: "2026-01-01" }),
+        shoppingControls: async () => ({ notifications, catalog_ready_at: "2026-01-01" }),
+        shoppingDb: async () => db,
         shoppingPermission: async () => ({ personalization: true }),
         shoppingActivity,
         shoppingHoldout: async () => false,
@@ -375,6 +391,50 @@ test("website notifications can publish without claiming a frequency-limited ema
   assert.equal(h.tables.notifications.length, 1);
   assert.equal(h.emails.length, 0);
   assert.equal(h.tables.shopping_queue[0].status, "pending");
+});
+
+test("the requested inbox worker publishes a claimed search match once without sending email", async () => {
+  const h = harness({ requested: true, alerts: false });
+  const match = h.tables.shopping_queue[0];
+  match.status = "processing";
+  // Email can be held until a later window or switched off for this search.
+  match.available_at = new Date(Date.now() + 86400000).toISOString();
+  h.tables.saved_searches[0].email_alerts = false;
+  h.tables.shopping_queue.push({
+    ...match,
+    id: randomUUID(),
+    kind: "reminder",
+    requested: false,
+    notification_id: randomUUID(),
+  });
+  assert.deepEqual(await h.worker.processRequestedShoppingInbox(), { published: 1 });
+  assert.deepEqual(await h.worker.processRequestedShoppingInbox(), { published: 0 });
+  assert.deepEqual(
+    h.tables.notifications.map((n) => n.id),
+    [match.notification_id],
+  );
+  assert.equal(h.emails.length, 0);
+  assert.equal(match.status, "processing");
+});
+
+test("the requested inbox worker respects the master pause and a paused search", async () => {
+  const paused = harness({ requested: true, notifications: false });
+  assert.deepEqual(await paused.worker.processRequestedShoppingInbox(), {
+    paused: true,
+    published: 0,
+  });
+  const h = harness({ requested: true });
+  h.tables.saved_searches[0].paused = true;
+  assert.deepEqual(await h.worker.processRequestedShoppingInbox(), { published: 0 });
+  assert.deepEqual(h.tables.notifications, []);
+});
+
+test("a legacy web search can publish an inbox match without a shopping account", async () => {
+  const h = harness({ requested: true });
+  h.tables.shopping_accounts = [];
+  assert.deepEqual(await h.worker.processRequestedShoppingInbox(), { published: 1 });
+  assert.equal(h.tables.shopping_accounts.length, 0);
+  assert.equal(h.emails.length, 0);
 });
 
 test("a disabled email type is rechecked at handoff without muting website notifications", async () => {
