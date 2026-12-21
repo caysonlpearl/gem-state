@@ -57,19 +57,31 @@ function isH3SwallowedErrorBody(body: string): boolean {
 const MODULE_PRELOAD = '<link rel="modulepreload"';
 const MODULE_PRELOAD_LOW = '<link rel="modulepreload" fetchpriority="low"';
 const MODULE_PRELOAD_TAG = /<link rel="modulepreload"[^>]*>/g;
+const ASYNC_BOOTSTRAP = '<script type="module" async="" src="/assets/';
+const LOW_PRIORITY_BOOTSTRAP = '<script type="module" async="" fetchpriority="low" src="/assets/';
 
 // Home and browse already render their first screen on the server. Give CSS
 // and visible content the connection before the module graph. The bootstrap
 // script still loads normally and discovers its own dependencies.
-function prioritizeDocumentResources(response: Response, deferModulePreloads: boolean): Response {
+function prioritizeDocumentResources(
+  response: Response,
+  deferModulePreloads: boolean,
+  preferBrowseVisualAssets: boolean,
+): Response {
   const contentType = response.headers.get("content-type") ?? "";
   if (!response.body || !contentType.includes("text/html")) return response;
 
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
-  const rewrite = deferModulePreloads
-    ? (html: string) => html.replace(MODULE_PRELOAD_TAG, "")
-    : (html: string) => html.replaceAll(MODULE_PRELOAD, MODULE_PRELOAD_LOW);
+  const prefixes = preferBrowseVisualAssets ? [MODULE_PRELOAD, ASYNC_BOOTSTRAP] : [MODULE_PRELOAD];
+  const rewrite = (html: string) => {
+    const withPreloads = deferModulePreloads
+      ? html.replace(MODULE_PRELOAD_TAG, "")
+      : html.replaceAll(MODULE_PRELOAD, MODULE_PRELOAD_LOW);
+    return preferBrowseVisualAssets
+      ? withPreloads.replaceAll(ASYNC_BOOTSTRAP, LOW_PRIORITY_BOOTSTRAP)
+      : withPreloads;
+  };
   let carry = "";
   const body = response.body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
@@ -77,12 +89,13 @@ function prioritizeDocumentResources(response: Response, deferModulePreloads: bo
         const html = carry + decoder.decode(chunk, { stream: true });
         const lastTagStart = html.lastIndexOf("<");
         const tail = lastTagStart < 0 ? "" : html.slice(lastTagStart);
-        // Keep an unfinished modulepreload tag until we can rewrite it as
-        // a unit. Stream all other HTML as soon as it arrives.
+        // Keep the unfinished prefix until it can be rewritten. Stream the
+        // other HTML as soon as it arrives.
         if (
           tail &&
-          (MODULE_PRELOAD.startsWith(tail) ||
-            (tail.startsWith(MODULE_PRELOAD) && !tail.includes(">")))
+          prefixes.some(
+            (prefix) => prefix.startsWith(tail) || (tail.startsWith(prefix) && !tail.includes(">")),
+          )
         ) {
           carry = tail;
           if (lastTagStart > 0) {
@@ -158,6 +171,7 @@ export default {
         (url.pathname === "/" || url.pathname === "/browse") &&
           !hostPolicy.preview &&
           response.status === 200,
+        url.pathname === "/browse" && !hostPolicy.preview && response.status === 200,
       );
       // Numeric timings only: no queries, user IDs, headers or credentials.
       normalized.headers.append(
