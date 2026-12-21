@@ -239,19 +239,14 @@ function Home() {
   const [locating, setLocating] = useState(false);
   const [searchCountReady, setSearchCountReady] = useState(false);
   useEffect(() => afterLeadPaint(null, () => setSearchCountReady(true)), []);
-  const unfilteredSearch = !term.trim() && !category && !location && !mapPoint;
   const { data: searchTotal } = useQuery({
     queryKey: ["classifieds-search-total"],
     queryFn: () => getClassifiedsSearchTotal(),
-    enabled: searchCountReady && unfilteredSearch,
+    enabled: searchCountReady,
     staleTime: PUBLIC_PAGE_STALE_MS,
+    refetchInterval: PUBLIC_PAGE_STALE_MS,
     retry: false,
   });
-  const searchAll =
-    unfilteredSearch && searchTotal != null
-      ? `Search all ${searchTotal.toLocaleString("en-US")}`
-      : null;
-  const searchListingLabel = searchTotal === 1 ? "listing" : "listings";
   const manualLocationRef = useRef(false);
 
   const locateVisitor = useCallback(
@@ -394,11 +389,9 @@ function Home() {
           </div>
           <button
             type="submit"
-            aria-label={searchAll ? `${searchAll} ${searchListingLabel}` : undefined}
             className="h-11 whitespace-nowrap rounded-full bg-primary px-3 text-[13px] font-semibold text-primary-foreground shadow-sm transition-transform hover:scale-[1.02] sm:h-12 sm:px-5"
           >
-            {searchAll ?? "Search"}
-            {searchAll && <span className="hidden sm:inline"> {searchListingLabel}</span>}
+            Search
           </button>
         </form>
         <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs sm:mt-4 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
@@ -431,6 +424,11 @@ function Home() {
             <MapPin size={16} className="shrink-0" aria-hidden="true" />
             <span className="truncate">{location || (mapPoint ? "Map area" : "City or ZIP")}</span>
           </button>
+          {searchTotal != null && (
+            <span className="col-span-2 font-medium text-muted-foreground">
+              {searchTotal.toLocaleString("en-US")} {searchTotal === 1 ? "listing" : "listings"} on Bluebird
+            </span>
+          )}
         </div>
       </MarketplaceHero>
       <HomeLocationSheet

@@ -12,6 +12,7 @@ import {
   classifiedProviderSearchStates,
   hasClassifiedRadiusCenter,
   isWithinClassifiedRadius,
+  marketplaceStateCodes,
   usStates,
 } from "../config/classifieds.ts";
 import { regionOfListing } from "./market-stats.ts";
@@ -706,6 +707,23 @@ export async function marketCheckCards(
     })
     .map(marketCheckCard)
     .filter((card) => data.vehicleSection !== "cars" || !isCommercialTruck(card));
+}
+
+/** Public counts and sitemaps use the same regional snapshot without spending provider calls. */
+export async function cachedRegionalMarketCheckCards() {
+  const byState: ClassifiedCard[][] = [];
+  // Bound concurrent cache reads while preserving marketplace state order.
+  for (let offset = 0; offset < marketplaceStateCodes.length; offset += 2) {
+    const batch = await Promise.all(
+      marketplaceStateCodes.slice(offset, offset + 2).map((state) =>
+        shortCache(`public-marketcheck-state:${state}`, PUBLIC_PAGE_CACHE_MS, () =>
+          marketCheckCards({ category: "cars-trucks", state }, { cacheOnly: true, cacheReadTimeoutMs: 8000 }),
+        ),
+      ),
+    );
+    byState.push(...batch);
+  }
+  return { all: byState.flat(), defaultState: byState[0] ?? [] };
 }
 
 export async function marketCheckDetail(

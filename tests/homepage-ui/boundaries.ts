@@ -170,7 +170,9 @@ async function runBrowseClassifieds(input: ClassifiedBrowseInput): Promise<Class
   );
   return { listings: matching.slice(0, 24), total: matching.length, page: 1, pageSize: 24 };
 }
+let listingCount = 2700;
 export const fixture = {
+  setListingCount(count: number) { listingCount = count; },
   calls,
   feedCalls,
   cacheCalls,
@@ -194,7 +196,7 @@ export const getClassifiedsHomeLead = () =>
     runBrowseClassifieds,
     loadClassifiedsHomeCategoryData: async () => categoryData,
   });
-export const getClassifiedsSearchTotal = async () => 2700;
+export const getClassifiedsSearchTotal = async () => listingCount;
 // The secondary homepage feeds can be warm while the independent lead query
 // loads or fails. Keep their data synthetic and their wider Motors pool intact.
 const cachedHome = { ...categoryData, motors: cars, recent: cars };
