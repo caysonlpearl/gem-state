@@ -607,7 +607,7 @@ export async function deliverShoppingAlerts(db: any, limit = 20) {
                     }
                   : {}),
                 reason:
-                  item.kind === "price_drop"
+                  campaign === "price_drop"
                     ? "The asking price changed"
                     : item.kind === "match"
                       ? "Matches your saved search"
