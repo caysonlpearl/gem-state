@@ -275,6 +275,7 @@ export const savedSearchFilterKeys: readonly (keyof Search)[] = [
 ];
 
 export const sortOptions: { value: Sort; label: string }[] = [
+  { value: "best_match", label: "Best Match" },
   { value: "newest", label: "Newest first" },
   { value: "price_low", label: "Price: low to high" },
   { value: "price_high", label: "Price: high to low" },

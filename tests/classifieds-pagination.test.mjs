@@ -1,3 +1,5 @@
+import { bestMatchCategories, rankBestMatch, supportsBestMatch } from "../src/lib/best-match.ts";
+import { bestMatchEnabled, bestMatchStructuredFilter, bestMatchTextFilter } from "../src/lib/best-match.server.ts";
 import { mobileSaleScope, mixMobileSaleFeed, mobileSaleItem } from "../src/lib/mobile-sale-feed.ts";
 import { matchesLandingCard } from "../src/lib/landing-card-pool.ts";
 import { canIncludeDirectory } from "../src/lib/service-directory-contract.ts";
@@ -240,6 +242,12 @@ function harness({
     "@/integrations/supabase/client.server": { supabaseAdmin: { rpc: async () => ({}) } },
   };
   const context = vm.createContext({
+    bestMatchEnabled,
+    bestMatchCategories,
+    bestMatchStructuredFilter,
+    bestMatchTextFilter,
+    rankBestMatch,
+    supportsBestMatch,
     console,
     AbortSignal,
     setTimeout,
