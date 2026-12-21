@@ -2535,7 +2535,7 @@ async function runBrowseClassifieds(
             "dealers",
             useDealerPrefix
               ? dealerFeed.dealerFeedBrowsePrefix(nativeWindow)
-              : dealerFeed.dealerFeedCards(providerData),
+              : dealerFeed.dealerFeedCards(providerData, options.publicBrowse && !bestMatch),
             noDealers,
           )
         : noDealers,
