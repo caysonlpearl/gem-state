@@ -14,12 +14,14 @@ test("only canonical guest HTML can enter or read the shared homepage cache", as
   const host = "onbluebird.com";
   const key = guestDocumentKey(new Request(site), host);
   assert.ok(key);
-  assert.ok(
-    guestDocumentKey(new Request(site, { headers: { cookie: "__cf_bm=fixture" } }), host),
-  );
+  assert.ok(guestDocumentKey(new Request(site, { headers: { cookie: "__cf_bm=fixture" } }), host));
   for (const request of [
     new Request(site + "account"),
-    new Request(site + "browse?q=sofa"),
+    new Request(site + "browse?q=sofa&page=2"),
+    new Request(site + "browse?q=sofa&q=bed"),
+    new Request(site + "browse?q=sofa", { headers: { cookie: "account=fixture" } }),
+    new Request(site + "browse?q=person%40example.test"),
+    new Request(site + "browse?q=sofa%20"),
     new Request(site + "browse?page=2"),
     new Request(site + "browse?allCategories=true&category=jobs"),
     new Request(site + "browse", { headers: { cookie: "account=fixture" } }),
@@ -83,6 +85,49 @@ test("complete guest Browse and All Items documents are cached separately", asyn
   await documents.store(undefined, allItems, response(body("All Items")));
   assert.equal(await (await documents.read(undefined, browse)).text(), body("Browse"));
   assert.equal(await (await documents.read(undefined, allItems)).text(), body("All Items"));
+});
+
+test("short public keyword results stay local, expire and keep distinct searches separate", async () => {
+  const host = "onbluebird.com";
+  const key = guestDocumentKey(new Request(`https://${host}/browse?q=sofa`), host);
+  const otherKey = guestDocumentKey(new Request(`https://${host}/browse?q=bike`), host);
+  assert.ok(key && otherKey);
+  assert.notEqual(key.url, otherKey.url);
+  const cache = {
+    async match() {
+      assert.fail("Keyword documents are never read from shared edge storage.");
+    },
+    async put() {
+      assert.fail("Keyword documents are never written to shared edge storage.");
+    },
+  };
+  const home = guestDocumentKey(new Request(`https://${host}/`), host);
+  const html = (body) => new Response(body, { headers: { "content-type": "text/html" } });
+  let now = 0;
+  const documents = createGuestDocumentCache(() => now);
+  await documents.store(undefined, home, html('<main data-public-home-ready="true">Home</main>'));
+  await documents.store(cache, key, html("Incomplete results"));
+  assert.equal(await documents.read(cache, key), undefined);
+  const complete = '<main data-public-browse-ready="true">Sofas</main>';
+  await documents.store(cache, key, html(complete));
+  assert.equal(await (await documents.read(cache, key)).text(), complete);
+  assert.equal(await documents.read(cache, otherKey), undefined);
+
+  for (let index = 0; index < 12; index++) {
+    const distinct = guestDocumentKey(
+      new Request(`https://${host}/browse?q=fixture-${index}`),
+      host,
+    );
+    await documents.store(cache, distinct, html(complete));
+  }
+  assert.equal(await documents.read(cache, key), undefined);
+  assert.equal(
+    await (await documents.read(undefined, home)).text(),
+    '<main data-public-home-ready="true">Home</main>',
+  );
+  await documents.store(cache, key, html(complete));
+  now = 30_000;
+  assert.equal(await documents.read(cache, key), undefined);
 });
 
 test("the worker acknowledges foreground work before servicing a saved background task", async () => {
