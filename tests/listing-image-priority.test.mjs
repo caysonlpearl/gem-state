@@ -1,4 +1,5 @@
 import { listingPreviewTitle, LISTING_PREVIEW_LIMIT } from "../src/lib/listing-preview.ts";
+import { generalClassifiedRows, varietyOf } from "../src/lib/classified-overview.ts";
 import { seasonalListingRow } from "../src/lib/seasonal-listings.ts";
 import { selectDiscoveryCards } from "../src/lib/discovery-ranking.ts";
 import test from "node:test";
@@ -56,6 +57,8 @@ function render(source, fileName, entry, globals = {}) {
   const context = vm.createContext({
     React: { createElement: (type, props, ...children) => ({ type, props, children }) },
     selectDiscoveryCards,
+    generalClassifiedRows,
+    varietyOf,
     useSuspenseQuery: () => ({ data: { recent: [], motors: [] } }),
     landingHomeQuery: {},
     landingPreviewCards: (cards) => cards,
@@ -119,19 +122,16 @@ function previewCards(tree) {
 
 test("All Items prioritizes its first Top listings card and leaves the rest lazy", () => {
   const tree = render(
-    componentSource(browseSource, "browse.tsx", ["GeneralClassifiedShowcase"]),
+    componentSource(browseSource, "browse.tsx", ["GeneralClassifiedShowcaseView"]),
     "browse.tsx",
-    `GeneralClassifiedShowcase({ listings: ${JSON.stringify(listings)} })`,
+    `GeneralClassifiedShowcaseView({ listingRows: generalClassifiedRows(null, ${JSON.stringify(listings)}, {}) })`,
   );
   const priorities = previewCards(tree).map((card) => card.props.priority);
   assert.deepEqual(priorities, [true, false, false, false, false, false]);
 });
 
 test("category landing and Pets listing showcases prioritize one card in a full preview rail", () => {
-  const showcaseSource = componentSource(browseSource, "browse.tsx", [
-    "varietyOf",
-    "LandingListingsShowcase",
-  ]);
+  const showcaseSource = componentSource(browseSource, "browse.tsx", ["LandingListingsShowcase"]);
   const tree = render(
     showcaseSource,
     "browse.tsx",

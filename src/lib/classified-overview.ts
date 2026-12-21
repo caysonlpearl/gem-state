@@ -91,7 +91,7 @@ export function varietyOf<T extends { id: string; title: string }>(
   );
 }
 
-function showcaseSearch(search: Search, href: string): Search {
+export function showcaseSearch(search: Search, href: string): Search {
   const params = Object.fromEntries(new URL(href, "https://onbluebird.com").searchParams);
   return {
     ...search,
