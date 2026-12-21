@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bluebird Search Review</title>
+<style>
+:root { color-scheme: light; font-family: system-ui, sans-serif; background: #f4f7fc; color: #17273e; }
+body { margin: 0; }
+main { width: min(100% - 2rem, 750px); margin: 2rem auto 4rem; }
+h1, h2 { line-height: 1.15; }
+h1 { margin-top: .35rem; }
+p, li { line-height: 1.45; }
+fieldset { padding: .85rem; min-inline-size: 0; border: 1px solid #8999ae; border-radius: .6rem; }
+fieldset label { display: inline-flex; padding: .45rem; gap: .24rem; align-items: center; }
+fieldset label:has(:checked) { background: #e2edff; border-radius: .3rem; }
+legend { font-weight: 700; }
+section { background: #fff; border: 1px solid #d2dbe8; padding: 1rem; margin: 1rem 0; border-radius: .8rem; }
+article { margin: .65rem 0 1rem; padding: .85rem; background: #f6f8fc; border-radius: .6rem; }
+article h3, article p { margin: .2rem 0 .7rem; overflow-wrap: anywhere; }
+input[type=text] { font: inherit; padding: .45rem; max-width: calc(100% - 1rem); }
+button { border: 0; border-radius: .4rem; background: #1a4b9c; color: white; font: inherit; padding: .7rem 1rem; cursor: pointer; }
+button:disabled { opacity: .62; cursor: default; }
+.counter { position: sticky; top: 0; background: #f4f7fc; border-bottom: 1px solid #d2dbe8; padding: .7rem 0; z-index: 1; }
+details { margin: .6rem 0; }
+details summary { cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+<header>
+<p id="packet"></p>
+<h1>Bluebird Search Review</h1>
+<p>Imagine you entered each search and set the listed filters. Rate how well each listing fits that request. Judge each listing independently.</p>
+<ul>
+<li><strong>3 · Direct match</strong> — clearly fits the requested item or property and the filters.</li>
+<li><strong>2 · Useful match</strong> — fits the main request with a modest tradeoff.</li>
+<li><strong>1 · Weak match</strong> — related, but differs materially from what the shopper requested.</li>
+<li><strong>0 · Wrong match</strong> — unrelated or clearly conflicts with a requirement.</li>
+</ul>
+<p>Choose <strong>Unclear</strong> when the shown facts are insufficient. Several listings can receive the same rating. Use the provided snapshot and skip live searches while rating.</p>
+<p><label for="reviewer">Your reviewer code</label><br><input id="reviewer" type="text" maxlength="40" placeholder="Use a nickname or assigned code" autocomplete="off"></p>
+</header>
+<div class="counter" id="progress" role="status"></div>
+<div id="queries"></div>
+<section aria-label="Download ratings">
+<p><label><input type="checkbox" id="attest"> I rated these listings myself, independently.</label></p>
+<button type="button" id="download">Download ratings</button>
+<p id="message" role="status"></p>
+</section>
+</main>
+<script type="application/json" id="packet-data">__PACKET_DATA__</script>
+<script>
+const packet = JSON.parse(document.querySelector("#packet-data").textContent);
+const key = "bluebird-search-review-" + packet.id;
+let state = { reviewer: "", ratings: {}, attested: false };
+try { state = { ...state, ...JSON.parse(localStorage.getItem(key) || "{}") }; } catch {}
+const element = (name, text) => {
+  const node = document.createElement(name);
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+const ratings = state.ratings;
+const total = packet.queries.reduce((n, query) => n + query.cards.length, 0);
+let completed = 0;
+const reviewer = document.querySelector("#reviewer");
+const attest = document.querySelector("#attest");
+const progress = document.querySelector("#progress");
+const message = document.querySelector("#message");
+document.querySelector("#packet").textContent = "Reviewer packet " + packet.name;
+reviewer.value = state.reviewer;
+attest.checked = state.attested;
+function save() {
+  try {
+    localStorage.setItem(key, JSON.stringify({ reviewer: reviewer.value, attested: attest.checked, ratings }));
+  } catch {}
+  progress.textContent = completed + " of " + total + " listings rated";
+}
+reviewer.addEventListener("input", save);
+attest.addEventListener("change", save);
+for (const query of packet.queries) {
+  const section = element("section");
+  const heading = element("h2", query.title);
+  section.append(heading, element("p", query.filters));
+  const selected = ratings[query.id] ||= {};
+  for (const [position, card] of query.cards.entries()) {
+    const article = element("article");
+    article.append(element("h3", card.title), element("p", card.facts));
+    const fieldset = element("fieldset");
+    fieldset.append(element("legend", "Match rating for listing " + (position + 1)));
+    if (Object.hasOwn(selected, card.id)) completed++;
+    for (const [name, value] of [["0",0],["1",1],["2",2],["3",3],["Unclear",null]]) {
+      const label = element("label");
+      const input = element("input");
+      input.type = "radio";
+      input.name = card.id;
+      input.value = name;
+      input.checked = Object.hasOwn(selected, card.id) && selected[card.id] === value;
+      input.addEventListener("change", () => {
+        if (!Object.hasOwn(selected, card.id)) completed++;
+        selected[card.id] = value;
+        save();
+      });
+      label.append(input, document.createTextNode(name));
+      fieldset.append(label);
+    }
+    article.append(fieldset);
+    section.append(article);
+  }
+  document.querySelector("#queries").append(section);
+}
+save();
+document.querySelector("#download").addEventListener("click", () => {
+  if (!/^[a-z0-9][a-z0-9 _-]{1,39}$/i.test(reviewer.value.trim())) {
+    message.textContent = "Enter a reviewer code with 2–40 characters.";
+    reviewer.focus();
+    return;
+  }
+  if (completed !== total || !attest.checked) {
+    message.textContent = "Rate each listing and confirm your ratings before downloading.";
+    return;
+  }
+  const result = {
+    schema: 1, datasetId: packet.datasetId, packetId: packet.id,
+    reviewer: reviewer.value.trim(), humanAttestation: true, ratings,
+  };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(result, null, 2)], {type:"application/json"}));
+  const link = element("a");
+  link.href = url;
+  link.download = "bluebird-" + packet.name + "-ratings.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  message.textContent = "Ratings downloaded. Return the JSON file to the person who sent the packet.";
+});
+</script>
+</body>
+</html>

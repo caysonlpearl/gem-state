@@ -24,9 +24,11 @@ import { homeRecommendationRows } from "./home-shopping.ts";
 import { discoverySellerToken } from "./discovery-ranking.ts";
 import { mixMobileSaleFeed, mobileSaleScope, mobileSaleItem } from "./mobile-sale-feed.ts";
 import { matchesLandingCard } from "./landing-card-pool.ts";
+import { rerankHumanBestMatch } from "./best-match-human-model.ts";
 import { bestMatchCategories, rankBestMatch, supportsBestMatch } from "./best-match.ts";
 import {
   bestMatchEnabled,
+  bestMatchHumanModel,
   bestMatchStructuredFilter,
   bestMatchTextFilter,
 } from "./best-match.server";
@@ -262,6 +264,7 @@ export type ClassifiedBrowseResult = {
   /** A bounded in-memory search omitted native rows; totals cover the pageable window only. */
   limitedResults?: boolean;
   bestMatchAvailable?: boolean;
+  bestMatchModel?: string;
   powersportsCatalog?: PowersportsCatalogOption[];
   rvCatalog?: RvCatalogOption[];
 };
@@ -2689,7 +2692,7 @@ async function runBrowseClassifieds(
     const candidates = saleFeed
       ? [...new Map(matchingCandidates.map((card) => [card.id, card])).values()]
       : matchingCandidates;
-    const orderedListings = bestMatch
+    const bestMatched = bestMatch
       ? await measure("bestMatch", () => {
           const descriptions = new Map(
             visibleRows.map((row) => {
@@ -2697,7 +2700,7 @@ async function runBrowseClassifieds(
               return [record.id, record.products?.description] as const;
             }),
           );
-          return rankBestMatch(
+          const baseline = rankBestMatch(
             candidates.filter((card) =>
               matchesLandingCard(
                 coverPathById.get(card.id)
@@ -2712,10 +2715,16 @@ async function runBrowseClassifieds(
               hasPhoto: (id) => (coverPathById.get(id) ? true : undefined),
             },
           );
+          const challenger =
+            incomplete || limitedResults || providerUnavailable ? undefined : bestMatchHumanModel();
+          return rerankHumanBestMatch(baseline, data, challenger);
         })
-      : options.mobileDiscovery
+      : undefined;
+    const orderedListings =
+      bestMatched?.listings ??
+      (options.mobileDiscovery
         ? mixMobileSaleFeed(candidates, options.preferredIds, from + resultLimit)
-        : candidates;
+        : candidates);
     const nativePage = mergeBeforePaging
       ? orderedListings.slice(from, from + resultLimit)
       : orderedListings.slice(0, resultLimit);
@@ -2816,6 +2825,7 @@ async function runBrowseClassifieds(
         : combinedListings,
       incomplete: incomplete || providerUnavailable,
       bestMatchAvailable,
+      bestMatchModel: bestMatched?.modelVersion,
       // Only advertise cards that can actually be reached. In-memory filters
       // and merged ranking cannot page native rows outside the fixed window.
       // The directory remains independently database-paged after that window.

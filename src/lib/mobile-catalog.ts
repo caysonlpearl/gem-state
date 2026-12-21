@@ -156,6 +156,7 @@ export function mobileSearchPage<T extends ListingCardSummary>(
     pageSize: number;
     incomplete?: boolean;
     limitedResults?: boolean;
+    bestMatchModel?: string;
   },
   filters: ClassifiedBrowseInput,
 ) {
