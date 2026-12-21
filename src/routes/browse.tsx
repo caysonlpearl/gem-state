@@ -610,8 +610,8 @@ function AllItemsOverview() {
         onTermChange={setTerm}
         onSearch={() => void navigate({ to: "/browse", search: { q: term.trim() || undefined } })}
       />
-      <GeneralClassifiedShowcaseView listingRows={overview.generalRows} />
-      <BrowseShowcaseView rows={overview.showcaseRows} />
+      <GeneralClassifiedShowcaseView listingRows={overview.generalRows} prioritizePhotos={false} />
+      <BrowseShowcaseView rows={overview.showcaseRows} prioritizePhotos={false} />
     </main>
   );
 }
@@ -2047,6 +2047,8 @@ function ClassifiedsLandingHero({
         </p>
 
         <form
+          action="/browse"
+          method="get"
           className="mx-auto mt-3 grid max-w-[860px] grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-[24px] border border-brand-blue/20 bg-card p-2 shadow-[0_20px_45px_-28px_rgb(31_53_87_/_55%)] ring-1 ring-brand-warm/10 sm:flex sm:p-1.5"
           onSubmit={(event) => {
             event.preventDefault();
@@ -2058,6 +2060,7 @@ function ClassifiedsLandingHero({
             <span className="sr-only">Search classifieds</span>
             <input
               type="search"
+              name="q"
               value={term}
               onChange={(event) => onTermChange(event.target.value)}
               placeholder="Search classifieds"
@@ -2094,8 +2097,10 @@ function GeneralClassifiedShowcase({
 
 function GeneralClassifiedShowcaseView({
   listingRows,
+  prioritizePhotos = true,
 }: {
   listingRows: ReturnType<typeof generalClassifiedRows>;
+  prioritizePhotos?: boolean;
 }) {
   return (
     <div className="mt-4">
@@ -2135,7 +2140,7 @@ function GeneralClassifiedShowcaseView({
           key={row.title}
           title={row.title}
           listings={row.listings}
-          priority={index === 0}
+          priority={prioritizePhotos && index === 0}
           action={
             <Link
               to="/browse"
@@ -2291,13 +2296,19 @@ function HomepageShowcaseRows({
   return <BrowseShowcaseView rows={picks} />;
 }
 
-function BrowseShowcaseView({ rows }: { rows: ReturnType<typeof classifiedsShowcase> }) {
+function BrowseShowcaseView({
+  rows,
+  prioritizePhotos = true,
+}: {
+  rows: ReturnType<typeof classifiedsShowcase>;
+  prioritizePhotos?: boolean;
+}) {
   return rows.map((row, index) => (
     <CategoryListingPreview
       key={row.title}
       title={row.title}
       listings={row.listings}
-      priority={index === 0}
+      priority={prioritizePhotos && index === 0}
       action={
         <a href={row.href} className={categoryPreviewAction}>
           {row.action} <ArrowRight size={12} aria-hidden="true" />
