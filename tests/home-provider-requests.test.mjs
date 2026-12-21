@@ -75,7 +75,7 @@ test("Redfin rentals use coordinate bounds, status, page size and namespaced pro
       ],
     },
   });
-  const result = await f.read("ID", regions.HOME_FEED_REGIONS[2], "rent", { provider: "redfin" });
+  const result = await f.read("ID", regions.HOME_FEED_REGIONS.find((region) => region.key === "north-idaho"), "rent", { provider: "redfin" });
   assert.equal(result.homes[0].id, "redfin-123");
   const url = new URL("https://fixture.invalid/" + f.calls[0].path);
   assert.equal(url.pathname, "/search-coordinates");
@@ -92,7 +92,7 @@ test("Redfin rentals use coordinate bounds, status, page size and namespaced pro
 test("an inactive Redfin subscription cannot reserve or spend requests", async () => {
   const f = fixture({}, false);
   assert.equal(
-    (await f.read("ID", regions.HOME_FEED_REGIONS[2], "buy", { provider: "redfin" })).status,
+    (await f.read("ID", regions.HOME_FEED_REGIONS.find((region) => region.key === "north-idaho"), "buy", { provider: "redfin" })).status,
     "unavailable",
   );
   assert.equal(f.calls.length, 0);
