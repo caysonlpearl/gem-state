@@ -5,6 +5,7 @@ import { matchesRvSpecs, rvMakeKey } from "@/config/recreational-vehicles";
 import { dealerInventoryPage } from "./vehicle-shopping";
 /* eslint-disable @typescript-eslint/no-explicit-any -- publication RPC is migration-backed */
 import { shortCache } from "./short-cache.server";
+import { withCatalogReadDeadline } from "./catalog-read-deadline";
 import { publicServerClient } from "./supabase-public.server";
 import { marketCheckCard, matchesProviderFilters } from "./marketcheck.server";
 import { marketCheckDescription } from "./marketcheck-contract";
