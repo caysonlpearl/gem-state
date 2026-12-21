@@ -10151,6 +10151,7 @@ export type Database = {
           status: Database["public"]["Enums"]["shopper_quote_status"]
         }[]
       }
+      rank_native_browse_ids: { Args: { p_limit: number }; Returns: Json }
       read_managed_import_inbox: {
         Args: { _actor: string; _legacy?: boolean; _thread?: string }
         Returns: Json
