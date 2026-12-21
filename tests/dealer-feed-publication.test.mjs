@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { dealerContactPriceLabel } from "../src/lib/vehicle-shopping.ts";
 import { PGlite } from "@electric-sql/pglite";
 import {
+  dealerBrowseSearchGroups,
   dealerFeedClassification,
   publishedFeedVehicle,
   mergeDealerFeedVehicles,
@@ -20,6 +21,14 @@ const dealer = {
   postal_code: "83301",
 };
 const id = "10000000-0000-4000-8000-000000000001";
+test("dealer search prefilter uses necessary fragments for exact and Best Match searches", () => {
+  assert.deepEqual(dealerBrowseSearchGroups("Toyota RAV-4 AWD", true), [
+    ["toyota"], ["rav", "rav4"], ["awd", "wheel"],
+  ]);
+  assert.deepEqual(dealerBrowseSearchGroups("Lake City Motors", false), [["motors"]]);
+  assert.deepEqual(dealerBrowseSearchGroups("電動", true), []);
+  assert.deepEqual(dealerBrowseSearchGroups(undefined, true), []);
+});
 test("direct dealer normalization keeps provenance, stock, nullable mileage and public contact", () => {
   const vehicle = publishedFeedVehicle(
     {
@@ -164,6 +173,10 @@ test("public RPC requires authorization and exposes only safe current eligible i
       new URL("../supabase/migrations/20261221181000_compact_dealer_browse_catalog.sql", import.meta.url),
       "utf8",
     ));
+    await db.exec(await readFile(
+      new URL("../supabase/migrations/20261221193000_scope_dealer_browse_search.sql", import.meta.url),
+      "utf8",
+    ));
     assert.equal(
       (await db.query("SELECT name FROM categories WHERE slug='boats'")).rows[0].name,
       "Boats & Marine",
@@ -241,8 +254,24 @@ test("public RPC requires authorization and exposes only safe current eligible i
       ...serverResult,
       vehicles: serverResult.vehicles.map((row) => ({ ...row, description: null })),
     });
-    await db.exec("RESET ROLE; SET ROLE anon");
+    const scoped = async (groups, includeDescription = false) => (await db.query(
+      "SELECT browse_dealer_inventory_prefix(5000,$1,$2::jsonb) AS data",
+      [includeDescription, JSON.stringify(groups)],
+    )).rows[0].data;
+    assert.deepEqual(await scoped([["public"], ["truck", "car"]]), compact);
+    assert.deepEqual(await scoped([["authorized"]], true), serverResult);
+    assert.deepEqual(await scoped([["public"], ["laptop"]]), {
+      total: 0, dealers: compact.dealers, vehicles: [],
+    });
+    await db.exec("RESET ROLE");
+    await db.query("UPDATE dealer_inventory_records SET title = 'Coupé', vehicle_model = 'RAV-4', vehicle_drivetrain = 'All Wheel Drive' WHERE id = $1", [rec]);
+    assert.equal((await scoped([["coupe"]])).vehicles[0].id, rec);
+    await db.query("UPDATE dealer_inventory_records SET title = 'Public car' WHERE id = $1", [rec]);
+    assert.equal((await scoped(dealerBrowseSearchGroups("RAV4 AWD", true))).vehicles[0].id, rec);
+    await db.query("UPDATE dealer_inventory_records SET vehicle_model = null, vehicle_drivetrain = null WHERE id = $1", [rec]);
+    await db.exec("SET ROLE anon");
     await assert.rejects(db.query("SELECT browse_dealer_inventory_prefix(5000,false)"), /permission denied/);
+    await assert.rejects(db.query("SELECT browse_dealer_inventory_prefix(5000,false,'[]')"), /permission denied/);
     await db.exec("RESET ROLE");
     for (const [url, expected] of [
       [

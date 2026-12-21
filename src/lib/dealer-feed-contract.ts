@@ -1,6 +1,22 @@
 import { dealerRvSubtype } from "./dealer-rv-types.ts";
 import { normalizeRvSpecs } from "../config/recreational-vehicles.ts";
 import { normalizeMarketCheckListing, type MarketCheckListing } from "./marketcheck-contract.ts";
+import { bestMatchIntent } from "./best-match.ts";
+
+/** Necessary ASCII fragments only. Browse still applies the exact matching rules. */
+export function dealerBrowseSearchGroups(query: string | undefined, bestMatch: boolean) {
+  if (!query) return [];
+  const alternatives = bestMatch ? bestMatchIntent(query).alternatives : [[query.toLowerCase()]];
+  return alternatives
+    .flatMap((group) => {
+      const fragments = group.map((term) =>
+        term.match(/[a-z0-9]{2,}/g)?.sort((a, b) => b.length - a.length)[0] ?? "",
+      );
+      if (fragments.some((fragment) => !fragment)) return [];
+      return [[...new Set(fragments)]];
+    })
+    .slice(0, 8);
+}
 
 export const DEALER_FEED_ID =
   /^dealerfeed-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
