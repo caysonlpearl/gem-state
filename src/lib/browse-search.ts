@@ -743,9 +743,15 @@ export function browseSearchAliases(input: Record<string, unknown>) {
     ["bathrooms", "homeBathroomsMin"],
     ["homeSquareFeet", "homeSquareFeetMin"],
     ["homeAcres", "homeAcresMin"],
-  ])
-    if (search[key] === undefined && search[old] !== undefined && scalar(search[old]))
+  ]) {
+    const current = search[key];
+    // The router parses bare numeric URL values as numbers. Keep these
+    // thresholds when a buyer changes the sort or opens a saved search.
+    if (typeof current === "number" && Number.isFinite(current) && current >= 0)
+      search[key] = `${current}+`;
+    else if (current === undefined && search[old] !== undefined && scalar(search[old]))
       search[key] = String(search[old]) + "+";
+  }
   if (
     search.bedrooms === undefined &&
     scalar(search.homeBedroomsMax) &&
