@@ -100,7 +100,7 @@ export async function dealerFeedCards(data: ClassifiedBrowseInput, browseSummari
     ? await readFeed(data.dealerSlug)
     : browseSummaries
       ? await shortCache("public-dealer-browse-catalog", 60_000, async () => {
-          const { data, error } = await readBrowseProjection(5_000, false);
+          const { data, error } = await readBrowseProjection(5_000, false, 3_800);
           // During schema rollout only, keep the existing public feed readable.
           if (error?.code === "PGRST202") return readFeed();
           if (error || !data) throw new Error("Dealer inventory could not be read.");
@@ -113,15 +113,18 @@ export async function dealerFeedCards(data: ClassifiedBrowseInput, browseSummari
     rvCatalogCards: data.category === "rvs-campers" ? cards(feed, { category: "rvs-campers" }) : [],
   };
 }
-async function readBrowseProjection(limit: number, includeDescription = true) {
+async function readBrowseProjection(limit: number, includeDescription = true, deadlineMs = 1_750) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return withCatalogReadDeadline<{
     data: (Feed & { total: number }) | null;
     error: { code?: string } | null;
-  }>((supabaseAdmin as any).rpc("browse_dealer_inventory_prefix", {
-    p_limit: limit,
-    ...(includeDescription ? {} : { p_include_description: false }),
-  }), 1_750);
+  }>(
+    (supabaseAdmin as any).rpc("browse_dealer_inventory_prefix", {
+      p_limit: limit,
+      ...(includeDescription ? {} : { p_include_description: false }),
+    }),
+    deadlineMs,
+  );
 }
 
 export async function dealerFeedBrowsePrefix(limit: number) {
