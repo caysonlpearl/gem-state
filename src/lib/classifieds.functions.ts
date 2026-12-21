@@ -2341,6 +2341,9 @@ async function runBrowseClassifieds(
       )
         return read;
       let timer: ReturnType<typeof setTimeout> | undefined;
+      // On a cold cache the full dealer candidate read takes longer than the
+      // usual provider deadline. Keep Best Match complete while the cache warms.
+      const deadlineMs = bestMatch && stage === "dealers" ? 4_500 : 2_000;
       const bounded =
         (bestMatch || options.publicBrowse) && !data.dealerSlug && !data.sellerSlug
           ? Promise.race([

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { bestMatchIntent, rankBestMatch, supportsBestMatch } from "../src/lib/best-match.ts";
 import { bestMatchStructuredFilter, bestMatchTextFilter } from "../src/lib/best-match.server.ts";
 import { matchesLandingCard } from "../src/lib/landing-card-pool.ts";
+import { inputFromSearch, parseBrowseSearch } from "../src/lib/browse-search.ts";
 import { mobileSearchInput } from "../src/lib/mobile-search.ts";
 import { mobileCachedSearch } from "../src/lib/mobile-catalog.ts";
 
@@ -255,6 +256,25 @@ test("native and web use the same sort and protect title-only, geographic and ho
   assert.deepEqual(rankBestMatch(matches.listings, { ...input, searchDescriptions: false }), []);
 });
 
+test("home thresholds from numeric website URLs survive sorting", () => {
+  const url = {
+    category: "other-real-estate",
+    homeTab: "rent",
+    bedrooms: 2,
+    bathrooms: 1.5,
+    homeSquareFeet: 800,
+    homeAcres: 0.5,
+  };
+  for (const sort of ["best_match", "newest"]) {
+    const input = inputFromSearch(parseBrowseSearch({ ...url, sort }));
+    assert.equal(input.sort, sort);
+    assert.equal(input.homeBedroomsMin, 2);
+    assert.equal(input.homeBathroomsMin, 1.5);
+    assert.equal(input.homeSquareFeetMin, 800);
+    assert.equal(input.homeAcresMin, 0.5);
+  }
+});
+
 test("query planner emits bounded token logic and structured room and vehicle reads", () => {
   assert.deepEqual(bestMatchIntent("2br & 1 bathroom").terms, ["2 br", "1 bathroom"]);
   assert.equal(
@@ -301,4 +321,8 @@ test("ranks nearby results, deduplicates stable identities and keeps different u
   const second = home("h2", "789 Oak Apt 2", {}, { externalHome: { address: "789 Oak Apt 2" } });
   const copy = home("h3", "789 Oak, Apt 1", {}, { externalHome: { address: "789 Oak, Apt 1" } });
   assert.equal(rankBestMatch([first, second, copy], { homeTab: "rent" }, { now }).length, 2);
+  const redacted = ["h4", "h5"].map((id) =>
+    home(id, "(undisclosed Address)", {}, { externalHome: { address: "(undisclosed Address)" } }),
+  );
+  assert.equal(rankBestMatch(redacted, { homeTab: "rent" }, { now }).length, 2);
 });

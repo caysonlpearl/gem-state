@@ -1194,7 +1194,21 @@ function MarketplaceBrowse() {
           renderListing={renderBrowseListing}
           loadPreview={loadVehiclePreview}
           search={search}
-          result={result}
+          result={{ ...result, listings: shownListings }}
+          afterResults={
+            canLoadMore && result.listings.length > 0 ? (
+              <div className="mt-8 flex justify-center">
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={() => void loadMore()}
+                  className="inline-flex h-11 items-center rounded-full border border-input bg-card px-6 text-[13.5px] font-semibold shadow-sm disabled:opacity-60"
+                >
+                  {loadingMore ? "Loading…" : "Load more"}
+                </button>
+              </div>
+            ) : null
+          }
           onClear={clearFilters}
           onApply={(patch) =>
             void navigate({ to: "/browse", search: scoped({ vehicleMode: "results", ...patch }) })
