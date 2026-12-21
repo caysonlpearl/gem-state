@@ -36,6 +36,24 @@ export const MARKETING_CAMPAIGNS = {
     group: "prices",
     layout: "lead",
   },
+  watch_price: {
+    name: "Price watch",
+    heading: "A listing reached your target price.",
+    intro: "Here is the current asking price for a listing you asked us to watch.",
+    action: "View listing",
+    priority: 110,
+    group: "prices",
+    layout: "lead",
+  },
+  requested_reminder: {
+    name: "Scheduled reminder",
+    heading: "Your listing reminder.",
+    intro: "You scheduled a reminder to come back to this listing.",
+    action: "View listing",
+    priority: 105,
+    group: "followups",
+    layout: "lead",
+  },
   saved_reminder: {
     name: "Saved-item follow-up",
     heading: "Still on your shortlist?",
@@ -154,6 +172,10 @@ export function marketingSubject(campaign: MarketingCampaign, title: string, cou
       return `${count === 1 ? "A new match" : `${count} new matches`} for your saved search`;
     case "price_drop":
       return `Price dropped: ${short}`;
+    case "watch_price":
+      return `Target price reached: ${short}`;
+    case "requested_reminder":
+      return `Your reminder: ${short}`;
     case "saved_reminder":
       return `Still interested? ${short}`;
     case "viewed_reminder":

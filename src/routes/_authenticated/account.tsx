@@ -13,6 +13,8 @@ export const Route = createFileRoute("/_authenticated/account")({
     conversation?: string | undefined;
     checkout?: "success" | "cancelled" | undefined;
     purchase?: string | undefined;
+    alertListing?: string;
+    alertKind?: "price" | "reminder";
   } => {
     const rawSection = typeof search["section"] === "string" ? search["section"] : "overview";
     const section = (ACCOUNT_SECTIONS as readonly string[]).includes(rawSection)
@@ -28,6 +30,14 @@ export const Route = createFileRoute("/_authenticated/account")({
     const purchase = rawPurchase ? rawPurchase.slice(0, 80) : undefined;
     return {
       section,
+      alertListing:
+        typeof search.alertListing === "string" && /^[a-z0-9_-]{1,140}$/i.test(search.alertListing)
+          ? search.alertListing
+          : undefined,
+      alertKind:
+        search.alertKind === "price" || search.alertKind === "reminder"
+          ? search.alertKind
+          : undefined,
       ...(conversation === undefined ? {} : { conversation }),
       ...(checkout === undefined ? {} : { checkout }),
       ...(purchase === undefined ? {} : { purchase }),
@@ -54,6 +64,8 @@ function AccountPage() {
       conversationId={search.conversation}
       checkout={search.checkout}
       purchaseId={search.purchase}
+      alertListing={search.alertListing}
+      alertKind={search.alertKind}
     />
   );
 }

@@ -3918,7 +3918,9 @@ function MerchandiseRetailerCard({ listing }: { listing: ClassifiedDetail }) {
         search={listing.retailProduct ? { catalog: "everyday" } : {}}
         className="mt-3 inline-block text-[13px] font-semibold text-primary hover:underline"
       >
-        {listing.retailProduct ? "Browse retailer apparel and gear" : "View seller profile and listings"}
+        {listing.retailProduct
+          ? "Browse retailer apparel and gear"
+          : "View seller profile and listings"}
       </Link>
       <div className="mt-4 grid grid-cols-3 gap-2" aria-label="Seller contact options">
         <a
@@ -4052,9 +4054,9 @@ function MerchandisePriceComparison({ listing }: { listing: ClassifiedDetail }) 
     <section className="soft-card p-5 sm:p-7">
       <h2 className="text-[21px] font-bold">Compare with Idaho {comparison.kind}</h2>
       <p className="mt-2 text-sm text-muted-foreground">
-        This retailer lists the item for {formatClassifiedPrice(listing.priceCents)}.
-        Compare other {comparison.kind} listed by Bluebird sellers. Brand, condition and pickup or
-        shipping options may vary.
+        This retailer lists the item for {formatClassifiedPrice(listing.priceCents)}. Compare other{" "}
+        {comparison.kind} listed by Bluebird sellers. Brand, condition and pickup or shipping
+        options may vary.
       </p>
       <ul className="mt-4 divide-y divide-border">
         {comparison.alternatives.map((item) => (
@@ -4065,7 +4067,9 @@ function MerchandisePriceComparison({ listing }: { listing: ClassifiedDetail }) 
               </a>
               <p className="text-muted-foreground">{item.city}, Idaho</p>
             </div>
-            <span className="numeric shrink-0 font-semibold">{formatClassifiedPrice(item.priceCents)}</span>
+            <span className="numeric shrink-0 font-semibold">
+              {formatClassifiedPrice(item.priceCents)}
+            </span>
           </li>
         ))}
       </ul>
@@ -4215,6 +4219,32 @@ export function ListingDetailView({
 }) {
   return (
     <ListingDetailRuntimeProvider value={runtime}>
+      {runtime.listingAlertHref &&
+        !listing.ended &&
+        !listing.isMock &&
+        !listing.externalMerchandise &&
+        listing.categorySlug !== "jobs" &&
+        listing.currency === "USD" && (
+          <nav
+            className="mx-auto flex max-w-[1360px] flex-wrap gap-2 px-4 pt-2 sm:px-7 lg:px-10"
+            aria-label="Listing alerts"
+          >
+            {listing.priceCents > 0 && (
+              <a
+                className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm font-semibold text-primary"
+                href={runtime.listingAlertHref(listing.id, "price")}
+              >
+                Watch price
+              </a>
+            )}
+            <a
+              className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm font-semibold text-primary"
+              href={runtime.listingAlertHref(listing.id, "reminder")}
+            >
+              Remind me
+            </a>
+          </nav>
+        )}
       <ListingDetailContent key={listing.id} listing={listing} handleShare={handleShare} />
     </ListingDetailRuntimeProvider>
   );

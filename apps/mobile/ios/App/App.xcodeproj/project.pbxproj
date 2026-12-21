@@ -300,6 +300,8 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "BluebirdYellow BluebirdBlueGloss BluebirdSkyShadow BluebirdMidnight BluebirdSky BluebirdBlack BluebirdYellowGloss BluebirdBlue";
+				BLUEBIRD_APNS_ENVIRONMENT = development;
+				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = App/Info.plist;
@@ -323,6 +325,8 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "BluebirdYellow BluebirdBlueGloss BluebirdSkyShadow BluebirdMidnight BluebirdSky BluebirdBlack BluebirdYellowGloss BluebirdBlue";
+				BLUEBIRD_APNS_ENVIRONMENT = production;
+				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = App/Info.plist;

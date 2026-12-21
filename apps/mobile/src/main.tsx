@@ -793,6 +793,7 @@ function Application() {
                             learning={learning}
                             revision={revision}
                             applicationsReady={bootstrap.features.durableApplications === true}
+                            listingAlertsReady={bootstrap.features.listingAlerts === true}
                           />
                         </Suspense>
                       ) : (
@@ -838,6 +839,7 @@ function Application() {
                       <NativeAccount
                         controlsReady={bootstrap.features.accountControls === true}
                         storefrontsReady={bootstrap.features.storefronts === true}
+                        listingAlertsReady={bootstrap.features.listingAlerts === true}
                         overviewReady={bootstrap.features.accountOverview === true}
                         savedReady={bootstrap.features.accountSaved === true}
                         reviewsReady={bootstrap.features.accountReviews === true}

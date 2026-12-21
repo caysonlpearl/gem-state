@@ -382,6 +382,7 @@ export const handleMobileRequest = createMobileHandler(async (request, path) => 
         ).mobileListingManagementReady(),
         fullSearch: true,
         notificationCenter: true,
+        listingAlerts: true,
         listingDetails: true,
         storefronts: true,
         durableDealerMessages: await (
@@ -671,6 +672,20 @@ export const handleMobileRequest = createMobileHandler(async (request, path) => 
       user.id,
       card,
     );
+  }
+  if (path === "account/listing-alerts" && (method === "GET" || method === "PUT")) {
+    const alerts = await import("./listing-alerts.server");
+    const db = await database();
+    if (method === "GET")
+      return domain(() =>
+        alerts.readListingAlerts(
+          db,
+          user.id,
+          new URL(request.url).searchParams.get("listing") ?? undefined,
+        ),
+      );
+    const data = await mobileJson(request);
+    return domain(() => alerts.changeListingAlert(db, user.id, data));
   }
   if (method === "GET" && path === "notifications")
     return (await import("./mobile-notifications.server")).loadMobileNotifications(

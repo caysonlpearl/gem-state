@@ -587,6 +587,8 @@ function WebsiteListingDetail({ listing }: { listing: ClassifiedDetail }) {
         onPhoto: (photo) => shoppingTrack("photo", listing.id, { photo }),
         onContact: trackSellerContact,
         onPrint: () => window.print(),
+        listingAlertHref: (id, kind) =>
+          `/account?section=searches&alertListing=${encodeURIComponent(id)}&alertKind=${kind}`,
       }}
     />
   );

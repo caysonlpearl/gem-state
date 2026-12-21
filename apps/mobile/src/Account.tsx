@@ -2,6 +2,7 @@ import { AppIconPicker } from "./AppIconPicker";
 import { nativeListingDestination } from "./listing-links";
 import { rememberNativeAuthDestination } from "./auth-destination";
 import { NativeNotifications, useNativeNotifications } from "./Notifications";
+import { NativeListingAlerts } from "./ListingAlerts";
 import { NativeSavedSearches } from "./SavedSearches";
 import { NativeAccountSaved } from "./AccountSaved";
 import { NativeAccountListings } from "./AccountListings";
@@ -68,6 +69,7 @@ export function NativeAccount({
   reviewsReady = false,
   listingsReady = false,
   managementReady = false,
+  listingAlertsReady = false,
 }: {
   ownerId: string;
   section:
@@ -92,6 +94,7 @@ export function NativeAccount({
   reviewsReady?: boolean;
   listingsReady?: boolean;
   managementReady?: boolean;
+  listingAlertsReady?: boolean;
 }) {
   const inbox = useNativeNotifications();
   const actor = useMemo(() => ({ userId: ownerId, installId: installIdentifier() }), [ownerId]);
@@ -385,7 +388,23 @@ export function NativeAccount({
         <fieldset disabled={Boolean(busy) || signOutBusy} className="min-w-0 border-0 p-0">
           <legend className="sr-only">Account controls</legend>
           {section === "searches" ? (
-            <NativeSavedSearches ownerId={ownerId} onNavigate={onNavigate} />
+            <>
+              {listingAlertsReady && (
+                <NativeListingAlerts
+                  ownerId={ownerId}
+                  listingId={
+                    new URLSearchParams(location.hash.split("?")[1]).get("alertListing") ??
+                    undefined
+                  }
+                  kind={
+                    new URLSearchParams(location.hash.split("?")[1]).get("alertKind") === "reminder"
+                      ? "reminder"
+                      : "price"
+                  }
+                />
+              )}
+              <NativeSavedSearches ownerId={ownerId} onNavigate={onNavigate} />
+            </>
           ) : section === "profile" ? (
             <NativeProfile
               key="profile"

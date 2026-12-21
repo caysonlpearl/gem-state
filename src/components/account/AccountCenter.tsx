@@ -36,6 +36,7 @@ import { MessagesSectionView } from "./MessagesSectionView";
 import { NotificationsSectionView } from "./NotificationsSectionView";
 import { SavedPartnerSectionView } from "./SavedPartnerSectionView";
 import { SavedListingsSectionView, type SavedListingLinkProps } from "./SavedListingsSectionView";
+import { WebsiteListingAlerts } from "./WebsiteListingAlerts";
 import { SavedSearchesSectionView } from "./SavedSearchesSectionView";
 import { useAccountProfileDraft } from "./useAccountProfileDraft";
 
@@ -109,6 +110,8 @@ type AccountCenterProps = {
   conversationId?: string | undefined;
   checkout?: "success" | "cancelled" | undefined;
   purchaseId?: string | undefined;
+  alertListing?: string;
+  alertKind?: "price" | "reminder";
 };
 
 const roleLabels: Record<string, string> = {
@@ -123,6 +126,8 @@ export function AccountCenter({
   conversationId,
   checkout,
   purchaseId,
+  alertListing,
+  alertKind,
 }: AccountCenterProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -382,6 +387,7 @@ export function AccountCenter({
       ) : section === "searches" ? (
         <>
           <PersonalizedShopping />
+          <WebsiteListingAlerts listingId={alertListing} kind={alertKind} />
           <SavedSearchesSection searches={savedSearches.data ?? []} />
         </>
       ) : section === "messages" ? (
@@ -925,7 +931,9 @@ function MessagesSection({
     const message = error instanceof Error ? error.message : `Could not send ${kind}.`;
     if (visibleConversation.current === id) {
       if (
-        /^(?:Messaging is unavailable for this conversation|You are not a participant in this conversation)\.?$/.test(message)
+        /^(?:Messaging is unavailable for this conversation|You are not a participant in this conversation)\.?$/.test(
+          message,
+        )
       ) {
         setFailedSend(null);
         setDetail((current) =>

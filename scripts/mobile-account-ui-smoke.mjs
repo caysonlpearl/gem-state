@@ -118,7 +118,8 @@ try {
       contacts = new Map(),
       preferences = new Map(),
       consents = new Map(),
-      deletions = new Set();
+      deletions = new Set(),
+      requestedAlerts = new Map();
     const defaultContact = {
       allowEmail: true,
       allowPhone: false,
@@ -280,6 +281,7 @@ try {
             accountReviews: reviewsReady,
             storefronts: reviewsReady,
             notificationCenter: overviewReady,
+            listingAlerts: true,
             push: false,
             advertising: false,
             paidUpgrades: false,
@@ -359,7 +361,36 @@ try {
           return fail(503, "Fixture saved removal unconfirmed.");
         }
         data = { removed: true };
-      } else if (path === "saved-searches") data = { items: [{ id: "fixture-search" }] };
+      } else if (path === "account/listing-alerts") {
+        if (method === "PUT") {
+          const actorAlerts = requestedAlerts.get(actor) ?? new Map();
+          const key = `${body.listingId}:${body.kind}`;
+          const prior = actorAlerts.get(key);
+          if ((prior?.revision ?? null) !== body.previous) return fail(409, "Alert changed.");
+          actorAlerts.set(key, { ...body, title: "Fixture road bike", delivered: false });
+          requestedAlerts.set(actor, actorAlerts);
+          data = { ok: true };
+        } else {
+          const listing = new URL(req.url()).searchParams.get("listing");
+          data = {
+            items: [...(requestedAlerts.get(actor)?.values() ?? [])],
+            listing: listing
+              ? { id: listing, title: "Fixture road bike", priceCents: 55000 }
+              : null,
+          };
+        }
+      } else if (path === "saved-searches")
+        data = {
+          items: [
+            {
+              id: "fixture-search",
+              name: "Fixture vehicle search",
+              search: {},
+              paused: false,
+              emailAlerts: true,
+            },
+          ],
+        };
       else if (path === "notifications") {
         if (activityOutage) return fail(503, "Fixture activity unavailable.");
         data = {
@@ -760,6 +791,15 @@ try {
       await auth.auth.setSession(next);
     }, session(a));
     await page.getByText("Nothing saved yet", { exact: true }).waitFor();
+    await page.goto(origin + "/#/account/searches?alertListing=fixture-bike&alertKind=price");
+    const alertPanel = page.getByRole("region", { name: "My Alerts" });
+    await alertPanel.getByLabel("Target price (USD)").fill("475");
+    await alertPanel.getByRole("button", { name: "Save price watch" }).click();
+    await alertPanel.getByText("Target $475.00 · Active").waitFor();
+    await alertPanel.getByRole("button", { name: "Cancel alert" }).click();
+    await alertPanel.getByText("Target $475.00 · Canceled").waitFor();
+    assert.equal(requestedAlerts.get(a).get("fixture-bike:price").enabled, false);
+
     // New review data is scoped to the current account and never becomes shopper activity.
     reviewsReady = true;
     await page.goto(origin + "/#/account/reviews");

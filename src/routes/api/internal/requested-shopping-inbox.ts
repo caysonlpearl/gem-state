@@ -8,7 +8,7 @@ export const Route = createFileRoute("/api/internal/requested-shopping-inbox")({
         const denied = await authenticateCronRequest(request);
         if (denied) return denied;
         const { processRequestedShoppingInbox } = await import("@/lib/shopping-worker.server");
-        return Response.json(await processRequestedShoppingInbox());
+        return Response.json(await processRequestedShoppingInbox(true));
       },
     },
   },
