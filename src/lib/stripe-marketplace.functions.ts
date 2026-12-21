@@ -146,7 +146,7 @@ async function shippoShipment(body: unknown) {
 
 function sandboxShippingRate(): CheckoutShippingRate | null {
   const stripeSecret = serverEnv("STRIPE_SECRET_KEY").trim();
-  if (!stripeSecret.startsWith("sk_test_")) return null;
+  if (!/^(?:sk|rk)_test_/.test(stripeSecret)) return null;
   return {
     id: "gemstate_flat_ground",
     carrier: "Bluebird Marketplace",
@@ -260,7 +260,7 @@ export const getCheckoutShippingRates = createServerFn({ method: "POST" })
         .maybeSingle();
       if (!from) throw new Error("The seller shipping profile is incomplete.");
       const testRate = sandboxShippingRate();
-      const shipment = serverEnv("SHIPPO_API_TOKEN")
+      const shipment = !testRate && serverEnv("SHIPPO_API_TOKEN")
         ? await shippoShipment({
             address_from: {
               name: from.ship_from_name,
@@ -975,7 +975,7 @@ export const getSourcingShippingRates = createServerFn({ method: "POST" })
         ({ length: 16, width: 12, height: 8, weight: 4 } as ParcelDimensions);
 
       const testRate = sandboxShippingRate();
-      const shipment = serverEnv("SHIPPO_API_TOKEN")
+      const shipment = !testRate && serverEnv("SHIPPO_API_TOKEN")
         ? await shippoShipment({
             address_from: {
               name: from["name"],
