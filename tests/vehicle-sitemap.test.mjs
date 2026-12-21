@@ -37,8 +37,10 @@ test("direct inventory categories are retained rather than counted as cars and t
 test("sitemap includes regional cached vehicles, all published direct categories, and fresh rescue profiles", () => {
   const source = readFileSync(new URL("../src/routes/sitemap[.]xml.ts", import.meta.url), "utf8");
   assert.match(source, /dealerFeedCards\(\{\}\)/);
-  assert.match(source, /marketplaceStateCodes\s*\.slice\(offset, offset \+ 2\)/);
-  assert.match(source, /marketCheckCards\(\s*\{ category: "cars-trucks", state \},\s*\{ cacheOnly: true, cacheReadTimeoutMs: 8000 \},?\s*\)/);
+  assert.match(source, /cachedRegionalMarketCheckCards\(\)/);
+  const cache = readFileSync(new URL("../src/lib/marketcheck.server.ts", import.meta.url), "utf8");
+  assert.match(cache, /marketplaceStateCodes\s*\.slice\(offset, offset \+ 2\)/);
+  assert.match(cache, /marketCheckCards\(\s*\{ category: "cars-trucks", state \},\s*\{ cacheOnly: true, cacheReadTimeoutMs: 8000 \},?\s*\)/);
   assert.match(source, /cachedRescueGroupsCards\(\)/);
   assert.match(source, /landingPathsFor\(\s*reference\.categorySlug,\s*reference\.details,?\s*\)/);
   assert.match(source, /\[\.\.\.cachedVehicles, \.\.\.cachedHomes, \.\.\.cachedPets\]\.map\(/);

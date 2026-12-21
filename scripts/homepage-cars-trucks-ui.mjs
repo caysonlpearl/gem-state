@@ -220,14 +220,13 @@ try {
       const heroSearch = page
         .locator("form")
         .filter({ has: page.getByRole("combobox", { name: "Search listings", exact: true }) });
-      const allSearch = heroSearch.getByRole("button", {
-        name: "Search all 2,700 listings",
-        exact: true,
-      });
-      await allSearch.waitFor();
-      assert.match(await allSearch.innerText(), /Search all 2,700/);
+      await heroSearch.getByRole("button", { name: "Search", exact: true }).waitFor();
+      await page.getByText("2,700 listings on Bluebird", { exact: true }).waitFor();
+      await page.evaluate(() => window.__bluebirdHomepageFixture.setListingCount(2701));
+      await page.clock.fastForward(60_000);
+      await page.getByText("2,701 listings on Bluebird", { exact: true }).waitFor();
       await noOverflow();
-      check.checks.push("the empty search button shows the formatted full-catalog count");
+      check.checks.push("the visible marketplace count refreshes without reloading the page");
       const vehicle = lead.locator("article").filter({
         has: page.getByRole("heading", { name: "Synthetic car 1", exact: true }),
       });

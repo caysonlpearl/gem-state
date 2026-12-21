@@ -84,6 +84,7 @@ function harness({
   filters = {},
   enabled = [],
   external = [],
+  externalBySource = {},
   directory = [],
   realDirectoryEligibility = false,
   directoryError = false,
@@ -108,7 +109,7 @@ function harness({
       adapterCalls.push(name);
       adapterArguments.push({ name, args });
       await beforeProvider();
-      return external;
+      return externalBySource[name] ?? external;
     };
   const selections = [];
   const nativeFilters = [];
@@ -176,7 +177,7 @@ function harness({
     },
     "./openwebninja-listings.server": {
       canIncludeOpenWebNinja: () => includes.has("openwebninja"),
-      openWebNinjaCards: cards("openwebninja"),
+      openWebNinjaCards: includes.has("openwebninja") ? cards("openwebninja") : async () => [],
     },
     "./openwebninja.server": { openWebNinjaConfigured: () => true },
     "./dealer-feed.server": {
@@ -187,6 +188,9 @@ function harness({
     "./marketcheck.server": {
       canIncludeMarketCheck: () => includes.has("marketcheck"),
       marketCheckCards: cards("marketcheck"),
+      cachedRegionalMarketCheckCards: externalBySource["marketcheck-cached"]
+        ? async () => ({ all: await cards("marketcheck-cached")() })
+        : async () => ({ all: [] }),
       prepareHomeMarketCheckCache: prepareVehicleCache,
     },
     "./rescuegroups.server": {
@@ -831,7 +835,12 @@ test("the homepage count skips row fetching and agrees with merged browse above 
     records: [...fixtures, { ...fixtures[0], id: "QA", title: " QA Messaging Test " }],
     rowLimit: 1000,
     enabled: ["adzuna", "dealerfeed", "avantlink"],
-    external: [{ id: "provider-listing", createdAt: "2026-10-20T00:00:00Z" }],
+    externalBySource: Object.fromEntries(
+      ["adzuna", "dealerfeed", "avantlink"].map((id) => [
+        id,
+        [{ id, createdAt: "2026-10-20T00:00:00Z" }],
+      ]),
+    ),
   };
   const expected = await harness(settings).browse(1);
   const h = harness(settings);
@@ -852,6 +861,32 @@ test("the homepage count skips row fetching and agrees with merged browse above 
     true,
   );
   assert.equal("thumbnailLinks" in timingsMs, false);
+});
+
+test("the marketplace count includes dedicated cached feeds without counting duplicate vehicles", async () => {
+  const savedCar = { id: "marketcheck-dealer-saved", vehicle: { vin: "MARKETCHECK" } };
+  const h = harness({
+    records: Array.from({ length: 5001 }, (_, id) => ({ ...fixtures[0], id: String(id) })),
+    enabled: ["dealerfeed", "openwebninja"],
+    externalBySource: {
+      dealerfeed: [{ id: "dealerfeed-direct", vehicle: { vin: "DIRECT" } }],
+      "marketcheck-cached": [
+        savedCar,
+        savedCar,
+        { id: "marketcheck-dealer-duplicate", vehicle: { vin: "DIRECT" } },
+      ],
+      openwebninja: [{ id: "openwebninja-home" }],
+    },
+  });
+
+  const result = await h.internal({ unfilteredCountOnly: true, readOnlyProviders: true });
+  assert.equal(result.total, 5004);
+  assert.deepEqual(h.ranges, [[0, 0]]);
+  assert.ok(h.adapterCalls.includes("marketcheck-cached"));
+  assert.ok(!h.adapterCalls.includes("marketcheck"));
+  const homes = h.adapterArguments.find(({ name }) => name === "openwebninja");
+  assert.equal(homes.args[0].category, "other-real-estate");
+  assert.equal(homes.args[0].state, "ID");
 });
 
 test("internal lead diagnostics contain only allowlisted finite nonnegative stage timings", async () => {
