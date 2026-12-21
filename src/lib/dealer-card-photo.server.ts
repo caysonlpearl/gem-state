@@ -13,6 +13,8 @@ export function readDealerCardPhoto(url: string) {
     const response = await fetch(url, {
       redirect: "error",
       signal: AbortSignal.timeout(1_500),
+    }).catch(() => {
+      throw new Error("upstream-request");
     });
     const length = Number(response.headers.get("content-length"));
     if (
@@ -22,7 +24,7 @@ export function readDealerCardPhoto(url: string) {
       length > maxSourceBytes
     ) {
       await response.body?.cancel();
-      throw new Error("Dealer cover could not be resized.");
+      throw new Error("upstream-response");
     }
     const bytes = new Uint8Array(maxSourceBytes);
     const reader = response.body.getReader();
@@ -31,8 +33,7 @@ export function readDealerCardPhoto(url: string) {
       for (;;) {
         const chunk = await reader.read();
         if (chunk.done) break;
-        if (offset + chunk.value.byteLength > maxSourceBytes)
-          throw new Error("Dealer cover exceeds the image size limit.");
+        if (offset + chunk.value.byteLength > maxSourceBytes) throw new Error("source-limit");
         bytes.set(chunk.value, offset);
         offset += chunk.value.byteLength;
       }
@@ -44,6 +45,8 @@ export function readDealerCardPhoto(url: string) {
     }
     if (offset < 2 || bytes[0] !== 0xff || bytes[1] !== 0xd8)
       throw new Error("Dealer cover is not a JPEG.");
-    return makePhotoThumbnail(bytes.subarray(0, offset), "image/jpeg", 2_000_000, 480);
+    return makePhotoThumbnail(bytes.subarray(0, offset), "image/jpeg", 2_000_000, 480).catch(() => {
+      throw new Error("resize");
+    });
   });
 }

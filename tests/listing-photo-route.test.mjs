@@ -131,6 +131,7 @@ function fixture({
       throw Error("Unexpected import " + name);
     },
     Response,
+    Headers,
     console: { error() {} },
     Date,
     Number,
