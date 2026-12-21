@@ -425,7 +425,7 @@ export function ListingCardPhoto({
   const phase = failure?.url === imageUrl ? failure?.phase : undefined;
   const preferred = onHomepage
     ? homepageListingImage(listing, priority)
-    : imageUrl && listingCardImageUrl(imageUrl);
+    : imageUrl && listingCardImageUrl(imageUrl, priority);
   const fallback =
     imageUrl && preferred
       ? (listingCardImageFallbackUrl(imageUrl) ?? (preferred !== imageUrl ? imageUrl : null))
