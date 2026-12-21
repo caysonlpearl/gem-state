@@ -261,21 +261,26 @@ async function advanceHomeFeedFor(
   const houseTypes = ["Single-family home", "Townhome", "Duplex"];
   const needsLocalRentalHouse = !homes.some(
     (home) =>
-      homeFeedRegion(home)?.key === "magic-valley" &&
+      home.city.toLowerCase() === "twin falls" &&
       have.has(home.id) &&
       houseTypes.includes(canonicalHomePropertyType(home.propertyType) ?? ""),
   );
-  const priorityHouse = (home: OpenWebNinjaHome) =>
-    needsLocalRentalHouse &&
-    homeFeedRegion(home)?.key === "magic-valley" &&
-    houseTypes.includes(canonicalHomePropertyType(home.propertyType) ?? "");
+  const priorityHouse = (home: OpenWebNinjaHome) => {
+    if (
+      !needsLocalRentalHouse ||
+      homeFeedRegion(home)?.key !== "magic-valley" ||
+      !houseTypes.includes(canonicalHomePropertyType(home.propertyType) ?? "")
+    )
+      return 0;
+    return home.city.toLowerCase() === "twin falls" ? 2 : 1;
+  };
   const ids = [
     ...new Set(
       homes
         .filter((home) => !completeAddresses.has(homeAddressIdentity(home)) || have.has(home.id))
         .sort(
           (a, b) =>
-            Number(priorityHouse(b)) - Number(priorityHouse(a)) ||
+            priorityHouse(b) - priorityHouse(a) ||
             Number(!completeModes.has(regionMode(b))) - Number(!completeModes.has(regionMode(a))) ||
             Number(dueDetails.has(b.id)) - Number(dueDetails.has(a.id)),
         )

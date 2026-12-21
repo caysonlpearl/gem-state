@@ -342,10 +342,11 @@ test("a Magic Valley import refreshes rental inventory through the existing prov
   assert.deepEqual(f.searchAreas, [["magic-valley", "rent"]]);
 });
 
-test("Magic Valley rental houses take priority over apartments while the house page is empty", async () => {
+test("Twin Falls rental houses take priority over apartments and nearby homes while the page is empty", async () => {
   const f = fixture({
     extraHomes: [
       { id: "4", address: "4 Main St", city: "Twin Falls", state: "ID", mode: "rent", propertyType: "Apartment" },
+      { id: "6", address: "6 Main St", city: "Filer", state: "ID", mode: "rent", propertyType: "Single-family home" },
       { id: "5", address: "5 Main St", city: "Twin Falls", state: "ID", mode: "rent", propertyType: "Single-family home" },
     ],
   });
