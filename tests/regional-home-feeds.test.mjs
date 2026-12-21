@@ -49,7 +49,7 @@ const home = (city, extra = {}) => ({
 test("each selected region has exactly one provider, including Pocatello in Eastern Idaho", () => {
   assert.deepEqual(
     HOME_FEED_REGIONS.map((r) => r.provider),
-    ["zillow", "realestate", "redfin"],
+    ["zillow", "realestate", "realestate", "redfin"],
   );
   for (const [city, provider] of [
     ["Boise", "zillow"],
@@ -58,11 +58,16 @@ test("each selected region has exactly one provider, including Pocatello in East
     ["Idaho Falls", "realestate"],
     ["Pocatello", "realestate"],
     ["Rexburg", "realestate"],
+    ["Twin Falls", "realestate"],
     ["Coeur d'Alene", "redfin"],
     ["Sandpoint", "redfin"],
   ])
     assert.equal(homeFeedRegion(home(city)).provider, provider);
-  for (const city of ["Twin Falls", "Lewiston"]) assert.equal(homeFeedRegion(home(city)), null);
+  assert.equal(homeFeedRegion(home("Twin Falls")).key, "magic-valley");
+  assert.equal(homeFeedRegion(home("Lewiston")), null);
+  assert.equal(homeInRegionalFeed(home("Twin Falls", { provider: "realestate", mode: "rent" })), true);
+  assert.equal(homeInRegionalFeed(home("Twin Falls", { provider: "realestate", mode: "buy" })), false);
+  assert.equal(homeInRegionalFeed(home("Twin Falls", { provider: "zillow", mode: "rent" })), false);
   assert.equal(homeFeedRegion(home("Boise", { state: "OR" })), null);
   assert.equal(homeInRegionalFeed(home("Boise", { provider: "redfin", id: "redfin-1" })), false);
   assert.equal(homeInRegionalFeed(home("Sandpoint", { provider: "redfin", id: "redfin-1" })), true);
@@ -87,14 +92,15 @@ test("address identities deduplicate source aliases without merging separate uni
     homeAddressIdentity({ ...b, address: "111 N Main St UNIT 2" }),
   );
 });
-test("300 monthly calls cover 40 search refreshes and 260 detail attempts, not 300 full homes", () => {
+test("the three provider subscriptions cover 45 searches and 255 detail attempts", () => {
   const plan = homeFeedCapacity();
-  assert.equal(plan.totalSearchCalls, 40);
-  assert.equal(plan.totalDetailCalls, 260);
-  assert.equal(plan.estimatedUsableHomes, 234);
+  assert.equal(plan.providers, 3);
+  assert.equal(plan.totalSearchCalls, 45);
+  assert.equal(plan.totalDetailCalls, 255);
+  assert.equal(plan.estimatedUsableHomes, 229);
   assert.deepEqual(
     plan.regions.map((r) => r.detailCalls),
-    [85, 85, 90],
+    [85, 80, 90],
   );
 });
 test("Redfin search IDs are namespaced, unit numbers are retained, and inactive records are excluded", () => {
@@ -229,7 +235,6 @@ test("future weekly search credits stay protected even after repeated failed att
   });
   assert.equal(
     homeSearchReserve(
-      region,
       [request("buy-1", 0), request("buy-1", 1), request("buy-1", 2)],
       keys,
       now,
@@ -237,7 +242,7 @@ test("future weekly search credits stay protected even after repeated failed att
     14,
   );
   const all = [...keys].flatMap((key) => [0, 7, 14, 21, 28].map((age) => request(key, age)));
-  assert.equal(homeSearchReserve(region, all, keys, now), 0);
+  assert.equal(homeSearchReserve(all, keys, now), 0);
 });
 
 test("regional searches stay authoritative when expired, so legacy inventory cannot reappear", async () => {

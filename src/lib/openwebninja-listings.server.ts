@@ -104,7 +104,7 @@ export async function openWebNinjaCards(data: ClassifiedBrowseInput): Promise<Cl
 /** Refresh both published inventory and discovery searches weekly. */
 export const PUBLISHED_AREA_REFRESH_DAYS = 7;
 export const PREVIEW_AREA_REFRESH_DAYS = 7;
-const PROVIDERS: HomeProvider[] = HOME_FEED_REGIONS.map((region) => region.provider);
+const PROVIDERS: HomeProvider[] = [...new Set(HOME_FEED_REGIONS.map((region) => region.provider))];
 
 /**
  * One step of the scheduled homes job for each subscription, at most one
@@ -112,14 +112,16 @@ const PROVIDERS: HomeProvider[] = HOME_FEED_REGIONS.map((region) => region.provi
  * details for one home in its exclusively owned region. Details are fetched
  * once per home, and existing complete records are reused by address.
  */
-export async function advanceHomeFeed() {
+export async function advanceHomeFeed(areaKey?: (typeof HOME_FEED_REGIONS)[number]["key"]) {
+  const selectedArea = HOME_FEED_REGIONS.find((area) => area.key === areaKey);
+  const providers = selectedArea ? [selectedArea.provider] : PROVIDERS;
   const sweep = { attempted: new Set<string>(), completed: new Set<string>() };
   const results = await Promise.all(
-    PROVIDERS.map(
+    providers.map(
       async (provider) =>
         [
           provider,
-          await advanceHomeFeedFor(provider, sweep).catch((error) => ({
+          await advanceHomeFeedFor(provider, sweep, areaKey).catch((error) => ({
             error: String(error?.message ?? error),
           })),
         ] as const,
@@ -131,6 +133,7 @@ export async function advanceHomeFeed() {
 async function advanceHomeFeedFor(
   provider: HomeProvider,
   sweep: { attempted: Set<string>; completed: Set<string> },
+  areaKey?: (typeof HOME_FEED_REGIONS)[number]["key"],
 ) {
   const ninja = await import("./openwebninja.server");
   const db = ninja.cacheDb();
@@ -165,14 +168,15 @@ async function advanceHomeFeedFor(
   const have = await ninja.completeHomeDetailIds();
   const dueDetails = await ninja.propertyDetailRefreshIds();
 
-  const region = HOME_FEED_REGIONS.find((area) => area.provider === provider)!;
-  const searchKeys = (["buy", "rent"] as const).flatMap((mode) =>
-    Array.from({ length: mode === "buy" ? region.salePages : 1 }, (_, index) => ({
-      area: region,
-      mode,
-      page: index + 1,
-      key: ninja.areaSearchKey("ID", region.key, mode, provider, index + 1),
-    })),
+  const searchKeys = HOME_FEED_REGIONS.filter((area) => area.provider === provider).flatMap((area) =>
+    (["buy", "rent"] as const).flatMap((mode) =>
+      Array.from({ length: mode === "buy" ? area.salePages : 1 }, (_, index) => ({
+        area,
+        mode,
+        page: index + 1,
+        key: ninja.areaSearchKey("ID", area.key, mode, provider, index + 1),
+      })),
+    ),
   );
   const { data: searchRows, error: searchError } = await db
     .from("openwebninja_cache")
@@ -185,6 +189,7 @@ async function advanceHomeFeedFor(
 
   // 1. This subscription's most overdue area list.
   const due = searchKeys
+    .filter((entry) => !areaKey || entry.area.key === areaKey)
     .map((entry) => {
       const row = rowByKey.get(entry.key);
       const ttl =
@@ -217,7 +222,6 @@ async function advanceHomeFeedFor(
   // Both accounts maintain the same inventory. Reserve the remaining weekly
   // searches once across their combined allowance, not once per account.
   const maintenanceReserve = homeSearchReserve(
-    region,
     providerRequests,
     new Set(searchKeys.map((entry) => entry.key)),
   );
@@ -225,7 +229,9 @@ async function advanceHomeFeedFor(
     (sum, budget) => sum + Math.max(0, 100 - budget.requests.length),
     0,
   );
-  if (remaining <= maintenanceReserve)
+  // The current reservation RPC accepts up to 15 reserved requests. Seed
+  // additional weekly searches first when a new area's cold reserve is higher.
+  if (remaining <= maintenanceReserve || maintenanceReserve > 15)
     return {
       skipped: "weekly refresh allowance protected",
       remaining,
@@ -238,33 +244,44 @@ async function advanceHomeFeedFor(
   const completeAddresses = new Set(
     allHomes.filter((home) => have.has(home.id)).map(homeAddressIdentity),
   );
-  const homes = allHomes.filter(
-    (home) =>
-      homeFeedRegion(home)?.provider === provider &&
+  const homes = allHomes.filter((home) => {
+    const region = homeFeedRegion(home);
+    return (
+      region?.provider === provider &&
+      (!areaKey || region.key === areaKey) &&
+      homeInRegionalFeed(home) &&
       home.id.startsWith("redfin-") === (provider === "redfin") &&
-      // Vacant land with no home facts cannot satisfy the complete-home gate.
-      // Do not spend a full-detail request on an already identifiable lot.
+      // A vacant lot cannot satisfy the complete-home gate.
       (home.propertyType !== "Land" ||
-        [home.beds, home.baths, home.sqft].some((value) => typeof value === "number" && value > 0)),
+        [home.beds, home.baths, home.sqft].some((value) => typeof value === "number" && value > 0))
+    );
+  });
+  const regionMode = (home: OpenWebNinjaHome) => `${homeFeedRegion(home)?.key}:${home.mode}`;
+  const completeModes = new Set(homes.filter((home) => have.has(home.id)).map(regionMode));
+  const houseTypes = ["Single-family home", "Townhome", "Duplex"];
+  const needsLocalRentalHouse = !homes.some(
+    (home) =>
+      homeFeedRegion(home)?.key === "magic-valley" &&
+      have.has(home.id) &&
+      houseTypes.includes(canonicalHomePropertyType(home.propertyType) ?? ""),
   );
-  const completeModes = new Set(
-    homes.filter((home) => have.has(home.id) && homeInRegionalFeed(home)).map((home) => home.mode),
-  );
-  const emptyModeIds = new Set(
-    homes.filter((home) => !completeModes.has(home.mode)).map((home) => home.id),
-  );
+  const priorityHouse = (home: OpenWebNinjaHome) =>
+    needsLocalRentalHouse &&
+    homeFeedRegion(home)?.key === "magic-valley" &&
+    houseTypes.includes(canonicalHomePropertyType(home.propertyType) ?? "");
   const ids = [
     ...new Set(
       homes
         .filter((home) => !completeAddresses.has(homeAddressIdentity(home)) || have.has(home.id))
+        .sort(
+          (a, b) =>
+            Number(priorityHouse(b)) - Number(priorityHouse(a)) ||
+            Number(!completeModes.has(regionMode(b))) - Number(!completeModes.has(regionMode(a))) ||
+            Number(dueDetails.has(b.id)) - Number(dueDetails.has(a.id)),
+        )
         .map((home) => home.id),
     ),
   ];
-  ids.sort(
-    (a, b) =>
-      Number(emptyModeIds.has(b)) - Number(emptyModeIds.has(a)) ||
-      Number(dueDetails.has(b)) - Number(dueDetails.has(a)),
-  );
   const next = ids.find((id) => !have.has(id) && !attempted.has(id) && !sweep.attempted.has(id));
   if (!next)
     return {
