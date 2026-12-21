@@ -5,9 +5,10 @@ import {
 } from "../config/classifieds.ts";
 import type { ClassifiedBrowseInput } from "./classified-browse-contract.ts";
 import type { ListingCardSummary } from "./listing-card-summary";
+import { rankProductBeforeAccessories } from "./best-match-product-intent.ts";
 import { mobileListingAllowed } from "./mobile-contract.ts";
 
-export const BEST_MATCH_MODEL = "best-match-v1";
+export const BEST_MATCH_MODEL = "best-match-v2";
 const excludedCategories = new Set(["firearms", "pets", "jobs", "services"]);
 export const bestMatchCategories = classifiedCategories
   .filter((category) => !excludedCategories.has(category.slug))
@@ -282,11 +283,12 @@ export function rankBestMatch<T extends Candidate>(
   });
   const ids = new Set<string>();
   const identities = new Set<string>();
-  return scored.flatMap(({ card }) => {
+  const ranked = scored.flatMap(({ card }) => {
     const identity = listingIdentity(card);
     if (ids.has(card.id) || identities.has(identity)) return [];
     ids.add(card.id);
     identities.add(identity);
     return [card];
   });
+  return context.order === "rules" ? ranked : rankProductBeforeAccessories(ranked, input.q);
 }

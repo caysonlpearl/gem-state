@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { rankProductBeforeAccessories } from "../src/lib/best-match-product-intent.ts";
 import { bestMatchIntent, rankBestMatch, supportsBestMatch } from "../src/lib/best-match.ts";
 import { bestMatchStructuredFilter, bestMatchTextFilter } from "../src/lib/best-match.server.ts";
 import { matchesLandingCard } from "../src/lib/landing-card-pool.ts";
@@ -325,4 +326,59 @@ test("ranks nearby results, deduplicates stable identities and keeps different u
     home(id, "(undisclosed Address)", {}, { externalHome: { address: "(undisclosed Address)" } }),
   );
   assert.equal(rankBestMatch(redacted, { homeTab: "rent" }, { now }).length, 2);
+});
+
+test("Best Match puts computers before their bags while retaining accessory search results", () => {
+  const bag = listing("bag", "Laptop Backpack Canvas Bag", {
+    ...newer,
+    categorySlug: "apparel-accessories",
+  });
+  const computer = listing("computer", "Dell laptop with a charger and laptop bag", {
+    categorySlug: "electronics",
+  });
+  const other = listing("other", "Dell notebook PC", { categorySlug: "electronics" });
+  const sleeve = listing("sleeve", "Deluxe laptop sleeve", newer);
+  const noPriceMatch = listing("outside-budget", "Laptop", { priceCents: 50_000 });
+  const input = { q: "laptop", state: "ID", priceMax: 400 };
+  const inScope = [bag, computer, other, sleeve, noPriceMatch].filter((card) =>
+    matchesLandingCard(card, { ...input, q: undefined }),
+  );
+  const match = rankBestMatch(inScope, input, {
+    now,
+    description: (id) => (id === "other" ? "Windows laptop, recently serviced." : undefined),
+  });
+  assert.deepEqual(
+    match.map(({ id }) => id),
+    ["computer", "other", "bag", "sleeve"],
+  );
+  assert.deepEqual(rankProductBeforeAccessories([bag, computer], "laptop bag"), [bag, computer]);
+  assert.deepEqual(rankProductBeforeAccessories([computer, bag], "bag for laptop"), [
+    computer,
+    bag,
+  ]);
+  assert.deepEqual(
+    rankBestMatch([bag, sleeve], input, { now }).map(({ id }) => id),
+    ["bag", "sleeve"],
+  );
+});
+
+test("product and accessory phrases work across electronics, tools and local items", () => {
+  const examples = [
+    ["iPhone", "iPhone 15 Plus Case", "iPhone 13 + Cases & Apple Charger"],
+    ["camera", "Amvona XL backpack camera bag", "Digital Camera with waterproof housing"],
+    ["Xbox", "Xbox games", "Xbox 360 Kinect Bundle"],
+    ["printer", "High quality photo paper for printer", "Epson printer/scanner"],
+    ["stroller", "Stroller travel bag", "Graco Modes Stroller"],
+    ["drill", "Dewalt drill bits", "Dewalt drill, with new battery"],
+    ["guitar", "Guitar straps", "Acoustic guitar with padded gig bag"],
+  ];
+  for (const [q, relatedTitle, productTitle] of examples) {
+    const match = rankBestMatch(
+      [listing("accessory", relatedTitle, newer), listing("product", productTitle)],
+      { q },
+      { now },
+    );
+    assert.equal(match.length, 2, q);
+    assert.equal(match[0].id, "product", q);
+  }
 });
