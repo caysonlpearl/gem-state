@@ -450,9 +450,9 @@ try {
     await page.screenshot({ path: resolve(output, `vehicles-${width}.png`) });
     await page.getByRole("button", { name: "Filters", exact: true }).click();
     const filters = page.getByRole("dialog");
-    await filters.getByRole("button", { name: "Close filters", exact: true }).waitFor();
+    await filters.getByRole("button", { name: "Done with filters", exact: true }).waitFor();
     await filters.evaluate((node) => node.scrollTo(0, node.scrollHeight));
-    const close = filters.getByRole("button", { name: "Close filters", exact: true });
+    const close = filters.getByRole("button", { name: "Done with filters", exact: true });
     const closeBox = await close.boundingBox();
     assert(closeBox && closeBox.y >= 0 && closeBox.y + closeBox.height < 900);
     await close.click();

@@ -75,7 +75,7 @@ export function ResponsiveBrowseFilters({
               <SheetClose asChild>
                 <button
                   type="button"
-                  aria-label="Close filters"
+                  aria-label="Done with filters"
                   className="flex min-h-11 shrink-0 items-center justify-center rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground"
                 >
                   Done
