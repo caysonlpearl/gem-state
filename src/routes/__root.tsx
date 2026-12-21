@@ -33,6 +33,15 @@ import {
 } from "@/lib/analytics";
 import { flushBusinessEvents } from "@/lib/business-analytics";
 import { startWebVitals } from "@/lib/web-vitals";
+import { SHOPPING_PRIVACY_STORAGE_KEY } from "@/lib/shopping-contract";
+
+const hideExistingPrivacyPrompt = `try {
+  if (localStorage.getItem(${JSON.stringify(SHOPPING_PRIVACY_STORAGE_KEY)})) {
+    document.documentElement.setAttribute("data-privacy-choice-exists", "");
+  }
+} catch {
+  document.documentElement.setAttribute("data-privacy-choice-exists", "");
+}`;
 
 function NotFoundComponent() {
   return (
@@ -155,8 +164,9 @@ function CanonicalTags() {
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: hideExistingPrivacyPrompt }} />
         <HeadContent />
         <CanonicalTags />
       </head>

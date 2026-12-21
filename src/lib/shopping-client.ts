@@ -4,6 +4,7 @@ import { isKnownAutomatedAgent } from "./analytics-policy";
 import { loadSupabase } from "@/integrations/supabase/lazy-client";
 import {
   SHOPPING_POLICY_VERSION,
+  SHOPPING_PRIVACY_STORAGE_KEY as PRIVACY,
   shoppingFields,
   type ShoppingEvent,
   type ShoppingPrivacy,
@@ -13,8 +14,7 @@ type ShoppingNavigator = Navigator & {
   globalPrivacyControl?: boolean;
   connection?: { effectiveType?: string; rtt?: number; downlink?: number };
 };
-const PRIVACY = "bb.shopping.privacy.v1",
-  EVENTS = "bb.shopping.events.v1",
+const EVENTS = "bb.shopping.events.v1",
   SESSION = "bb.shopping.session.v1";
 let memoryPrivacy: ShoppingPrivacy | null = null;
 let actor: string | null = null,

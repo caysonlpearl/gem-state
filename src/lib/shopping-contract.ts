@@ -4,6 +4,7 @@ import { matchesLandingCard } from "./landing-card-pool.ts";
 import type { ListingCardSummary } from "./listing-card-summary";
 /** Public listing facts and private shopping intent only; never payment or message bodies. */
 export const SHOPPING_POLICY_VERSION = "2026-11-12";
+export const SHOPPING_PRIVACY_STORAGE_KEY = "bb.shopping.privacy.v1";
 export const SHOPPING_RANKING_SCHEMA = "engagement-v1";
 export const shoppingRankingVersion = (version: string) =>
   `${version}:category-seeds-v2:search-intents-v1:balanced-feed-v1:${SHOPPING_RANKING_SCHEMA}`;

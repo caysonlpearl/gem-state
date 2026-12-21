@@ -4,10 +4,12 @@ type Choices = { personalization: boolean; advertising: boolean };
 
 export function ShoppingPrivacyDialog({
   initialChoices,
+  initialPrompt = false,
   onSave,
   onClearHistory,
 }: {
   initialChoices: Choices;
+  initialPrompt?: boolean;
   onSave: (choices: Choices) => Promise<void>;
   onClearHistory: () => Promise<void>;
 }) {
@@ -32,6 +34,7 @@ export function ShoppingPrivacyDialog({
       role="dialog"
       aria-modal="true"
       aria-label="Privacy choices"
+      data-initial-privacy-prompt={initialPrompt ? "" : undefined}
       className="fixed bottom-20 left-3 right-3 z-50 max-w-sm rounded-2xl border border-border bg-background p-4 shadow-lg sm:bottom-4 sm:left-4"
     >
       <h2 className="text-sm font-semibold">Cookies & preferences</h2>
