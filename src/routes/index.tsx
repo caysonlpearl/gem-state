@@ -391,7 +391,9 @@ function Home() {
             type="submit"
             className="h-11 whitespace-nowrap rounded-full bg-primary px-3 text-[13px] font-semibold text-primary-foreground shadow-sm transition-transform hover:scale-[1.02] sm:h-12 sm:px-5"
           >
-            Search
+            {searchTotal != null
+              ? `Search ${searchTotal.toLocaleString("en-US")} ${searchTotal === 1 ? "listing" : "listings"}`
+              : "Search"}
           </button>
         </form>
         <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs sm:mt-4 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
@@ -424,11 +426,6 @@ function Home() {
             <MapPin size={16} className="shrink-0" aria-hidden="true" />
             <span className="truncate">{location || (mapPoint ? "Map area" : "City or ZIP")}</span>
           </button>
-          {searchTotal != null && (
-            <span className="col-span-2 font-medium text-muted-foreground">
-              {searchTotal.toLocaleString("en-US")} {searchTotal === 1 ? "listing" : "listings"} on Bluebird
-            </span>
-          )}
         </div>
       </MarketplaceHero>
       <HomeLocationSheet

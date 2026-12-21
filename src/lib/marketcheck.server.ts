@@ -2,7 +2,7 @@ import { isCommercialTruck } from "../config/commercial-trucks.ts";
 import { discoverySellerToken } from "./discovery-ranking.ts";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Supabase's generated client does not include the new cache tables yet. */
 import { createClient } from "@supabase/supabase-js";
-import { getRequest } from "@tanstack/react-start/server";
+import { createServerOnlyFn } from "@tanstack/react-start";
 import { serverEnv } from "./runtime-env.server.ts";
 import { withCatalogReadDeadline } from "./catalog-read-deadline.ts";
 import { PUBLIC_PAGE_CACHE_MS, shortCache } from "./short-cache.server.ts";
@@ -38,6 +38,11 @@ import {
   type MarketCheckLookupStatus,
   type MarketCheckSourceKind,
 } from "./marketcheck-contract.ts";
+
+const requestUserAgent = createServerOnlyFn(async () => {
+  const { getRequest } = await import("@tanstack/react-start/server");
+  return getRequest()?.headers.get("user-agent") ?? "";
+});
 
 const API_BASE = "https://api.marketcheck.com/v2";
 const CACHE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -741,7 +746,7 @@ export async function marketCheckDetail(
   });
   // Crawlers see the listing from the cached inventory; only people's visits
   // spend a call on the full details (description).
-  const fromBot = options?.cacheOnly || BOT.test(getRequest()?.headers.get("user-agent") ?? "");
+  const fromBot = options?.cacheOnly || BOT.test(await requestUserAgent());
   const result = fromBot
     ? await cachedOnly<MarketCheckListing | null>(key)
     : await cachedCall(
