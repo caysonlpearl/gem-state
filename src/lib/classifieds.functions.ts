@@ -2535,7 +2535,11 @@ async function runBrowseClassifieds(
             "dealers",
             useDealerPrefix
               ? dealerFeed.dealerFeedBrowsePrefix(nativeWindow)
-              : dealerFeed.dealerFeedCards(providerData, options.publicBrowse || bestMatch),
+              : dealerFeed.dealerFeedCards(data, {
+                  browseSummaries: options.publicBrowse || bestMatch,
+                  bestMatch,
+                  preserveAggregatorVins: includeMarketCheck,
+                }),
             noDealers,
           )
         : noDealers,

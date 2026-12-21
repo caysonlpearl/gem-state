@@ -11,6 +11,7 @@ import { marketCheckCard, matchesProviderFilters } from "./marketcheck.server";
 import { marketCheckDescription } from "./marketcheck-contract";
 import {
   DEALER_FEED_ID,
+  dealerBrowseSearchGroups,
   dealerFeedClassification,
   publishedFeedVehicle,
   type PublishedFeedDealer,
@@ -94,26 +95,58 @@ function cards(feed: Feed, data: ClassifiedBrowseInput): ClassifiedCard[] {
     ];
   });
 }
-export async function dealerFeedCards(data: ClassifiedBrowseInput, browseSummaries = false) {
+export async function dealerFeedCards(
+  data: ClassifiedBrowseInput,
+  { browseSummaries = false, bestMatch = false, preserveAggregatorVins = false } = {},
+) {
   if (!canIncludeDealerFeed(data)) return { cards: [], dealers: [], rvCatalogCards: [] };
-  const feed = data.dealerSlug
-    ? await readFeed(data.dealerSlug)
-    : browseSummaries
-      ? await shortCache("public-dealer-browse-catalog", 60_000, async () => {
+  // RV facets are built from the full catalog. Best Match also uses the full
+  // direct VIN set when suppressing stale copies from the aggregator.
+  const searchGroups =
+    data.dealerSlug || data.category === "rvs-campers" || (bestMatch && preserveAggregatorVins)
+      ? []
+      : dealerBrowseSearchGroups(data.q, bestMatch);
+  const readFullCatalog = () =>
+    browseSummaries
+      ? shortCache("public-dealer-browse-catalog", 60_000, async () => {
           const { data, error } = await readBrowseProjection(5_000, false, 3_800);
-          // During schema rollout only, keep the existing public feed readable.
           if (error?.code === "PGRST202") return readFeed();
           if (error || !data) throw new Error("Dealer inventory could not be read.");
           return data;
         })
-      : await shortCache("public-dealer-inventory", 60_000, () => readFeed());
+      : shortCache("public-dealer-inventory", 60_000, () => readFeed());
+  const feed = await (data.dealerSlug
+    ? readFeed(data.dealerSlug)
+    : searchGroups.length
+      ? shortCache(
+          `public-dealer-search:${browseSummaries}:${JSON.stringify(searchGroups)}`,
+          60_000,
+          async () => {
+            const { data, error } = await readBrowseProjection(
+              5_000,
+              !browseSummaries,
+              3_800,
+              searchGroups,
+            );
+            // Keep Browse working against a database awaiting migration.
+            if (error?.code === "PGRST202") return readFullCatalog();
+            if (error || !data) throw new Error("Dealer inventory could not be read.");
+            return data;
+          },
+        )
+      : readFullCatalog());
   return {
-    cards: cards(feed, data),
+    cards: cards(feed, bestMatch ? { ...data, q: undefined } : data),
     dealers: feed.dealers,
     rvCatalogCards: data.category === "rvs-campers" ? cards(feed, { category: "rvs-campers" }) : [],
   };
 }
-async function readBrowseProjection(limit: number, includeDescription = true, deadlineMs = 1_750) {
+async function readBrowseProjection(
+  limit: number,
+  includeDescription = true,
+  deadlineMs = 1_750,
+  searchGroups?: string[][],
+) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return withCatalogReadDeadline<{
     data: (Feed & { total: number }) | null;
@@ -121,7 +154,8 @@ async function readBrowseProjection(limit: number, includeDescription = true, de
   }>(
     (supabaseAdmin as any).rpc("browse_dealer_inventory_prefix", {
       p_limit: limit,
-      ...(includeDescription ? {} : { p_include_description: false }),
+      ...(!includeDescription || searchGroups ? { p_include_description: includeDescription } : {}),
+      ...(searchGroups ? { p_search_groups: searchGroups } : {}),
     }),
     deadlineMs,
   );
