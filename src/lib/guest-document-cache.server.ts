@@ -1,12 +1,12 @@
 // Cache only the canonical guest document. Browser-specific state is loaded
 // after hydration, and any request with application credentials bypasses it.
-const CACHE_KEY = "/?__bluebird_public_home=v1";
 const MAX_TTL_SECONDS = 30;
-const SHARED_HOME_MARKER = 'data-public-home-ready="true"';
+const HOME_MARKER = 'data-public-home-ready="true"';
+const BROWSE_MARKER = 'data-public-browse-ready="true"';
 type EdgeCache = Pick<Cache, "match" | "put">;
-type SavedHomepage = { url: string; body: string; headers: Headers; expiresAt: number };
+type SavedDocument = { body: string; headers: Headers; expiresAt: number };
 
-export function homepageDocumentKey(request: Request, hostname: string): Request | null {
+export function guestDocumentKey(request: Request, hostname: string): Request | null {
   const url = new URL(request.url);
   const cookies = request.headers.get("cookie") ?? "";
   const hasApplicationCookie = cookies.split(";").some((cookie) => {
@@ -16,38 +16,47 @@ export function homepageDocumentKey(request: Request, hostname: string): Request
   if (
     request.method !== "GET" ||
     url.hostname !== hostname ||
-    url.pathname !== "/" ||
-    url.search ||
     request.headers.has("authorization") ||
     request.headers.has("range") ||
     hasApplicationCookie
   )
     return null;
-  return new Request(new URL(CACHE_KEY, url));
+  if (url.pathname === "/" && !url.search)
+    return new Request(new URL("/?__bluebird_public_home=v1", url));
+  if (url.pathname !== "/browse" || (url.search && url.search !== "?allCategories=true"))
+    return null;
+  url.searchParams.set("__bluebird_public_browse", "v1");
+  return new Request(url);
 }
 
-export function edgeHomepageCache(): EdgeCache | undefined {
+export function edgeGuestCache(): EdgeCache | undefined {
   return (globalThis.caches as (CacheStorage & { default?: EdgeCache }) | undefined)?.default;
 }
 
-export function createHomepageDocumentCache(now = Date.now) {
+export function createGuestDocumentCache(now = Date.now) {
   // Managed hosting can expose the Cache API without retaining its entries.
-  // Keep one serialized document per worker, without reusing response streams.
-  let local: SavedHomepage | undefined;
+  // Keep only the three allowlisted documents per worker.
+  const localDocuments = new Map<string, SavedDocument>();
 
-  function serve(body: BodyInit | null, sourceHeaders: Headers, source: "worker" | "edge") {
+  function serve(
+    key: Request,
+    body: BodyInit | null,
+    sourceHeaders: Headers,
+    source: "worker" | "edge",
+  ) {
     const headers = new Headers(sourceHeaders);
     headers.set("Cache-Control", "no-cache");
-    headers.set("Server-Timing", `home-${source};desc=hit`);
+    const page = new URL(key.url).pathname === "/" ? "home" : "browse";
+    headers.set("Server-Timing", `${page}-${source};desc=hit`);
     return new Response(body, { headers });
   }
 
   return {
     async read(cache: EdgeCache | undefined, key: Request) {
-      if (local?.url === key.url && local.expiresAt > now())
-        return serve(local.body, local.headers, "worker");
+      const local = localDocuments.get(key.url);
+      if (local && local.expiresAt > now()) return serve(key, local.body, local.headers, "worker");
       const hit = await cache?.match(key).catch(() => undefined);
-      return hit && serve(hit.body, hit.headers, "edge");
+      return hit && serve(key, hit.body, hit.headers, "edge");
     },
     async store(cache: EdgeCache | undefined, key: Request, response: Response) {
       const vary = response.headers.get("vary");
@@ -62,10 +71,12 @@ export function createHomepageDocumentCache(now = Date.now) {
         return;
       }
       const body = await response.text();
-      if (body.length > 1_500_000 || !body.includes(SHARED_HOME_MARKER)) return;
+      const home = new URL(key.url).pathname === "/";
+      if (body.length > (home ? 1_500_000 : 2_100_000)) return;
+      if (!body.includes(home ? HOME_MARKER : BROWSE_MARKER)) return;
       const headers = new Headers(response.headers);
       headers.delete("content-length");
-      local = { url: key.url, body, headers, expiresAt: now() + MAX_TTL_SECONDS * 1000 };
+      localDocuments.set(key.url, { body, headers, expiresAt: now() + MAX_TTL_SECONDS * 1000 });
       if (cache) {
         const cacheHeaders = new Headers(headers);
         cacheHeaders.set("Cache-Control", `public, max-age=${MAX_TTL_SECONDS}`);
@@ -75,4 +86,4 @@ export function createHomepageDocumentCache(now = Date.now) {
   };
 }
 
-export const homepageDocumentCache = createHomepageDocumentCache();
+export const guestDocumentCache = createGuestDocumentCache();

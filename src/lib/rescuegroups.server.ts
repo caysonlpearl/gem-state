@@ -210,27 +210,26 @@ export function rescueGroupsCard(pet: RescueGroupsPet): ClassifiedCard {
   } as ClassifiedCard;
 }
 
-/** Landing candidates use the same last-good cache as browse, not a dated
- * homepage projection. One saved read; no provider calls or member writes. */
-export async function cachedRescueGroupsCards(): Promise<ClassifiedCard[]> {
+/** Read all regions together. Cache-only Browse keeps the same last-good
+ * results as before, while the landing preview only uses fresh inventory. */
+async function readSavedPets(allowStale: boolean): Promise<RescueGroupsPet[]> {
   const db = cacheDb();
   if (!db) return [];
-  const { data, error } = await withCatalogReadDeadline(
-    db
-      .from("rescuegroups_cache")
-      .select("payload")
-      .in(
-        "cache_key",
-        CENTERS.map((center) => `rescuegroups:v1:${center.key}`),
-      )
-      .gt("expires_at", new Date().toISOString()),
-  );
+  const keys = CENTERS.map((center) => `rescuegroups:v1:${center.key}`);
+  let query = db.from("rescuegroups_cache").select("cache_key,payload").in("cache_key", keys);
+  if (!allowStale) query = query.gt("expires_at", new Date().toISOString());
+  const { data, error } = await withCatalogReadDeadline(query);
   if (error) throw new Error("Saved pet listings could not be read.");
-  const pets = (data ?? []).flatMap((row) => {
-    const payload = row.payload as { pets?: RescueGroupsPet[] } | null;
-    return payload?.pets ?? [];
-  });
-  return [...new Map(pets.map((pet) => [pet.id, pet])).values()].map(rescueGroupsCard);
+
+  const byCenter = new Map(
+    (data ?? []).map((row) => [row.cache_key, row.payload as { pets?: RescueGroupsPet[] } | null]),
+  );
+  const pets = keys.flatMap((key) => byCenter.get(key)?.pets ?? []);
+  return [...new Map(pets.map((pet) => [pet.id, pet])).values()];
+}
+
+export async function cachedRescueGroupsCards(): Promise<ClassifiedCard[]> {
+  return (await readSavedPets(false)).map(rescueGroupsCard);
 }
 
 export async function rescueGroupsCards(
@@ -245,7 +244,7 @@ export async function rescueGroupsCards(
     ? (usStates.find(([code, name]) => code === data.state || name === data.state)?.[0] ??
       data.state.toUpperCase())
     : null;
-  return (await allPets(options?.cacheOnly))
+  return (await (options?.cacheOnly ? readSavedPets(true) : allPets()))
     .filter(
       (pet) =>
         // Every search center is in Idaho, so an Idaho-wide search keeps the

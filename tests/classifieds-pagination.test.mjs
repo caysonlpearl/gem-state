@@ -63,6 +63,7 @@ const searchValidator = sourceNode(
   (node) => ts.isPropertyAssignment(node) && node.name.getText() === "validateSearch",
 ).replace(/^validateSearch:\s*/, "");
 const runner = declaration(serverSource, "runBrowseClassifieds");
+const publicReader = declaration(serverSource, "readPublicBrowse");
 const loader = sourceNode(
   routeSource,
   (node) => ts.isPropertyAssignment(node) && node.name.getText() === "loader",
@@ -167,6 +168,8 @@ function harness({
     },
   );
   const modules = {
+    "@tanstack/react-start/server": { setResponseHeader() {} },
+    "./employer-logos.server": { withEmployerLogos: async (cards) => cards },
     "./adzuna-listings.server": {
       canIncludeAdzuna: () => includes.has("adzuna"),
       adzunaCards: cards("adzuna"),
@@ -183,6 +186,10 @@ function harness({
     "./dealer-feed.server": {
       canIncludeDealerFeed: () => includes.has("dealerfeed"),
       dealerFeedCards: async () => ({cards: await cards("dealerfeed")(), dealers: []}),
+      dealerFeedBrowsePrefix: async (limit) => {
+        const inventory = await cards("dealerfeed")();
+        return { cards: inventory.slice(0, limit), dealers: [], total: inventory.length };
+      },
     },
     "./dealer-feed-contract": {mergeDealerFeedVehicles},
     "./marketcheck.server": {
@@ -322,7 +329,7 @@ function harness({
   });
   vm.runInContext(
     compile(
-      `${latestInput}\n${runner}\nconst ${validator};\nconst routeLoader = ${loader};\nconst validateSearch = ${searchValidator};`,
+      `${latestInput}\n${runner}\n${publicReader}\nconst ${validator};\nconst routeLoader = ${loader};\nconst validateSearch = ${searchValidator};`,
     ),
     context,
   );
@@ -857,7 +864,7 @@ test("the homepage count skips row fetching and agrees with merged browse above 
   assert.deepEqual(JSON.parse(JSON.stringify(h.selections[0])), { count: "exact", head: true });
   assert.match(h.nativeSelections[0], /products!inner\(name,status\)/);
   assert.equal(
-    h.adapterArguments.find(({ name }) => name === "adzuna").args[2].countOnly,
+    h.adapterArguments.find(({ name }) => name === "adzuna").args[2].omitLogos,
     true,
   );
   assert.equal("thumbnailLinks" in timingsMs, false);

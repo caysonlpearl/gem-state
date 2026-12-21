@@ -1669,9 +1669,21 @@ const escapeLikeValue = (value: string) => value.replace(/[\\%_]/g, "\\$&");
 
 export const browseClassifieds = createServerFn({ method: "GET" })
   .validator(normalizeClassifiedBrowseInput)
-  .handler(async ({ data }): Promise<ClassifiedBrowseResult> =>
-    runBrowseClassifieds(data, { publicBrowse: true }),
+  .handler(async ({ data }): Promise<ClassifiedBrowseResult> => readPublicBrowse(data));
+
+async function readPublicBrowse(data: ClassifiedBrowseInput): Promise<ClassifiedBrowseResult> {
+  const timingsMs: Record<string, number> = {};
+  const result = await runBrowseClassifieds(data, { publicBrowse: true, timingsMs });
+  const { setResponseHeader } = await import("@tanstack/react-start/server");
+  setResponseHeader(
+    "Server-Timing",
+    Object.entries(timingsMs)
+      .filter(([stage]) => !stage.endsWith("Start"))
+      .map(([stage, duration]) => `browse-${stage};dur=${duration}`)
+      .join(", "),
   );
+  return result;
+}
 
 /** Count public marketplace inventory, including dedicated vehicle and home feeds. */
 export const getClassifiedsSearchTotal = createServerFn({ method: "GET" }).handler(
@@ -2286,7 +2298,7 @@ async function runBrowseClassifieds(
     // Eligibility, provider budget guards, paging and merge ordering stay unchanged.
     let jobsUnavailable = false;
     let providerUnavailable = false;
-    function readOptionalSource<T>(read: Promise<T>, fallback: T): Promise<T> {
+    function readOptionalSource<T>(stage: string, read: Promise<T>, fallback: T): Promise<T> {
       if (!options.seoPage && (options.readOnlyProviders || data.sellerSlug || data.dealerSlug))
         return read;
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -2299,17 +2311,35 @@ async function runBrowseClassifieds(
               }),
             ])
           : read;
-      return bounded
+      const result = bounded
         .catch(() => {
           providerUnavailable = true;
+          if (options.publicBrowse && options.timingsMs)
+            options.timingsMs[`${stage}-unavailable`] = 0;
           return fallback;
         })
         .finally(() => clearTimeout(timer));
+      return options.publicBrowse ? measure(stage, () => result) : result;
     }
     const useMerchandisePrefix =
       includeMerchandise &&
       (useNativePrefix || options.unfilteredCountOnly) &&
       merchandise.canReadMerchandisePrefix(data);
+    // The unfiltered page does not need the dealer catalog for filters or
+    // aggregator VIN deduplication. A sorted dealer prefix preserves paging.
+    const useDealerPrefix =
+      useNativePrefix &&
+      includeDealerFeed &&
+      !includeMarketCheck &&
+      Object.entries(data).every(
+        ([key, value]) =>
+          value == null || value === false || ["page", "sort", "searchDescriptions"].includes(key),
+      );
+    const noDealers: Awaited<ReturnType<typeof dealerFeed.dealerFeedCards>> & { total?: number } = {
+      cards: [],
+      dealers: [],
+      rvCatalogCards: [],
+    };
     const noMerchandise: { cards: ClassifiedCard[]; limited: boolean; total?: number } = {
       cards: [],
       limited: false,
@@ -2361,6 +2391,7 @@ async function runBrowseClassifieds(
       }),
       includeAdzuna
         ? readOptionalSource(
+            "jobs",
             adzuna.adzunaCards(
               (options.publicBrowse || options.unfilteredCountOnly) &&
                 !data.state &&
@@ -2374,7 +2405,8 @@ async function runBrowseClassifieds(
               },
               {
                 cacheOnly: options.readOnlyProviders || (options.publicBrowse && !data.postalCode),
-                countOnly: options.unfilteredCountOnly,
+                omitLogos:
+                  options.unfilteredCountOnly || (options.publicBrowse && !data.postalCode),
               },
             ),
             [],
@@ -2383,14 +2415,15 @@ async function runBrowseClassifieds(
       options.unfilteredCountOnly
         ? openWebNinja.openWebNinjaCards({ category: "other-real-estate", state: "ID" })
         : openWebNinjaEnabled
-          ? readOptionalSource(openWebNinja.openWebNinjaCards(data), [])
+          ? readOptionalSource("homes", openWebNinja.openWebNinjaCards(data), [])
           : includeMashvisor
-            ? readOptionalSource(mashvisor.mashvisorCards(data), [])
+            ? readOptionalSource("homes", mashvisor.mashvisorCards(data), [])
             : [],
       options.unfilteredCountOnly
         ? marketCheck.cachedRegionalMarketCheckCards().then(({ all }) => all)
         : includeMarketCheck
           ? readOptionalSource(
+              "vehicles",
               measure("vehicleRead", async () =>
                 marketCheck.marketCheckCards(data, {
                   preparedHomeCache: await preparedHomeCache,
@@ -2405,6 +2438,7 @@ async function runBrowseClassifieds(
           : [],
       includeRescueGroups
         ? readOptionalSource(
+            "pets",
             rescueGroups.rescueGroupsCards(data, {
               cacheOnly: options.publicBrowse || options.readOnlyProviders,
             }),
@@ -2413,6 +2447,7 @@ async function runBrowseClassifieds(
         : [],
       includeMerchandise
         ? readOptionalSource<typeof noMerchandise>(
+            "merchandise",
             useMerchandisePrefix
               ? merchandise.browseMerchandisePrefix(
                   data,
@@ -2423,15 +2458,17 @@ async function runBrowseClassifieds(
           )
         : noMerchandise,
       includeMerchandise && !useMerchandisePrefix && merchandise.canIncludeEverydayMerchandise(data)
-        ? readOptionalSource(merchandise.everydayMerchandiseCards(data), [])
+        ? readOptionalSource("ordinaryMerchandise", merchandise.everydayMerchandiseCards(data), [])
         : [],
       includeDealerFeed
-        ? readOptionalSource(dealerFeed.dealerFeedCards(data), {
-            cards: [],
-            dealers: [],
-            rvCatalogCards: [],
-          })
-        : { cards: [], dealers: [], rvCatalogCards: [] },
+        ? readOptionalSource<typeof noDealers>(
+            "dealers",
+            useDealerPrefix
+              ? dealerFeed.dealerFeedBrowsePrefix(nativeWindow)
+              : dealerFeed.dealerFeedCards(data),
+            noDealers,
+          )
+        : noDealers,
     ]);
     const externalVehicles = (await import("./dealer-feed-contract")).mergeDealerFeedVehicles(
       directVehicles.cards,
@@ -2478,7 +2515,9 @@ async function runBrowseClassifieds(
       return {
         ...empty,
         total:
-          (count ?? 0) + new Set(externalListings.map((listing) => listing.id)).size + remainingMerchandise,
+          (count ?? 0) +
+          new Set(externalListings.map((listing) => listing.id)).size +
+          remainingMerchandise,
         incomplete: incomplete || count == null,
         limitedResults,
       };
@@ -2586,9 +2625,12 @@ async function runBrowseClassifieds(
     const nativePage = mergeBeforePaging
       ? orderedListings.slice(from, from + resultLimit)
       : orderedListings.slice(0, resultLimit);
+    const remainingDealers =
+      directVehicles.total == null ? 0 : directVehicles.total - directVehicles.cards.length;
     const orderedTotal =
       orderedListings.length +
       remainingMerchandise +
+      remainingDealers +
       (useNativePrefix
         ? Math.max(
             0,
@@ -2597,6 +2639,7 @@ async function runBrowseClassifieds(
         : 0);
     const directory = includeDirectory
       ? await readOptionalSource(
+          "directory",
           (await import("./service-directory.server")).directoryCards(
             data,
             Math.max(0, from - orderedTotal),
@@ -2620,7 +2663,7 @@ async function runBrowseClassifieds(
             }),
           ),
     );
-    const combinedListings = await Promise.all(
+    let combinedListings = await Promise.all(
       pageListings.map(async (listing) => {
         const cover = coverPathById.get(listing.id);
         if (!cover) return listing;
@@ -2632,6 +2675,16 @@ async function runBrowseClassifieds(
         };
       }),
     );
+    if (
+      options.publicBrowse &&
+      !data.postalCode &&
+      combinedListings.some((listing) => listing.externalJob)
+    ) {
+      const { withEmployerLogos } = await import("./employer-logos.server");
+      combinedListings = await measure("jobLogos", () =>
+        withEmployerLogos(combinedListings, { cacheOnly: true }),
+      );
+    }
     const nativePageIds = combinedListings
       .filter(
         (listing) =>
