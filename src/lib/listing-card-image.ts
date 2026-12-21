@@ -1,18 +1,4 @@
-export function isAutoManagerCardPhoto(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return (
-      url.origin === "https://automanager.blob.core.windows.net" &&
-      !url.username &&
-      !url.password &&
-      !url.search &&
-      !url.hash &&
-      /^\/wmphotos\/\d{1,12}\/[a-f0-9]{32}\/[a-f0-9]{1,64}_800_overlay\.jpg$/i.test(url.pathname)
-    );
-  } catch {
-    return false;
-  }
-}
+import { isAutoManagerCardPhoto } from "../../supabase/functions/_shared/dealer-card-source.ts";
 
 export function dealerListingCoverUrl(id: string, original: string): string | null {
   return /^dealerfeed-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id) &&
