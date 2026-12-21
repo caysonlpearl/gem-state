@@ -64,22 +64,40 @@ export const Route = createFileRoute("/media/listings/$listingId/$photo")({
                     ).marketCheckDetail(params.listingId, { cacheOnly: true });
             const url = listing && listingPhotoUrl(listing, index);
             if (!url || url.startsWith("/")) return notFound();
-            if (directDealer && index === 0 && new URL(request.url).searchParams.get("size") === "card") {
+            const cardRequested =
+              directDealer &&
+              index === 0 &&
+              new URL(request.url).searchParams.get("size") === "card";
+            const headers = new Headers({ Location: url, "Cache-Control": "public, max-age=600" });
+            if (cardRequested) {
               const { readDealerCardPhoto } = await import("@/lib/dealer-card-photo.server");
-              const photo = await Promise.resolve(readDealerCardPhoto(url)).catch(() => null);
-              if (photo)
-                return new Response(photo.bytes.slice().buffer, {
-                  headers: {
-                    "Content-Type": photo.contentType,
-                    "Cache-Control": "public, max-age=60",
-                    "X-Content-Type-Options": "nosniff",
-                  },
-                });
+              try {
+                const photo = await readDealerCardPhoto(url);
+                if (photo)
+                  return new Response(photo.bytes.slice().buffer, {
+                    headers: {
+                      "Content-Type": photo.contentType,
+                      "Cache-Control": "public, max-age=60",
+                      "X-Content-Type-Options": "nosniff",
+                    },
+                  });
+                headers.set("Server-Timing", 'dealer-card;desc="unsupported-source"');
+              } catch (error) {
+                const reason = error instanceof Error ? error.message : "";
+                const stage = [
+                  "upstream-request",
+                  "upstream-response",
+                  "source-limit",
+                  "resize",
+                ].includes(reason)
+                  ? reason
+                  : "read-failed";
+                headers.set("Server-Timing", `dealer-card;desc="${stage}"`);
+                // An upstream or resize outage should not pin the redirect.
+                headers.set("Cache-Control", "no-store");
+              }
             }
-            return new Response(null, {
-              status: 302,
-              headers: { Location: url, "Cache-Control": "public, max-age=600" },
-            });
+            return new Response(null, { status: 302, headers });
           }
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
           const { data: row, error } = await withCatalogReadDeadline((signal) =>
