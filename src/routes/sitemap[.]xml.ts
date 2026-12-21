@@ -172,7 +172,11 @@ export const Route = createFileRoute("/sitemap.xml")({
           directVehicles = direct;
           const { mergeDealerFeedVehicles } = await import("@/lib/dealer-feed-contract");
           cachedVehicles = mergeDealerFeedVehicles(direct.cards, regional.all, direct.dealers);
-          browseVehicles = mergeDealerFeedVehicles(direct.cards, regional.defaultState, direct.dealers);
+          browseVehicles = mergeDealerFeedVehicles(
+            direct.cards,
+            regional.defaultState,
+            direct.dealers,
+          );
         } catch {
           return unavailable("vehicles");
         }
@@ -208,7 +212,14 @@ export const Route = createFileRoute("/sitemap.xml")({
           .then(({ savedRetailProducts }) => savedRetailProducts(listings))
           .catch(() => null);
         if (!retailCatalog) return unavailable("retail-products");
+        const merchandisePaths = await import("@/lib/merchandise-sitemap.server")
+          .then(({ merchandiseSitemapPaths }) =>
+            shortCache("sitemap-merchandise", PUBLIC_PAGE_CACHE_MS, merchandiseSitemapPaths),
+          )
+          .catch(() => null);
+        if (!merchandisePaths) return unavailable("merchandise");
         const listingEntries = [
+          ...merchandisePaths.map((path) => urlEntry(path, { priority: "0.7" })),
           ...cachedJobCards
             .filter((card) => isIndexablePartnerDetail(card))
             .map((card) => urlEntry(listingPath(card), { priority: "0.7" })),
@@ -216,7 +227,9 @@ export const Route = createFileRoute("/sitemap.xml")({
             urlEntry(listingPath(card), { priority: "0.7" }),
           ),
           ...[...retailCatalog.values()]
-            .filter(({ card, product }) => isIndexablePartnerDetail({ ...card, retailProduct: product }))
+            .filter(({ card, product }) =>
+              isIndexablePartnerDetail({ ...card, retailProduct: product }),
+            )
             .map(({ card }) => urlEntry(listingPath(card), { priority: "0.7" })),
           ...listings.map((row) => {
             const details = Array.isArray(row.classified_listing_details)

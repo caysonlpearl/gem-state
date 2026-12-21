@@ -2307,7 +2307,12 @@ async function runBrowseClassifieds(
           ? Promise.race([
               read,
               new Promise<never>((_, reject) => {
-                timer = setTimeout(() => reject(new Error("Partner inventory is slow.")), 2_000);
+                // Merchandise is read in explicit cache pages; a restored catalog
+                // must not be discarded by the two-second single-read deadline.
+                timer = setTimeout(
+                  () => reject(new Error("Partner inventory is slow.")),
+                  stage === "merchandise" ? 15_000 : 2_000,
+                );
               }),
             ])
           : read;
@@ -2449,10 +2454,9 @@ async function runBrowseClassifieds(
         ? readOptionalSource<typeof noMerchandise>(
             "merchandise",
             useMerchandisePrefix
-              ? merchandise.browseMerchandisePrefix(
-                  data,
-                  options.unfilteredCountOnly ? 0 : nativeWindow,
-                )
+              ? options.unfilteredCountOnly
+                ? merchandise.merchandiseCatalogTotal()
+                : merchandise.browseMerchandisePrefix(data, nativeWindow)
               : merchandise.merchandiseCards(data),
             noMerchandise,
           )

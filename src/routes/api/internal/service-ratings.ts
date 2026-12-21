@@ -33,7 +33,7 @@ export const Route = createFileRoute("/api/internal/service-ratings")({
         }
         const { rateNextTradeCity } = await import("@/lib/service-directory.server");
         const { advanceHomeFeed } = await import("@/lib/openwebninja-listings.server");
-        const { advanceMerchandiseFeed } = await import("@/lib/avantlink.server");
+        const { advanceMerchandiseBatch } = await import("@/lib/avantlink.server");
         const { refreshHomepageSnapshot } = await import("@/lib/homepage-snapshot.server");
         const { refreshAdzunaHomeJobs } = await import("@/lib/adzuna-home-refresh.server");
         // Each existing homes subscription advances once per run. Database
@@ -41,7 +41,7 @@ export const Route = createFileRoute("/api/internal/service-ratings")({
         const [ratings, homes, merchandise, jobs] = await Promise.all([
           rateNextTradeCity().catch(() => null),
           advanceHomeFeed().catch((error) => ({ error: String(error?.message ?? error) })),
-          advanceMerchandiseFeed().catch(() => ({ skipped: true, reason: "unavailable" })),
+          advanceMerchandiseBatch().catch(() => ({ skipped: true, reason: "unavailable" })),
           refreshAdzunaHomeJobs().catch(() => ({ skipped: true, reason: "unavailable" })),
         ]);
         // The installed scheduler saves provider results first. The snapshot

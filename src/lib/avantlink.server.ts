@@ -58,6 +58,9 @@ export async function refreshMerchandisePage(
         .map((p) => [p.id, p]),
     );
     const products = [...byId.values()];
+    // The provider sometimes wraps an error in a one-item JSON array with
+    // HTTP 200. It is not evidence that the catalog ended or items disappeared.
+    if (body.length && !products.length) throw new Error("invalid_response_products");
     const now = new Date().toISOString();
     if (products.length) {
       const { error } = await bounded(
@@ -96,7 +99,7 @@ export async function refreshMerchandisePage(
       db
         .from("avantlink_merchandise_scopes")
         .update({
-          lease_until: complete ? null : new Date(Date.now() + 31 * 60000).toISOString(),
+          lease_until: complete ? null : now,
           next_offset: complete ? 0 : offset + pageSize,
           ...(complete ? { completed_at: now } : {}),
           last_error: !complete && offset + pageSize >= 10000 ? "scope_limit" : null,
@@ -133,7 +136,7 @@ export async function refreshMerchandisePage(
   }
 }
 
-/** Existing half-hour scheduler refreshes the oldest eligible category page. */
+/** Refresh the oldest eligible category page, retaining cooldowns on failures. */
 export async function advanceMerchandiseFeed(db?: Database) {
   db ??= await database();
   const { data, error } = await bounded(
@@ -162,6 +165,18 @@ export async function advanceMerchandiseFeed(db?: Database) {
     );
   }).sort((a, b) => lastAttempt(a) - lastAttempt(b));
   return due[0] ? refreshMerchandisePage(due[0], db) : { skipped: true, reason: "fresh" };
+}
+
+/** Three pages per existing scheduled run; reservations still enforce global budgets. */
+export async function advanceMerchandiseBatch(db?: Database) {
+  const started = Date.now();
+  const pages: Awaited<ReturnType<typeof advanceMerchandiseFeed>>[] = [];
+  for (let step = 0; step < 3; step++) {
+    const result = await advanceMerchandiseFeed(db);
+    pages.push(result);
+    if (result.skipped || Date.now() - started >= 15000) break;
+  }
+  return { pages, completedSteps: pages.length };
 }
 
 /** Short, secret-free description of why a provider refresh failed. */

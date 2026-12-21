@@ -124,9 +124,13 @@ export function firearmDetails(
   return { listingType: "Firearm", firearmType };
 }
 export type MerchandiseScope = (typeof MERCHANDISE_SCOPES)[number];
-// These sections time out on full-size requests; small pages return reliably.
+// Full-size shotgun/ammo pages now respond reliably; rifles retain smaller
+// pages because their broad scopes still time out in live provider checks.
 export const merchandisePageSize = (scope: MerchandiseScope) =>
-  scope[0] === "Shotguns" || scope[0] === "Ammo" ? 10 : MERCHANDISE_PAGE_SIZE;
+  scope[0] === "Rifles" ? 100 : MERCHANDISE_PAGE_SIZE;
+export const MERCHANDISE_FRESHNESS_DAYS = 21;
+export const merchandiseFreshSince = (now = Date.now()) =>
+  new Date(now - MERCHANDISE_FRESHNESS_DAYS * 86400000).toISOString();
 export const scopeKey = (scope: readonly [string, string]) => scope.join("/");
 const approvedScopes = new Set(MERCHANDISE_SCOPES.map(scopeKey));
 
