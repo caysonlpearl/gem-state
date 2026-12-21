@@ -257,7 +257,10 @@ function harness({
     comparableJobPay,
     PAGE_SIZE: 24,
     LISTING_SELECT: "synthetic,categories(slug, name)",
-    publicServerClient: () => ({ from: () => query }),
+    publicServerClient: () => ({
+      from: () => query,
+      rpc: async () => ({ data: null, error: { code: "PGRST202" } }),
+    }),
     withCatalogReadDeadline: deadlineRead,
     clearExpiredFeaturedPlacements: cleanup,
     classifiedCategories: ["jobs", "services", "cars-trucks", "other-real-estate", "pets"].map(
@@ -332,6 +335,7 @@ function harness({
     classifiedQuery: (input) => input,
     // This harness exercises result pagination; landing-cache behavior has its own tests.
     isLandingPage: () => false,
+    isAllItemsOverview: () => false,
     inputFromSearch: (input) => input,
     stringParam: () => undefined,
     integerParam: () => undefined,
@@ -429,6 +433,7 @@ function clientHarness(fetchPage, { canLoadMore = true } = {}) {
     classifiedQuery: (input) => input,
     // This harness exercises result pagination; landing-cache behavior has its own tests.
     isLandingPage: () => false,
+    isAllItemsOverview: () => false,
     inputFromSearch: (input) => input,
     queryClient: {
       fetchQuery: (input) => {

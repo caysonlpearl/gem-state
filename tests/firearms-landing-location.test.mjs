@@ -1,3 +1,4 @@
+import { showcaseSearch, varietyOf } from "../src/lib/classified-overview.ts";
 import { mileageCeiling } from "../src/lib/browse-search.ts";
 import { optionalNonNegativeNumber } from "../src/lib/classifieds-query.ts";
 import { selectDiscoveryCards } from "../src/lib/discovery-ranking.ts";
@@ -39,15 +40,7 @@ vm.runInContext(
   ts.transpile(declaration.getText(file), { target: ts.ScriptTarget.ES2022 }),
   context,
 );
-const showcaseDeclaration = file.statements.find(
-  (node) => ts.isFunctionDeclaration(node) && node.name?.text === "showcaseSearch",
-);
-assert.ok(showcaseDeclaration);
-context.URL = URL;
-vm.runInContext(
-  ts.transpile(showcaseDeclaration.getText(file), { target: ts.ScriptTarget.ES2022 }),
-  context,
-);
+Object.assign(context, { showcaseSearch, varietyOf });
 const inputFromSearch = (search) => context.inputFromSearch(search);
 const latestDeclaration = file.statements.find(
   (node) => ts.isFunctionDeclaration(node) && node.name?.text === "latestListingsInput",
@@ -130,7 +123,7 @@ test("Latest-only restriction does not change ammunition previews or full browse
 });
 
 test("Latest firearm selection mixes available firearm types and rejects ammunition and gear", () => {
-  for (const name of ["varietyOf", "varietyOfFirearms"]) {
+  for (const name of ["varietyOfFirearms"]) {
     const node = file.statements.find(
       (node) => ts.isFunctionDeclaration(node) && node.name?.text === name,
     );

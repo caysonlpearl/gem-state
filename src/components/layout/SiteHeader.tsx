@@ -232,6 +232,7 @@ export function SiteHeader() {
                   <CategoryArtwork
                     slug="general"
                     size={88}
+                    loading="lazy"
                     className="category-art--nav category-art--header"
                   />
                 </span>
@@ -258,6 +259,7 @@ export function SiteHeader() {
                     <CategoryArtwork
                       slug={c.slug}
                       size={88}
+                      loading="lazy"
                       className="category-art--nav category-art--header"
                     />
                   </span>

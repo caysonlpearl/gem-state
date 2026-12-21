@@ -59,6 +59,12 @@ import {
   type HomeTab,
   type Search,
 } from "@/lib/browse-search";
+import {
+  classifiedsShowcase,
+  generalClassifiedRows,
+  isAllItemsOverview,
+  varietyOf,
+} from "@/lib/classified-overview";
 import { selectDiscoveryCards } from "@/lib/discovery-ranking";
 import { homeRowFilters } from "@/lib/landing-home-filters";
 import { mixPetSpecies } from "@/lib/pet-mix";
@@ -125,6 +131,7 @@ import { isInvertedRange, optionalNonNegativeNumber } from "@/lib/classifieds-qu
 import {
   browseClassifieds,
   getClassifiedsLandingHome,
+  getAllItemsOverview,
   getPetLandingInventory,
   type ClassifiedBrowseInput,
   type ClassifiedBrowseResult,
@@ -133,7 +140,6 @@ import {
 import { landingPreviewCards } from "@/lib/landing-card-pool";
 import type { ListingCardSummary } from "@/lib/listing-card-summary";
 import { LISTING_PREVIEW_LIMIT } from "@/lib/listing-preview";
-import { seasonalListingRow } from "@/lib/seasonal-listings";
 import { varietyOfPets } from "@/lib/pet-showcase";
 import { requireReliableIndexing } from "@/lib/catalog-availability";
 import {
@@ -419,6 +425,13 @@ const landingHomeQuery = queryOptions({
   queryFn: () => getClassifiedsLandingHome().catch(() => null),
 });
 
+const allItemsOverviewQuery = queryOptions({
+  queryKey: ["classifieds-all-items-overview"],
+  staleTime: 60_000,
+  retry: false,
+  queryFn: () => getAllItemsOverview().catch(() => null),
+});
+
 const petLandingQuery = queryOptions({
   queryKey: ["pet-landing-inventory"],
   staleTime: 60_000,
@@ -487,6 +500,10 @@ export const Route = createFileRoute("/browse")({
   loaderDeps: ({ search }) => search,
   loader: async ({ context, deps }) => {
     if ((deps.page ?? 1) > MAX_CLASSIFIEDS_WEB_PAGE) throw notFound();
+    if (isAllItemsOverview(deps)) {
+      const overview = await context.queryClient.ensureQueryData(allItemsOverviewQuery);
+      if (overview) return { total: overview.total, overview: true };
+    }
     const [result] = await Promise.all([
       context.queryClient.ensureQueryData(classifiedQuery(latestListingsInput(deps))),
       isLandingPage(deps) ? context.queryClient.ensureQueryData(landingHomeQuery) : undefined,
@@ -560,6 +577,35 @@ function BrowseLoadError({ reset }: { reset: () => void }) {
 }
 
 function Browse() {
+  return Route.useLoaderData()?.overview ? <AllItemsOverview /> : <MarketplaceBrowse />;
+}
+
+function AllItemsOverview() {
+  const navigate = useNavigate({ from: Route.fullPath });
+  const [term, setTerm] = useState("");
+  const { data: overview } = useSuspenseQuery(allItemsOverviewQuery);
+  useEffect(() => {
+    rememberHomepageSearch({ term: "", category: "" });
+    void trackEvent("page_view", { route: "/browse" });
+  }, []);
+  if (!overview) return <MarketplaceBrowse />;
+  return (
+    <main
+      className="mx-auto max-w-[1360px] px-4 pt-3 pb-10 sm:px-6 sm:pt-4"
+      data-public-browse-ready="true"
+    >
+      <ClassifiedsLandingHero
+        term={term}
+        onTermChange={setTerm}
+        onSearch={() => void navigate({ to: "/browse", search: { q: term.trim() || undefined } })}
+      />
+      <GeneralClassifiedShowcaseView listingRows={overview.generalRows} />
+      <BrowseShowcaseView rows={overview.showcaseRows} />
+    </main>
+  );
+}
+
+function MarketplaceBrowse() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const { data: result } = useSuspenseQuery(classifiedQuery(latestListingsInput(search)));
@@ -2016,40 +2062,16 @@ function GeneralClassifiedShowcase({
   search?: Search;
 }) {
   const { data: saved } = useSuspenseQuery(landingHomeQuery);
-  const generalListings = landingPreviewCards(
-    [...(saved?.recent ?? []), ...listings],
-    inputFromSearch(search),
-  ).filter((listing) => !listing.vehicle);
-  const seasonal = seasonalListingRow(generalListings, saved?.seasonalThemes);
-  const sellerCounts = new Map<string, number>();
-  const seasonalCards = selectDiscoveryCards(seasonal?.listings ?? [], LISTING_PREVIEW_LIMIT);
-  const seasonalIds = new Set(seasonalCards.map((card) => card.id));
-  const otherListings = generalListings.filter((card) => !seasonalIds.has(card.id));
-  const first = selectDiscoveryCards(
-    otherListings.length ? otherListings : generalListings,
-    LISTING_PREVIEW_LIMIT,
-    sellerCounts,
+  return (
+    <GeneralClassifiedShowcaseView listingRows={generalClassifiedRows(saved, listings, search)} />
   );
-  const second = seasonal
-    ? seasonalCards
-    : selectDiscoveryCards(
-        generalListings,
-        LISTING_PREVIEW_LIMIT,
-        sellerCounts,
-        new Set(first.map((card) => card.id)),
-      );
-  const listingRows = [
-    {
-      title: "Top listings",
-      listings: first,
-    },
-    {
-      title: seasonal?.title ?? "Newest listings",
-      listings: second,
-      query: seasonal?.search,
-    },
-  ];
+}
 
+function GeneralClassifiedShowcaseView({
+  listingRows,
+}: {
+  listingRows: ReturnType<typeof generalClassifiedRows>;
+}) {
   return (
     <div className="mt-4">
       <section aria-labelledby="top-general-categories">
@@ -2140,32 +2162,6 @@ function CategoryListingPreview({
  * Idaho and different sellers lead each showcase. Distinct titles break ties;
  * repeat sellers fill sparse rows only when alternatives are exhausted.
  */
-function varietyOf<T extends { id: string; title: string }>(listings: readonly T[], count: number) {
-  const key = (listing: T) =>
-    listing.title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, " ")
-      .trim()
-      .split(" ")
-      .slice(0, 4)
-      .join(" ");
-  const picked: T[] = [];
-  const seen = new Set<string>();
-  for (const listing of listings) {
-    if (seen.has(key(listing))) continue;
-    seen.add(key(listing));
-    picked.push(listing);
-  }
-  for (const listing of listings) {
-    if (picked.length >= count) break;
-    if (!picked.includes(listing)) picked.push(listing);
-  }
-  return selectDiscoveryCards(
-    [...picked, ...listings.filter((card) => !picked.includes(card))],
-    count,
-  );
-}
-
 function varietyOfFirearms(listings: readonly ClassifiedCard[], count: number): ClassifiedCard[] {
   const firearms = listings.filter((listing) => listing.itemDetails?.listingType === "Firearm");
   const seenTypes = new Set<string>();
@@ -2242,19 +2238,6 @@ function LandingListingsShowcase({
   );
 }
 
-function showcaseSearch(search: Search, href: string): Search {
-  const params = Object.fromEntries(new URL(href, "https://onbluebird.com").searchParams);
-  return {
-    ...search,
-    ...params,
-    // Row links target results, but these are still landing-page previews.
-    ...(search.category === "firearms" && search.firearmMode !== "results"
-      ? { firearmMode: "landing" as const }
-      : {}),
-    page: 1,
-  };
-}
-
 function HomepageShowcaseRows({
   rows,
   baseSearch,
@@ -2268,71 +2251,30 @@ function HomepageShowcaseRows({
   extraInventory?: readonly ListingCardSummary[];
 }) {
   const { data: saved } = useSuspenseQuery(landingHomeQuery);
-  const pool = [
-    ...(saved?.recent ?? []),
-    ...(saved?.motors ?? []),
-    ...(saved?.onlineMerchandise ?? []),
-    ...topListings,
-    ...(extraInventory ?? []),
-  ];
-  const sellerCounts = new Map<string, number>();
-  const topCandidates = landingPreviewCards(
-    pool,
-    inputFromSearch(
-      baseSearch.category === "firearms"
-        ? {
-            ...baseSearch,
-            firearmMode: "landing",
-            firearmListingType: "Firearm",
-            firearmType: undefined,
-            firearmBrand: undefined,
-            firearmAccessoryType: undefined,
-          }
-        : baseSearch,
-    ),
+  const picks = classifiedsShowcase(
+    saved,
+    rows,
+    baseSearch,
+    topListings,
+    extraInventory,
+    baseSearch.category === "pets" ? varietyOfPets : varietyOf,
   );
-  const top = selectDiscoveryCards(
-    varietyOf(topCandidates, topCandidates.length),
-    LISTING_PREVIEW_LIMIT,
-    sellerCounts,
-  );
-  const shownIds = new Set(top.map((listing) => listing.id));
-  const select = baseSearch.category === "pets" ? varietyOfPets : varietyOf;
-  return rows.map((row) => {
-    const matching = landingPreviewCards(
-      pool,
-      inputFromSearch(showcaseSearch(baseSearch, row.href)),
-    );
-    const fresh = selectDiscoveryCards(
-      select(matching, matching.length),
-      LISTING_PREVIEW_LIMIT,
-      sellerCounts,
-      shownIds,
-    );
-    const picks =
-      fresh.length >= LISTING_PREVIEW_LIMIT
-        ? fresh
-        : [
-            ...fresh,
-            ...select(
-              matching.filter((listing) => !fresh.some((pick) => pick.id === listing.id)),
-              LISTING_PREVIEW_LIMIT - fresh.length,
-            ),
-          ];
-    for (const listing of picks) shownIds.add(listing.id);
-    return (
-      <CategoryListingPreview
-        key={row.title}
-        title={row.title}
-        listings={picks}
-        action={
-          <a href={row.href} className={categoryPreviewAction}>
-            {row.action} <ArrowRight size={12} aria-hidden="true" />
-          </a>
-        }
-      />
-    );
-  });
+  return <BrowseShowcaseView rows={picks} />;
+}
+
+function BrowseShowcaseView({ rows }: { rows: ReturnType<typeof classifiedsShowcase> }) {
+  return rows.map((row) => (
+    <CategoryListingPreview
+      key={row.title}
+      title={row.title}
+      listings={row.listings}
+      action={
+        <a href={row.href} className={categoryPreviewAction}>
+          {row.action} <ArrowRight size={12} aria-hidden="true" />
+        </a>
+      }
+    />
+  ));
 }
 
 function SponsoredHeroBadge({ compact = false }: { compact?: boolean } = {}) {

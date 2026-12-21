@@ -109,7 +109,6 @@ export const Route = createFileRoute("/")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
-      { rel: "preconnect", href: "https://images.craigslist.org" },
       ...(loaderData?.leadImageUrl
         ? [
             {
@@ -843,7 +842,7 @@ function HomeSections({ where }: { where: ReturnType<typeof homeLocation> }) {
               className="flex min-h-11 min-w-0 items-center gap-1 rounded-xl bg-card px-1.5 py-1.5 shadow-sm transition-shadow hover:shadow-md sm:min-h-12 sm:gap-2 sm:px-3"
             >
               <span className="grid size-5 shrink-0 place-items-center sm:size-8">
-                <CategoryArtwork slug={option.slug} size={32} className="size-full!" />
+                <CategoryArtwork slug={option.slug} size={32} loading="lazy" className="size-full!" />
               </span>
               <span className="whitespace-nowrap text-[10px] font-semibold sm:text-[13px]">
                 {option.name}

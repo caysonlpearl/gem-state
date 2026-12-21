@@ -40,7 +40,7 @@ function fixture() {
         if (name === "@/lib/service-directory.server")
           return { rateNextTradeCity: action("ratings") };
         if (name === "@/lib/avantlink.server")
-          return { advanceMerchandiseFeed: action("merchandise") };
+          return { advanceMerchandiseBatch: action("merchandise") };
         if (name === "@/lib/homepage-snapshot.server")
           return { refreshHomepageSnapshot: action("homepage") };
         if (name === "@/lib/adzuna-home-refresh.server")

@@ -1,6 +1,4 @@
-import { landingPreviewCards } from "../src/lib/landing-card-pool.ts";
-import { seasonalListingRow } from "../src/lib/seasonal-listings.ts";
-import { selectDiscoveryCards } from "../src/lib/discovery-ranking.ts";
+import { generalClassifiedRows } from "../src/lib/classified-overview.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -18,21 +16,15 @@ const file = ts.createSourceFile(
   ts.ScriptKind.TSX,
 );
 const showcase = file.statements.find(
-  (node) => ts.isFunctionDeclaration(node) && node.name?.text === "GeneralClassifiedShowcase",
+  (node) => ts.isFunctionDeclaration(node) && node.name?.text === "GeneralClassifiedShowcaseView",
 );
 assert.ok(showcase, "The All Items showcase must exist");
 const compiled = ts.transpileModule(showcase.getText(file), {
   compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const context = vm.createContext({
-  selectDiscoveryCards,
-  landingPreviewCards,
-  seasonalListingRow,
-  LISTING_PREVIEW_LIMIT: 6,
+  generalClassifiedRows,
   categoryPreviewAction: "",
-  inputFromSearch: (s) => s,
-  useSuspenseQuery: () => ({ data: { recent: [], motors: [] } }),
-  landingHomeQuery: {},
   React: { createElement: (type, props, ...children) => ({ type, props, children }) },
   Link: "Link",
   ArrowRight: "ArrowRight",
@@ -43,9 +35,10 @@ const context = vm.createContext({
   generalCategoryHighlights: [],
 });
 const tree = vm.runInContext(
-  `${compiled}\nGeneralClassifiedShowcase({ listings: Array.from({ length: 12 }, (_, i) => ({
-    id: String(i), title: String(i), categorySlug: "general", state: "ID",
-  })) })`,
+  `${compiled}\nGeneralClassifiedShowcaseView({ listingRows: generalClassifiedRows(null,
+    Array.from({ length: 12 }, (_, i) => ({
+      id: String(i), title: String(i), categorySlug: "general", state: "ID",
+    })), {allCategories: true}) })`,
   context,
 );
 function links(node) {
@@ -107,15 +100,13 @@ for (const [index, row] of ["Top listings", "Newest listings"].entries()) {
 }
 
 test("the second All Items row reserves only matching seasonal listings and keeps its location", () => {
-  context.useSuspenseQuery = () => ({
-    data: { recent: [], seasonalThemes: ["christmas", "winter"] },
-  });
   const holidayTree = vm.runInContext(
-    `GeneralClassifiedShowcase({ listings: [
+    `GeneralClassifiedShowcaseView({ listingRows: generalClassifiedRows(
+      { recent: [], seasonalThemes: ["christmas", "winter"] }, [
       { id: "gift", title: "Christmas ornament", categorySlug: "general", state: "ID" },
       { id: "book", title: "Hardcover cookbook", categorySlug: "general", state: "ID" },
       { id: "job", title: "Christmas retail help", categorySlug: "jobs", state: "ID" },
-    ] })`,
+    ], {allCategories: true}) })`,
     context,
   );
   const [first, second] = holidayTree.children.at(-1);

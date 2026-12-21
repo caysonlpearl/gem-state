@@ -1,5 +1,11 @@
 import { varietyOfPets } from "../src/lib/pet-showcase.ts";
 import { mixPetSpecies } from "../src/lib/pet-mix.ts";
+import {
+  classifiedsShowcase,
+  isAllItemsOverview,
+  prepareAllItemsOverview,
+  varietyOf,
+} from "../src/lib/classified-overview.ts";
 import { selectDiscoveryCards } from "../src/lib/discovery-ranking.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -19,6 +25,8 @@ import { MAX_CLASSIFIEDS_WEB_PAGE } from "../src/lib/classifieds-pagination.ts";
 import { classifiedShowcaseRows } from "../src/config/landing-preview-rows.ts";
 
 const previewComponents = {
+  varietyOf,
+  classifiedsShowcase,
   LISTING_PREVIEW_LIMIT,
   categoryPreviewAction: "",
   landingPreviewCards,
@@ -71,6 +79,8 @@ test("every landing page awaits its shared saved pool; results never add a landi
     classifiedQuery: (input) => ({ queryKey: ["browse"], input }),
     latestListingsInput: (input) => input,
     landingHomeQuery: { queryKey: ["classifieds-landing-cache"] },
+    allItemsOverviewQuery: { queryKey: ["classifieds-all-items-overview"] },
+    isAllItemsOverview,
     petLandingQuery: { queryKey: ["pet-landing-inventory"] },
     isOutOfRangePage: () => false,
     MAX_CLASSIFIEDS_WEB_PAGE,
@@ -94,6 +104,23 @@ test("every landing page awaits its shared saved pool; results never add a landi
     assert.equal(vm.runInContext("options.staleTime({ state: { data: null } })", context), 5000);
   });
   vm.runInContext(compile(`${declaration("isLandingPage")}\nconst load = ${loader};`), context);
+  const overviewCalls = [];
+  context.args = {
+    deps: { allCategories: true },
+    context: {
+      queryClient: {
+        ensureQueryData: async (options) => {
+          overviewCalls.push(options.queryKey[0]);
+          return { total: 24 };
+        },
+      },
+    },
+  };
+  assert.deepEqual(JSON.parse(JSON.stringify(await vm.runInContext("load(args)", context))), {
+    total: 24,
+    overview: true,
+  });
+  assert.deepEqual(overviewCalls, ["classifieds-all-items-overview"]);
   for (const search of [
     { group: "motors" },
     ...["other-real-estate", "jobs", "services", "pets", "firearms"].map((category) => ({
@@ -271,7 +298,7 @@ test("landing rows render real cards on the server without scroll observers or p
   });
   vm.runInContext(
     compile(
-      `${declaration("varietyOf")}\n${declaration("showcaseSearch")}\n${declaration("CategoryListingPreview")}\n${declaration("HomepageShowcaseRows")}`,
+      `${declaration("CategoryListingPreview")}\n${declaration("BrowseShowcaseView")}\n${declaration("HomepageShowcaseRows")}`,
     ),
     context,
   );
@@ -363,7 +390,7 @@ test("category lead previews can select older Idaho sellers beyond a refreshed f
   });
   vm.runInContext(
     compile(
-      `${declaration("varietyOf")}\n${declaration("CategoryListingPreview")}\n${declaration("LandingListingsShowcase")}`,
+      `${declaration("CategoryListingPreview")}\n${declaration("LandingListingsShowcase")}`,
     ),
     context,
   );
@@ -419,7 +446,7 @@ test("new query cards take precedence over older copies in the saved discovery p
   });
   vm.runInContext(
     compile(
-      `${declaration("varietyOf")}\n${declaration("CategoryListingPreview")}\n${declaration("LandingListingsShowcase")}`,
+      `${declaration("CategoryListingPreview")}\n${declaration("LandingListingsShowcase")}`,
     ),
     context,
   );
@@ -433,4 +460,23 @@ test("new query cards take precedence over older copies in the saved discovery p
   );
   assert.ok(html.includes("Current listing details"));
   assert.ok(!html.includes("Old cached details"));
+});
+
+test("the All Items overview returns rendered rails without sending the whole saved pool", () => {
+  const recent = Array.from({ length: 300 }, (_, i) =>
+    card(`Furniture ${i}`, {
+      categorySlug: "general",
+      createdAt: new Date(Date.UTC(2026, 11, 20, 0, i)).toISOString(),
+      state: "ID",
+    }),
+  );
+  const overview = prepareAllItemsOverview({ recent, motors: [], totalActive: 400, categoryCounts: {} });
+  assert.equal(overview.total, 400);
+  assert.equal("recent" in overview, false);
+  const rows = [...overview.generalRows, ...overview.showcaseRows];
+  assert(rows.some((row) => row.listings.length));
+  assert(rows.every((row) => row.listings.length <= LISTING_PREVIEW_LIMIT));
+  assert.equal(isAllItemsOverview({ allCategories: true, sort: "price_low" }), false);
+  assert.equal(isAllItemsOverview({ allCategories: true, q: "chair" }), false);
+  assert.equal(prepareAllItemsOverview({ recent: [], motors: [], totalActive: 0, categoryCounts: {} }), null);
 });
