@@ -12,6 +12,7 @@ import { getOrder, type OrderDetail } from "@/lib/market.functions";
 import {
   confirmOrderCheckout,
   confirmSourcingBalanceCheckout,
+  resumeOrderCheckout,
   startSourcingBalanceCheckout,
   startSourcingTipCheckout,
 } from "@/lib/stripe-marketplace.functions";
@@ -453,6 +454,18 @@ function ShopperTipCard({ orderId }: { orderId: string }) {
 }
 
 function PendingOrder({ order }: { order: OrderDetail }) {
+  const resume = useServerFn(resumeOrderCheckout);
+  const queryClient = useQueryClient();
+  const resumeMutation = useMutation({
+    mutationFn: () => resume({ data: { orderId: order.id } }),
+    onSuccess: ({ url }) => window.location.assign(url),
+    onError: async (error) => {
+      toast.error(error instanceof Error ? error.message : "Checkout could not be loaded.");
+      await queryClient.invalidateQueries({ queryKey: ["order", order.id] });
+      await queryClient.invalidateQueries({ queryKey: ["order-checkout-confirm", order.id] });
+    },
+  });
+
   // An order with no Stripe payment status never reached checkout, so there is
   // nothing to confirm — say so instead of spinning on "confirming payment".
   if (!order.paymentStatus) {
@@ -490,12 +503,22 @@ function PendingOrder({ order }: { order: OrderDetail }) {
         Confirming your payment…
       </h1>
       <p className="mx-auto mt-2 max-w-[420px] text-[12.5px] leading-relaxed text-muted-foreground">
-        We're checking with Stripe. This page updates itself the moment your payment settles — you
-        do not need to pay again.
+        This page updates when Stripe confirms payment. If you left before paying, you can return
+        to your open checkout.
       </p>
       <p className="numeric mt-4 text-[11.5px] text-muted-foreground">{order.orderNumber}</p>
       <p className="mt-4 text-[12px] font-medium">{order.productName}</p>
       <p className="numeric text-[12px] text-muted-foreground">{formatUsd(order.totalCents)}</p>
+      {order.status === "awaiting_payment" && order.paymentStatus === "checkout_open" && (
+        <button
+          type="button"
+          disabled={resumeMutation.isPending}
+          onClick={() => resumeMutation.mutate()}
+          className="mt-5 inline-flex h-11 items-center bg-primary px-5 text-[12.5px] font-semibold text-primary-foreground disabled:opacity-50"
+        >
+          {resumeMutation.isPending ? "Opening checkout…" : "Return to checkout"}
+        </button>
+      )}
     </section>
   );
 }

@@ -924,6 +924,41 @@ export const confirmOrderCheckout = createServerFn({ method: "POST" })
     }
   });
 
+/** Return the same open Stripe session to its buyer after an interrupted redirect. */
+export const resumeOrderCheckout = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { orderId: string }) => ({ orderId: String(input.orderId) }))
+  .handler(async ({ data, context }): Promise<{ url: string }> => {
+    const unavailable = "Checkout is no longer open. Check your order status for updates.";
+    const { data: order, error } = await context.supabase
+      .from("orders")
+      .select("status,payment_authorized,stripe_payment_status,stripe_checkout_session_id")
+      .eq("id", data.orderId)
+      .eq("buyer_id", context.userId)
+      .maybeSingle();
+    if (error) throw new Error("Checkout could not be loaded. Please try again.");
+    if (
+      !order ||
+      order.status !== "awaiting_payment" ||
+      order.payment_authorized ||
+      order.stripe_payment_status !== "checkout_open" ||
+      !order.stripe_checkout_session_id
+    ) {
+      throw new Error(unavailable);
+    }
+
+    const session = await getStripe().checkout.sessions.retrieve(order.stripe_checkout_session_id);
+    if (
+      session.status !== "open" ||
+      session.payment_status !== "unpaid" ||
+      session.metadata?.parkvault_order_id !== data.orderId ||
+      !session.url
+    ) {
+      throw new Error(unavailable);
+    }
+    return { url: session.url };
+  });
+
 export const confirmSourcingBalanceCheckout = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { orderId: string }) => ({ orderId: String(input.orderId) }))
