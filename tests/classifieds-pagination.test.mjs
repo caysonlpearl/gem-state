@@ -57,6 +57,20 @@ const validator = sourceNode(
   (node) => ts.isVariableDeclaration(node) && node.name.getText() === "browseClassifieds",
 );
 const loadMore = declaration(routeSource, "loadMore");
+const scopedSearch = sourceNode(
+  routeSource,
+  (node) => ts.isVariableDeclaration(node) && node.name.getText() === "scoped",
+);
+test("Browse filters reset paging and explicit page links retain the requested page", () => {
+  const context = vm.createContext({ search: { category: "furniture", page: 3, q: "chair" } });
+  vm.runInContext(compile(`const ${scopedSearch};`), context);
+  const next = vm.runInContext("scoped({ page: 4 })", context);
+  assert.equal(next.page, 4);
+  assert.equal(next.q, "chair");
+  assert.equal(next.category, "furniture");
+  assert.equal(vm.runInContext('scoped({ q: "table" }).page', context), undefined);
+});
+
 const latestInput = declaration(routeSource, "latestListingsInput");
 const searchValidator = sourceNode(
   routeSource,

@@ -156,6 +156,10 @@ test("public RPC requires authorization and exposes only safe current eligible i
         "utf8",
       ),
     );
+    await db.exec(await readFile(
+      new URL("../supabase/migrations/20261221164000_build_only_visible_dealer_cards.sql", import.meta.url),
+      "utf8",
+    ));
     assert.equal(
       (await db.query("SELECT name FROM categories WHERE slug='boats'")).rows[0].name,
       "Boats & Marine",
@@ -196,9 +200,21 @@ test("public RPC requires authorization and exposes only safe current eligible i
       `INSERT INTO dealer_inventory_media(record_id,media_url,position,content_hash) VALUES ($1,'https://images.example/one.jpg',0,'one'),($1,'https://images.example/two.jpg',1,'two'),($1,'https://images.example/private.jpg?key=never-public',2,'three')`,
       [rec],
     );
-    const read = async (full = false) =>
-      (await db.query("SELECT read_published_dealer_inventory(NULL,NULL,$1) AS data", [full]))
-        .rows[0].data;
+    let comparePrefix = true;
+    const read = async (full = false) => {
+      const result = (await db.query(
+        "SELECT read_published_dealer_inventory(NULL,NULL,$1) AS data",
+        [full],
+      )).rows[0].data;
+      if (!full && comparePrefix) {
+        const prefix = (await db.query("SELECT browse_dealer_inventory_prefix(24) AS data")).rows[0].data;
+        assert.equal(prefix.total, result.vehicles.length);
+        assert.deepEqual(prefix.dealers, result.dealers);
+        assert.deepEqual(new Map(prefix.vehicles.map((v) => [v.id, v])),
+          new Map(result.vehicles.map((v) => [v.id, v])));
+      }
+      return result;
+    };
     assert.equal((await read()).vehicles.length, 0, "unapproved source is private");
     await db.query(
       `INSERT INTO dealer_feed_publications(source_id,slug,display_name,website,city,state,authorized_by,authorization_reference,enabled) VALUES ($1,'authorized-dealer','Authorized Dealer','https://dealer.example','Twin Falls','ID',$2,'Private written approval reference',true)`,
@@ -208,6 +224,11 @@ test("public RPC requires authorization and exposes only safe current eligible i
     assert.equal(data.vehicles.length, 1);
     assert.equal(data.vehicles[0].photos.length, 1);
     assert.equal(data.vehicles[0].source_url, "https://dealer.example/inventory/car");
+    await db.exec("SET ROLE service_role");
+    const serverResult = (await db.query("SELECT browse_dealer_inventory_prefix(24) AS data")).rows[0].data;
+    assert.equal(serverResult.total, 1);
+    assert.deepEqual(serverResult.vehicles, data.vehicles);
+    await db.exec("RESET ROLE");
     for (const [url, expected] of [
       [
         "https://dealer.example/vehicle-details/car-1?token=private",
@@ -319,6 +340,8 @@ test("public RPC requires authorization and exposes only safe current eligible i
       [rec, { native_listing_id: id }],
     );
     assert.equal((await read()).vehicles.length, 0, "the native listing remains the public entry");
+    // The backfill fixture below intentionally installs the historical projection.
+    comparePrefix = false;
     const completed = (
       await db.query(
         `INSERT INTO dealer_inventory_sync_runs(source_id,mode,status) VALUES ($1,'apply','completed') RETURNING id`,
@@ -365,6 +388,7 @@ test("public RPC requires authorization and exposes only safe current eligible i
     }
     await db.exec("SET ROLE anon");
     assert.equal((await read()).vehicles.length, 1);
+    await assert.rejects(db.query("SELECT browse_dealer_inventory_prefix(24)"), /permission denied/);
     await assert.rejects(db.query("SELECT * FROM dealer_feed_publications"), /permission denied/);
     await db.exec("RESET ROLE");
     for (const status of ["sold", "removed", "invalid"]) {
