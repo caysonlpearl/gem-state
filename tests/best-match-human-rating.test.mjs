@@ -79,6 +79,22 @@ test("query families, overlapping listings and duplicate reviewer codes are reje
   assert.throws(() => judgedQueries(dataset, reviews), /both splits/);
 });
 
+test("an independent extra reviewer can resolve an unclear listing without changing the split", () => {
+  const { dataset, reviews } = fixture();
+  const [query] = dataset.queries;
+  const [card] = query.cards;
+  const additional = { ...structuredClone(reviews[0]), reviewer: "fixture third" };
+  reviews[0].ratings[query.id][card.id] = null;
+  assert.equal(
+    judgedQueries(dataset, reviews).some(({ id }) => id === query.id),
+    false,
+  );
+  assert.equal(
+    judgedQueries(dataset, [...reviews, additional]).some(({ id }) => id === query.id),
+    true,
+  );
+});
+
 test("an illustrative ranked fixture must beat the frozen baseline before producing an artifact", () => {
   const { dataset, reviews } = fixture();
   const result = evaluateJudgments(dataset, reviews);

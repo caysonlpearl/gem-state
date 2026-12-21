@@ -19,7 +19,7 @@ Share the reviewer HTML files only. A1 and A2 show the same searches with indepe
 node --experimental-strip-types scripts/best-match/train.mjs DATASET.json REPORT.json REVIEW*.json
 ```
 
-The trainer accepts grades only for the assigned packet and requires two human ratings per judged listing. Listings with insufficient information leave that search out of the comparison if two usable grades are unavailable. Each category needs at least five informative training searches and four informative held-out searches. Train once against the frozen plan. A new experiment after inspecting holdout results needs fresh holdout judgments.
+The trainer accepts grades only for the assigned packet and requires two human ratings per judged listing. Listings with insufficient information leave that search out of the comparison if two usable grades are unavailable. An additional independent reviewer can complete the same packet when more ratings are needed. Each category needs at least five informative training searches and four informative held-out searches. Train once against the frozen plan. A new experiment after inspecting holdout results needs fresh holdout judgments.
 
 The report compares exact V1 order and challenger order on the same held-out candidates using nDCG for the first five results. The challenger needs a two-point mean improvement on the 0–100 scale, a positive lower bound from a paired bootstrap across searches, and no category decline greater than one point. An eligible artifact still requires reviewing the report before deployment. Its scope is the first ten results of a single-domain result set, with the existing retrieval, filters and remaining result order preserved.
 

@@ -61,7 +61,7 @@ export function judgedQueries(dataset, submissions) {
     }
   }
 
-  const packetIds = new Set();
+  const submissionsByReviewer = new Set();
   const reviewsByQuery = new Map();
   for (const submission of submissions) {
     const reviewer = String(submission.reviewer ?? "")
@@ -76,8 +76,10 @@ export function judgedQueries(dataset, submissions) {
       !/^[a-z0-9][a-z0-9 _-]{1,39}$/.test(reviewer)
     )
       throw new Error("Each submission needs its original packet and a human reviewer code.");
-    if (packetIds.has(packet.id)) throw new Error(`Duplicate submission for ${packet.id}.`);
-    packetIds.add(packet.id);
+    const submissionId = JSON.stringify([packet.id, reviewer]);
+    if (submissionsByReviewer.has(submissionId))
+      throw new Error(`Duplicate submission for ${packet.id} and this reviewer.`);
+    submissionsByReviewer.add(submissionId);
     if (!submission.ratings || !sameKeys(Object.keys(submission.ratings), packet.queries))
       throw new Error(`Missing or unexpected queries for packet ${packet.id}.`);
     for (const queryId of packet.queries) {
