@@ -449,10 +449,11 @@ async function expireCheckoutSession(session: Stripe.Checkout.Session) {
     return;
   }
   if (orderId && (session.metadata?.["parkvault_purpose"] ?? "") === "sourcing") {
-    await supabaseAdmin.rpc("release_sourcing_checkout_order", {
+    const { error } = await supabaseAdmin.rpc("release_sourcing_checkout_order", {
       _order_id: orderId,
       _note: "ParkVault Checkout expired before payment was completed.",
     });
+    if (error) throw new Error(error.message);
     return;
   }
   if (orderId && (session.metadata?.["parkvault_purpose"] ?? "") === "sourcing_balance") {
@@ -462,10 +463,11 @@ async function expireCheckoutSession(session: Stripe.Checkout.Session) {
     return;
   }
   if (orderId) {
-    await supabaseAdmin.rpc("release_stripe_checkout_order", {
+    const { error } = await supabaseAdmin.rpc("release_stripe_checkout_order", {
       _order_id: orderId,
       _note: "ParkVault Checkout expired before payment was completed.",
     });
+    if (error) throw new Error(error.message);
   }
   if (offerId) {
     await supabaseAdmin
@@ -771,7 +773,7 @@ export async function handleStripeWebhook(request: Request, runtimeEnv?: unknown
  */
 export async function reconcileOrderCheckout(
   orderId: string,
-): Promise<"paid" | "pending" | "unavailable"> {
+): Promise<"paid" | "expired" | "pending" | "unavailable"> {
   const { data: order } = await supabaseAdmin
     .from("orders")
     .select("id,status,payment_authorized,stripe_checkout_session_id")
@@ -785,6 +787,17 @@ export async function reconcileOrderCheckout(
 
   const stripe = getStripe();
   const session = await stripe.checkout.sessions.retrieve(sessionId);
+  if (session.status === "expired" && session.payment_status === "unpaid") {
+    if (session.metadata?.parkvault_order_id !== orderId) return "unavailable";
+    await expireCheckoutSession(session);
+    const { data: released, error } = await supabaseAdmin
+      .from("orders")
+      .select("status")
+      .eq("id", orderId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return released?.status === "cancelled" ? "expired" : "pending";
+  }
   if (session.payment_status !== "paid" && session.status !== "complete") return "pending";
   await finalizeCheckoutSession(stripe, session);
 
