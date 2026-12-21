@@ -262,7 +262,21 @@ function AdminOrderPage() {
   }
 
   const isAdmin = access.data.isAdmin;
-  const transitions = nextStatusOptions[detail.status] ?? [];
+  const readyTransitions = nextStatusOptions[detail.status] ?? [];
+  const capturedByStripe =
+    detail.paymentStatus === "succeeded" ||
+    data.payments.some(
+      (payment) =>
+        payment.provider === "stripe" &&
+        payment.providerStatus === "succeeded" &&
+        (payment.kind === "capture" || payment.kind === "payment"),
+    );
+  const requiresStripeRefund =
+    capturedByStripe &&
+    (readyTransitions.includes("refunded") || readyTransitions.includes("cancelled"));
+  const transitions = requiresStripeRefund
+    ? readyTransitions.filter((status) => status !== "refunded" && status !== "cancelled")
+    : readyTransitions;
 
   return (
     <div className="mx-auto max-w-[900px] space-y-6 px-4 py-10 sm:px-6">
@@ -501,6 +515,11 @@ function AdminOrderPage() {
                 Move order
               </button>
             </form>
+          )}
+          {requiresStripeRefund && (
+            <p className="text-[11.5px] text-muted-foreground">
+              Use the Stripe refund workflow to close a captured Stripe order.
+            </p>
           )}
           <p className="text-[11.5px] text-muted-foreground">
             Completion is not a manual status change: it happens only through verified sale
