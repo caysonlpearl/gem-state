@@ -6,6 +6,7 @@ import ts from "typescript";
 function fixture() {
   const calls = { homes: 0, ratings: 0, merchandise: 0, homepage: 0, jobs: 0 };
   const exports = {};
+  const areaCalls = [];
   const action = (name) => async () => {
     calls[name]++;
     return { ok: true };
@@ -36,7 +37,10 @@ function fixture() {
                 : new Response("Unauthorized", { status: 401 }),
           };
         if (name === "@/lib/openwebninja-listings.server")
-          return { advanceHomeFeed: action("homes") };
+          return {
+            OPENWEBNINJA_AREAS: [{ key: "magic-valley" }],
+            advanceHomeFeed: (area) => { areaCalls.push(area); return action("homes")(); },
+          };
         if (name === "@/lib/service-directory.server")
           return { rateNextTradeCity: action("ratings") };
         if (name === "@/lib/avantlink.server")
@@ -51,6 +55,7 @@ function fixture() {
   );
   return {
     calls,
+    areaCalls,
     run: (query = "", auth = true) =>
       exports.Route.server.handlers.POST({
         request: new Request("https://fixture.invalid/api/internal/service-ratings" + query, {
@@ -85,4 +90,11 @@ test("operator batches are bounded and cannot run unrelated source jobs", async 
   const unauth = fixture();
   assert.equal((await unauth.run("?homesOnly=1&steps=5", false)).status, 401);
   assert.equal(unauth.calls.homes, 0);
+});
+
+test("operators can target the Magic Valley rental area and unknown areas cannot run calls", async () => {
+  const f = fixture();
+  assert.equal((await f.run("?homesOnly=1&area=twin-fake")).status, 400);
+  assert.equal((await f.run("?homesOnly=1&area=magic-valley")).status, 200);
+  assert.deepEqual(f.areaCalls, ["magic-valley"]);
 });

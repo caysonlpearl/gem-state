@@ -18,10 +18,32 @@ function fixture({
   requestsError = false,
   backup = false,
   extraHomes = [],
+  missingArea = null,
 } = {}) {
   const calls = [],
+    searchAreas = [],
     saved = new Set(complete);
-  let api;
+  const areaSearchKey = (state, area, mode, provider, page = 1) =>
+    JSON.stringify({ v: 3, kind: "area-search", state, area, mode, provider, page });
+  const searchSlots = homeRegions.HOME_FEED_REGIONS.flatMap((area) =>
+    ["buy", "rent"].flatMap((mode) =>
+      Array.from({ length: mode === "buy" ? area.salePages : 1 }, (_, index) => ({
+        area,
+        cache_key: areaSearchKey("ID", area.key, mode, area.provider, index + 1),
+      })),
+    ),
+  );
+  const primedSlots = searchSlots.filter(({ area }) => area.provider === "realestate");
+  const recentWithSearches = [
+    ...recent,
+    ...primedSlots.map(({ cache_key }) => ({ provider: "realestate", account: "backup", cache_key })),
+    {
+      provider: "realestate",
+      account: "backup",
+      cache_key: primedSlots[0].cache_key,
+      created_at: new Date(Date.now() - 8 * 86400000).toISOString(),
+    },
+  ];
   const provider = {
     cacheDb: () => ({
       from(table) {
@@ -40,18 +62,16 @@ function fixture({
           },
           then(resolve) {
             if (table === "openwebninja_api_requests")
-              return Promise.resolve(resolve({ data: recent, error: requestsError ? {} : null }));
+              return Promise.resolve(resolve({ data: recentWithSearches, error: requestsError ? {} : null }));
             return Promise.resolve(
               resolve({
-                data: api.OPENWEBNINJA_AREAS.flatMap((area) =>
-                  ["buy", "rent"].map((mode) => ({
-                    cache_key: provider.areaSearchKey("ID", area.key, mode),
-                    expires_at: new Date(
-                      Date.now() + provider.CACHE_MS - age * 86400000,
-                    ).toISOString(),
-                    payload: { homes: [{ id: area.key === "treasure-valley" ? "1" : "2" }] },
-                  })),
-                ),
+                data: searchSlots.filter(({ area }) => area.key !== missingArea).map(({ area, cache_key }) => ({
+                  cache_key,
+                  expires_at: new Date(
+                    Date.now() + provider.REGIONAL_SEARCH_CACHE_MS - age * 86400000,
+                  ).toISOString(),
+                  payload: { homes: [{ id: area.key === "treasure-valley" ? "1" : "2" }] },
+                })),
                 error: searchError ? {} : null,
               }),
             );
@@ -62,8 +82,8 @@ function fixture({
     openWebNinjaConfigured: (provider) => provider !== "redfin",
     homeProviderAccounts: () => (backup ? ["primary", "backup"] : ["primary"]),
     CACHE_MS: 30 * 86400000,
-    areaSearchKey: (state, area, mode) =>
-      JSON.stringify({ v: 1, kind: "area-search", state, area, mode }),
+    REGIONAL_SEARCH_CACHE_MS: 8 * 86400000,
+    areaSearchKey,
     completeHomeDetailIds: async () => saved,
     propertyDetailRefreshIds: async () => new Set(due),
     cachedHomes: async () => [
@@ -73,6 +93,7 @@ function fixture({
       { id: "3", address: "3 Main St", city: "Boise", state: "ID", mode: "buy" },
     ],
     searchHomesArea: async (...args) => {
+      searchAreas.push([args[1].key, args[2]]);
       calls.push({
         type: "search",
         provider: args[3].provider,
@@ -114,8 +135,8 @@ function fixture({
       },
     },
   );
-  api = exports;
-  return { api, calls, recent, saved };
+  const api = exports;
+  return { api, calls, recent, saved, searchAreas };
 }
 const request = (id, provider = "zillow") => ({
   provider,
@@ -312,4 +333,23 @@ test("searches use backup only after primary's monthly allowance is exhausted", 
     f.calls.find((c) => c.provider === "zillow"),
     { type: "search", provider: "zillow", account: "backup" },
   );
+});
+
+test("a Magic Valley import refreshes rental inventory through the existing provider only", async () => {
+  const f = fixture({ missingArea: "magic-valley" });
+  const result = await f.api.advanceHomeFeed("magic-valley");
+  assert.deepEqual(Object.keys(result), ["realestate"]);
+  assert.deepEqual(f.searchAreas, [["magic-valley", "rent"]]);
+});
+
+test("Twin Falls rental houses take priority over apartments and nearby homes while the page is empty", async () => {
+  const f = fixture({
+    extraHomes: [
+      { id: "4", address: "4 Main St", city: "Twin Falls", state: "ID", mode: "rent", propertyType: "Apartment" },
+      { id: "6", address: "6 Main St", city: "Filer", state: "ID", mode: "rent", propertyType: "Single-family home" },
+      { id: "5", address: "5 Main St", city: "Twin Falls", state: "ID", mode: "rent", propertyType: "Single-family home" },
+    ],
+  });
+  await f.api.advanceHomeFeed("magic-valley");
+  assert.deepEqual(f.calls, [{ type: "detail", id: "5", provider: "realestate" }]);
 });

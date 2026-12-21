@@ -336,7 +336,8 @@ export type OpenWebNinjaSearchArea = {
 
 export async function searchHomes(state: string, city: string, mode: OpenWebNinjaMode) {
   const region = homeFeedRegion({ city, state, latitude: null, longitude: null });
-  if (!region) return { status: "unavailable" as const, homes: [] };
+  if (!region || (mode === "buy" && region.salePages === 0))
+    return { status: "unavailable" as const, homes: [] };
   const result = await searchHomesArea(state, region, mode, { provider: region.provider });
   return {
     ...result,

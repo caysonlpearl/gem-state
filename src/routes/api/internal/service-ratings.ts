@@ -13,20 +13,24 @@ export const Route = createFileRoute("/api/internal/service-ratings")({
         if (unauthorized) return unauthorized;
         // Operator-triggered home backfills reuse the same authentication
         // and database budgets without running unrelated provider imports.
-        if (new URL(request.url).searchParams.get("homesOnly") === "1") {
-          const { advanceHomeFeed } = await import("@/lib/openwebninja-listings.server");
+        const params = new URL(request.url).searchParams;
+        if (params.get("homesOnly") === "1") {
+          const { advanceHomeFeed, OPENWEBNINJA_AREAS } = await import("@/lib/openwebninja-listings.server");
+          const areaKey = params.get("area");
+          const area = OPENWEBNINJA_AREAS.find((item) => item.key === areaKey);
+          if (areaKey && !area) return new Response("Unknown home feed area", { status: 400 });
           const steps = Math.max(
             1,
             Math.min(
               5,
-              Number.parseInt(new URL(request.url).searchParams.get("steps") ?? "1", 10) || 1,
+              Number.parseInt(params.get("steps") ?? "1", 10) || 1,
             ),
           );
           const started = Date.now();
-          let homes = await advanceHomeFeed();
+          let homes = await advanceHomeFeed(area?.key);
           let completedSteps = 1;
           while (completedSteps < steps && Date.now() - started < 15_000) {
-            homes = await advanceHomeFeed();
+            homes = await advanceHomeFeed(area?.key);
             completedSteps++;
           }
           return Response.json({ homes, completedSteps });

@@ -3,7 +3,7 @@
 Each market has one API owner. Other subscriptions cannot fill that region when its quota runs out.
 
 - Zillow: Treasure Valley.
-- Real-Time Real Estate Data (Zillow endpoints): Eastern Idaho, including Pocatello and Southeast Idaho.
+- Real-Time Real Estate Data (Zillow endpoints): Eastern Idaho and Southeast Idaho, plus a separate rental search for Magic Valley.
 - Real-Time Redfin Data: North Idaho.
 
 Search bounds do not overlap. Redfin uses the coordinate endpoint for the North Idaho rectangle; the polygon endpoint returned no homes for the same bounds during live verification. The imported city's county-based Bluebird region (or a nearby Idaho place for unknown localities) must match the owner. Property IDs are namespaced for Redfin. Canonical street/city/unit identities prevent duplicate cards and avoid repeat detail work where aliases coexist in the current cache; different units remain distinct.
@@ -15,10 +15,10 @@ All three published Free plans include 100 requests/month with a hard limit. The
 Searches run weekly. Over 31 days, budget five rounds:
 
 - Treasure Valley: two for-sale pages plus one rental page per round: 15 searches, leaving 85 detail calls.
-- Eastern Idaho: the same pagination: 15 searches, leaving 85 detail calls.
+- Eastern Idaho: the same three weekly searches, plus one Magic Valley rental search per round. The shared subscription budgets 20 searches, leaving 80 detail calls.
 - North Idaho: one sale page and one rental page per round: 10 searches, leaving 90 detail calls.
 
-With the primary subscriptions alone, the raw allowance is 40 scheduled search calls and 260 possible detail attempts. The rolling detail budget below spreads those attempts over the month and leaves capacity for search retries. Renewals and new detail lookups share this budget. Publishable inventory depends on which attempted lookups yield complete listings and which homes remain available.
+With the primary subscriptions alone, the raw allowance is 45 scheduled search calls and 255 possible detail attempts. The rolling detail budget below spreads those attempts over the month and leaves capacity for search retries. Renewals and new detail lookups share this budget. Publishable inventory depends on which attempted lookups yield complete listings and which homes remain available.
 
 The two Zillow search APIs return up to 41 summaries per page. Those summaries are not full galleries/descriptions. Redfin allows up to 350 summaries per search. Its cache key records this requested limit so the original 40-result diagnostic cannot prevent a full-size discovery search. Each complete property record normally needs an individual detail call. The extra sale pages keep the Zillow discovery pool larger than a single 41-sale/41-rental page window.
 
@@ -32,7 +32,7 @@ Apply `20261112030000_home_backup_account_budget.sql`, `20261112040000_fill_home
 
 ## Freshness and publication
 
-Prices and availability refresh weekly; regional source caches expire after eight days. Once a regional source has been seeded, legacy searches cannot resurrect its inventory after expiry. Full photos/descriptions/specifications refresh every 31 days, and expired full records are hidden until renewed. Available detail calls refill an empty regional Buy or Rent tab first, then prioritize overdue detail renewals. Public pages and SSR only read saved data, never spend provider calls.
+Prices and availability refresh weekly; regional source caches expire after eight days. Once a regional source has been seeded, legacy searches cannot resurrect its inventory after expiry. Full photos/descriptions/specifications refresh every 31 days, and expired full records are hidden until renewed. Magic Valley has a rental-only search. Its detail queue prioritizes a house, townhome, or duplex while that collection is empty. Available detail calls refill an empty regional Buy or Rent tab first, then prioritize overdue detail renewals. Public pages and SSR only read saved data, never spend provider calls.
 
 A public home requires at least two unique photos, a description, and two numeric property facts. Cards use a saved gallery photo rather than requiring the search result to supply a thumbnail. Redfin's documented detail endpoint returns the first 30 photo URLs; Bluebird uses the supplied URLs and does not invent image paths or source facts.
 
@@ -43,7 +43,7 @@ Redfin rental results additionally require an explicit per-property rental statu
 1. Apply `20261112010000_use_full_home_free_allowance.sql` and `20261112020000_regional_redfin_home_budget.sql` to GemList. The second migration adds the Redfin budget and ID constraints while preserving existing permissions and other provider formats.
 2. Activate the separate Redfin **Free** subscription on the existing OpenWeb Ninja account and confirm its independent 100-request counter. No paid plan is needed.
 3. Set server-only `OPENWEBNINJA_REDFIN_ENABLED=true` only after that subscription is active. It defaults to false; no Redfin provider call is permitted before activation. The existing server API key is used.
-4. Deploy the code. Run the authenticated homes-only maintenance sweep until the eight configured search pages are seeded, then let the scheduler fill or renew complete records. API failure and budget exhaustion cannot publish previews or extend expired full records.
+4. Deploy the code. Run the authenticated homes-only maintenance sweep until the eight configured search pages are seeded, then let the scheduler fill or renew complete records. An authenticated home-only sweep can target Magic Valley with `homesOnly=1&area=magic-valley`. API failure and budget exhaustion cannot publish previews or extend expired full records.
 5. Refresh the homepage snapshot after seeding and verify region ownership, galleries, descriptions, saved homes, view tracking, and removed/expired listings.
 
 The budget is a plan until subscription activation, migrations, and live imports are verified. Source references:

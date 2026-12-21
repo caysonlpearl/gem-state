@@ -26,6 +26,17 @@ export const HOME_FEED_REGIONS = [
     salePages: 2,
   },
   {
+    key: "magic-valley",
+    label: "Magic Valley",
+    provider: "realestate",
+    markets: ["Magic Valley"],
+    latitude: 42.56,
+    longitude: -114.46,
+    diameterMiles: 75,
+    bounds: { south: 42, west: -115.4, north: 43.25, east: -113.5 },
+    salePages: 0,
+  },
+  {
     key: "north-idaho",
     label: "North Idaho",
     provider: "redfin",
@@ -64,7 +75,7 @@ export function homeFeedRegion(
 
 export function homeInRegionalFeed(home: OpenWebNinjaHome) {
   const region = homeFeedRegion(home);
-  if (!region) return false;
+  if (!region || (home.mode === "buy" && region.salePages === 0)) return false;
   if (home.provider) return home.provider === region.provider;
   // Unexpired legacy numeric-ID records may be reused during the migration.
   return !home.id.startsWith("redfin-") || region.provider === "redfin";
@@ -106,7 +117,6 @@ export function homeAddressIdentity(home: Pick<OpenWebNinjaHome, "address" | "ci
  * Multiple failed attempts at the same search within a week count as one
  * refresh slot, so failures cannot consume the reserve for later weeks. */
 export function homeSearchReserve(
-  region: (typeof HOME_FEED_REGIONS)[number],
   requests: { cache_key: string; created_at?: string }[],
   keys: Set<string>,
   now = Date.now(),
@@ -129,7 +139,8 @@ export function homeSearchReserve(
     return key;
   };
   let completedSlots = 0;
-  for (const key of new Set([...keys].map(slot))) {
+  const searchSlots = new Set([...keys].map(slot));
+  for (const key of searchSlots) {
     const times = requests
       .filter((row) => slot(row.cache_key) === key)
       .map((row) => Date.parse(row.created_at ?? "") || now)
@@ -141,7 +152,7 @@ export function homeSearchReserve(
         newest = time;
       }
   }
-  return Math.max(0, Math.ceil(31 / 7) * (region.salePages + 1) - completedSlots);
+  return Math.max(0, Math.ceil(31 / 7) * searchSlots.size - completedSlots);
 }
 
 export function homeFeedCapacity({
@@ -152,11 +163,16 @@ export function homeFeedCapacity({
   usableRate = 0.9,
 } = {}) {
   const cycles = Math.ceil(days / refreshDays);
-  const regions = HOME_FEED_REGIONS.map((region) => {
-    const searchCalls = cycles * (region.salePages + (modes === 2 ? 1 : 0));
+  const providers = [...new Set(HOME_FEED_REGIONS.map((region) => region.provider))];
+  const regions = providers.map((provider) => {
+    const areas = HOME_FEED_REGIONS.filter((area) => area.provider === provider);
+    const searchCalls = cycles * areas.reduce(
+      (count, area) => count + area.salePages + (modes === 2 ? 1 : 0),
+      0,
+    );
     return {
-      region: region.label,
-      provider: region.provider,
+      region: areas.map((area) => area.label).join(", "),
+      provider,
       searchCalls,
       detailCalls: Math.max(0, callsPerProvider - searchCalls),
     };
@@ -164,7 +180,7 @@ export function homeFeedCapacity({
   const totalSearchCalls = regions.reduce((sum, region) => sum + region.searchCalls, 0);
   const totalDetailCalls = regions.reduce((sum, region) => sum + region.detailCalls, 0);
   return {
-    providers: HOME_FEED_REGIONS.length,
+    providers: providers.length,
     regions,
     totalSearchCalls,
     totalDetailCalls,
