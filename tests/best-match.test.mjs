@@ -301,4 +301,8 @@ test("ranks nearby results, deduplicates stable identities and keeps different u
   const second = home("h2", "789 Oak Apt 2", {}, { externalHome: { address: "789 Oak Apt 2" } });
   const copy = home("h3", "789 Oak, Apt 1", {}, { externalHome: { address: "789 Oak, Apt 1" } });
   assert.equal(rankBestMatch([first, second, copy], { homeTab: "rent" }, { now }).length, 2);
+  const redacted = ["h4", "h5"].map((id) =>
+    home(id, "(undisclosed Address)", {}, { externalHome: { address: "(undisclosed Address)" } }),
+  );
+  assert.equal(rankBestMatch(redacted, { homeTab: "rent" }, { now }).length, 2);
 });

@@ -1735,6 +1735,7 @@ export function VehicleResultsPage({
   onSell,
   header,
   afterHeader,
+  afterResults,
 }: {
   renderListing: BrowseListingRenderer;
   loadPreview: (search: Search, signal: AbortSignal) => Promise<{ total: number }>;
@@ -1746,6 +1747,7 @@ export function VehicleResultsPage({
   onSell: () => void;
   header?: ReactNode;
   afterHeader?: ReactNode;
+  afterResults?: ReactNode;
 }) {
   const [term, setTerm] = useState(search.q ?? "");
   const subtypeField = classifiedSubcategoryField(search.category ?? "cars-trucks");
@@ -2570,6 +2572,7 @@ export function VehicleResultsPage({
               ))}
             </ul>
           )}
+          {afterResults}
         </section>
       </div>
     </div>

@@ -177,8 +177,8 @@ function listingIdentity(card: Candidate) {
     .toLowerCase()
     .replace(/[.,]/g, "")
     .replace(/\s+/g, " ");
-  // Full address (including unit), city, state and sale/rent mode must agree.
-  return address && card.city && card.state && card.home?.mode
+  // Redacted addresses can describe several homes in the same city.
+  return address && /^\d+\s/.test(address) && card.city && card.state && card.home?.mode
     ? `home:${address}:${card.city.toLowerCase()}:${card.state}:${card.home.mode}`
     : `id:${card.id}`;
 }
