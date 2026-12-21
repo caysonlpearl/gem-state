@@ -1673,17 +1673,18 @@ export const browseClassifieds = createServerFn({ method: "GET" })
     runBrowseClassifieds(data, { publicBrowse: true }),
   );
 
-/** The homepage label describes the same unfiltered results as Browse.
- * Count cached inventory without building cards or refreshing providers. */
+/** Count public marketplace inventory, including dedicated vehicle and home feeds. */
 export const getClassifiedsSearchTotal = createServerFn({ method: "GET" }).handler(
-  async (): Promise<number | null> => {
+  async (): Promise<number> => {
     const { shortCache, PUBLIC_PAGE_CACHE_MS } = await import("./short-cache.server");
     return shortCache("classifieds-search-total", PUBLIC_PAGE_CACHE_MS, async () => {
       const result = await runBrowseClassifieds(
         { page: 1, sort: "newest" },
         { unfilteredCountOnly: true, readOnlyProviders: true },
       );
-      return result.incomplete ? null : result.total;
+      if (result.incomplete)
+        throw new Error("The marketplace listing count is temporarily unavailable.");
+      return result.total;
     });
   },
 );
@@ -2379,25 +2380,29 @@ async function runBrowseClassifieds(
             [],
           )
         : [],
-      openWebNinjaEnabled
-        ? readOptionalSource(openWebNinja.openWebNinjaCards(data), [])
-        : includeMashvisor
-          ? readOptionalSource(mashvisor.mashvisorCards(data), [])
+      options.unfilteredCountOnly
+        ? openWebNinja.openWebNinjaCards({ category: "other-real-estate", state: "ID" })
+        : openWebNinjaEnabled
+          ? readOptionalSource(openWebNinja.openWebNinjaCards(data), [])
+          : includeMashvisor
+            ? readOptionalSource(mashvisor.mashvisorCards(data), [])
+            : [],
+      options.unfilteredCountOnly
+        ? marketCheck.cachedRegionalMarketCheckCards().then(({ all }) => all)
+        : includeMarketCheck
+          ? readOptionalSource(
+              measure("vehicleRead", async () =>
+                marketCheck.marketCheckCards(data, {
+                  preparedHomeCache: await preparedHomeCache,
+                  cacheOnly:
+                    options.publicBrowse || options.readOnlyHome || options.readOnlyProviders,
+                  shareStateCache: options.publicBrowse,
+                  scopeToState: options.seoPage === true && Boolean(data.state),
+                }),
+              ),
+              [],
+            )
           : [],
-      includeMarketCheck
-        ? readOptionalSource(
-            measure("vehicleRead", async () =>
-              marketCheck.marketCheckCards(data, {
-                preparedHomeCache: await preparedHomeCache,
-                cacheOnly:
-                  options.publicBrowse || options.readOnlyHome || options.readOnlyProviders,
-                shareStateCache: options.publicBrowse,
-                scopeToState: options.seoPage === true && Boolean(data.state),
-              }),
-            ),
-            [],
-          )
-        : [],
       includeRescueGroups
         ? readOptionalSource(
             rescueGroups.rescueGroupsCards(data, {
@@ -2473,9 +2478,7 @@ async function runBrowseClassifieds(
       return {
         ...empty,
         total:
-          (mergeBeforePaging ? Math.min(count ?? 0, CLASSIFIEDS_MERGE_READ_LIMIT) : (count ?? 0)) +
-          externalListings.length +
-          remainingMerchandise,
+          (count ?? 0) + new Set(externalListings.map((listing) => listing.id)).size + remainingMerchandise,
         incomplete: incomplete || count == null,
         limitedResults,
       };

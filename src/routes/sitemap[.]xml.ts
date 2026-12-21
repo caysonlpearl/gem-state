@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { brand } from "@/config/brand";
-import { marketplaceStateCodes } from "@/config/classifieds";
 import { browseSitemapPaths } from "@/lib/browse-sitemap";
 import { withCatalogReadDeadline } from "@/lib/catalog-read-deadline";
 import {
@@ -159,38 +158,21 @@ export const Route = createFileRoute("/sitemap.xml")({
         const listings = live;
         // Public browse includes cached dealer/private vehicles that are not asks.
         // Reuse that cache without provider requests or writes. Failure is not an empty catalog.
-        const { marketCheckCards } = await import("@/lib/marketcheck.server");
         let cachedVehicles, browseVehicles;
         let directVehicles: Awaited<
           ReturnType<(typeof import("@/lib/dealer-feed.server"))["dealerFeedCards"]>
         >;
         try {
-          const { dealerFeedCards } = await import("@/lib/dealer-feed.server");
+          const [{ dealerFeedCards }, { cachedRegionalMarketCheckCards }] = await Promise.all([
+            import("@/lib/dealer-feed.server"),
+            import("@/lib/marketcheck.server"),
+          ]);
           const direct = await dealerFeedCards({});
-          // Reuse the published regional caches. Process states separately to
-          // keep outgoing database reads within the server's connection budget.
-          const aggregated: Awaited<ReturnType<typeof marketCheckCards>> = [];
-          let defaultState: typeof aggregated = [];
-          for (let offset = 0; offset < marketplaceStateCodes.length; offset += 2) {
-            const batch = await Promise.all(
-              marketplaceStateCodes
-                .slice(offset, offset + 2)
-                .map((state) =>
-                  shortCache(`sitemap-marketcheck-${state}`, PUBLIC_PAGE_CACHE_MS, () =>
-                    marketCheckCards(
-                      { category: "cars-trucks", state },
-                      { cacheOnly: true, cacheReadTimeoutMs: 8000 },
-                    ),
-                  ),
-                ),
-            );
-            if (offset === 0) [defaultState] = batch;
-            aggregated.push(...batch.flat());
-          }
+          const regional = await cachedRegionalMarketCheckCards();
           directVehicles = direct;
           const { mergeDealerFeedVehicles } = await import("@/lib/dealer-feed-contract");
-          cachedVehicles = mergeDealerFeedVehicles(direct.cards, aggregated, direct.dealers);
-          browseVehicles = mergeDealerFeedVehicles(direct.cards, defaultState, direct.dealers);
+          cachedVehicles = mergeDealerFeedVehicles(direct.cards, regional.all, direct.dealers);
+          browseVehicles = mergeDealerFeedVehicles(direct.cards, regional.defaultState, direct.dealers);
         } catch {
           return unavailable("vehicles");
         }
