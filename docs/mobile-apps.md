@@ -554,6 +554,11 @@ iPhone and FCM HTTP v1 on Android. Configure a private file containing
 `supabaseUrl`, `supabaseServiceKey`, optional `apns` (keyId, teamId, privateKey,
 sandbox) and optional `firebase` (project_id, client_email, private_key).
 Use restrictive file permissions/systemd credentials. Never commit those files.
+The original iOS target includes the APNs entitlement for development and production
+profiles. The original Android build reads its Firebase app configuration from
+`apps/mobile/android/app/google-services.json`, outside Git. Use the same project
+for the Android registration and the worker's FCM authorization. Verify both
+providers with owner devices before enabling the production flags.
 
 A notifications insert queues one delivery per current device; logical keys,
 SKIP LOCKED claims, lease IDs and provider collapse identifiers protect retries.
@@ -570,8 +575,9 @@ The one-minute worker must run separately from recommendation computation and
 feed refreshes, within measured infrastructure limits. Unread badges, precise
 shopping-candidate suppression after dismissal/purchase, notification inbox,
 cold starts, account switching and closed-app delivery need device tests and
-remaining implementation. Shopping candidate evaluation and emails remain
-owned by the shared 15-minute worker; do not create a second reminder schedule.
+remaining implementation. Discretionary candidates and shopping emails use the shared 15-minute worker.
+Requested listing alerts and recently observed saved-search matches have a separate
+two-minute inbox worker. Both writers reuse the same queue and notification IDs.
 
 Push activation requires BOTH `BLUEBIRD_MOBILE_PUSH_ENABLED=true` on the backend
 and `mobile_controls.push_enabled=true` in the database. Advertising similarly

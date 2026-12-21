@@ -25,6 +25,7 @@ export type Bootstrap = {
     listingManagement?: boolean;
     fullSearch?: boolean;
     notificationCenter?: boolean;
+    listingAlerts?: boolean;
     listingDetails?: boolean;
     storefronts?: boolean;
     durableDealerMessages?: boolean;

@@ -18,7 +18,7 @@ const navItems: { section: AccountSection; label: string; icon: typeof UserCircl
   { section: "settings", label: "Account & security", icon: Gear },
   { section: "listings", label: "Listings", icon: Tag },
   { section: "saved", label: "Saved listings", icon: BookmarkSimple },
-  { section: "searches", label: "Saved searches", icon: MagnifyingGlass },
+  { section: "searches", label: "My Alerts", icon: MagnifyingGlass },
   { section: "messages", label: "Messages", icon: ChatCircle },
   { section: "notifications", label: "Notifications", icon: Bell },
   { section: "reviews", label: "Reviews & reputation", icon: Star },

@@ -305,12 +305,14 @@ export function NativeListingDetail({
   learning,
   revision,
   applicationsReady = false,
+  listingAlertsReady = false,
 }: {
   id: string;
   owner?: string;
   learning: boolean;
   revision: number;
   applicationsReady?: boolean;
+  listingAlertsReady?: boolean;
 }) {
   const listingId = listingIdFromParam(id);
   const initial = peekNativeScreen<NativeDetailResult>("detail", listingId, owner);
@@ -358,6 +360,10 @@ export function NativeListingDetail({
       pageElement: "article",
       photoFirst: true,
       vehicleHistoryPurchases: false,
+      listingAlertHref: listingAlertsReady
+        ? (id, kind) =>
+            `#/account/searches?alertListing=${encodeURIComponent(id)}&alertKind=${kind}`
+        : undefined,
       ListingActions: NativeListingActions,
       ListingCard: NativeEmbeddedCard,
       PartnerHomeHeartButton: WebsiteOnlyAdministration,
@@ -373,7 +379,7 @@ export function NativeListingDetail({
       onPhoto: (photo) => trackShopping("photo", listingId, { photo }),
       onContact,
     }),
-    [data?.stats, listingId],
+    [data?.stats, listingId, listingAlertsReady],
   );
   if (error)
     return (

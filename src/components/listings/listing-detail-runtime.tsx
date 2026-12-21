@@ -41,6 +41,7 @@ export type ListingDetailRuntime = {
   onPhoto: (photo: number) => void;
   onContact: typeof trackSellerContact;
   onPrint?: () => void;
+  listingAlertHref?: (listingId: string, kind: "price" | "reminder") => string;
   pageElement?: "main" | "article";
   vehicleHistoryPurchases?: boolean;
   /** Native supplies one edge-to-edge gallery above the shared details. */

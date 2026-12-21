@@ -35,6 +35,10 @@ import {
 
 function marketingReason(campaign: MarketingCampaign) {
   switch (campaign) {
+    case "watch_price":
+      return "At or below your target price";
+    case "requested_reminder":
+      return "A reminder you scheduled";
     case "saved_reminder":
       return "On your saved list";
     case "viewed_reminder":
@@ -54,12 +58,10 @@ function marketingReason(campaign: MarketingCampaign) {
   }
 }
 
-async function all(db: any, table: string, selection = "*") {
+async function all(db: any, table: string, selection = "*", filter = (query: any) => query) {
   const rows: any[] = [];
   for (let offset = 0; ; offset += 500) {
-    const r = await db
-      .from(table)
-      .select(selection)
+    const r = await filter(db.from(table).select(selection))
       .order(
         table === "shopping_accounts"
           ? "user_id"
@@ -91,6 +93,91 @@ export async function shoppingAvailable(db: any, row: any) {
   }
   return true;
 }
+function savedSearchMatches(
+  userId: string,
+  searches: any[],
+  cards: any[],
+  account: any,
+  readyAt: string | null,
+  now: number,
+) {
+  const floor = Date.parse(readyAt ?? new Date(now).toISOString());
+  const active = searches.filter(
+    (s) =>
+      s.user_id === userId &&
+      !s.paused &&
+      (!account?.suppressed_at || Date.parse(s.created_at) > Date.parse(account.suppressed_at)),
+  );
+  return cards.flatMap((row) => {
+    const observed = Date.parse(row.first_seen_at);
+    if (!(observed > floor)) return [];
+    const matching = active.filter(
+      (s) => observed > Date.parse(s.created_at) && matchesShoppingSearch(row.card, s.search ?? {}),
+    );
+    if (!matching.length) return [];
+    return [
+      {
+        user_id: userId,
+        listing_id: row.listing_id,
+        kind: "match",
+        event_key: "match",
+        requested: true,
+        payload: {
+          search_ids: matching.map((s) => s.id),
+          observed_ms: observed,
+          campaign: "search_match",
+          expires_at: new Date(now + 7 * 86400000).toISOString(),
+        },
+      },
+    ];
+  });
+}
+
+async function queueRecentRequestedSearches(db: any, readyAt: string | null) {
+  if (!readyAt) return 0;
+  const now = Date.now();
+  // The existing full sweep catches older inventory after a longer outage.
+  const since = new Date(Math.max(Date.parse(readyAt), now - 3600000)).toISOString();
+  const cards = await all(db, "shopping_inventory", "listing_id,card,first_seen_at", (q) =>
+    q.gt("first_seen_at", since).gt("valid_until", new Date(now).toISOString()),
+  );
+  if (!cards.length) return 0;
+  const searches = await all(db, "saved_searches", "id,user_id,search,paused,created_at", (q) =>
+    q.eq("paused", false),
+  );
+  let queued = 0;
+  for (const user of new Set<string>(searches.map((s) => s.user_id))) {
+    const account = await db
+      .from("shopping_accounts")
+      .select("suppressed_at,shopping_alerts")
+      .eq("user_id", user)
+      .maybeSingle();
+    if (account.error) throw Error("Shopping preferences unavailable.");
+    const matches = savedSearchMatches(user, searches, cards, account.data, readyAt, now);
+    if (!matches.length) continue;
+    const permission =
+      account.data?.shopping_alerts === true ? await shoppingPermission(db, `u:${user}`) : null;
+    const activity = permission?.personalization ? await shoppingActivity(db, `u:${user}`) : [];
+    const timezone = [...activity].reverse().find((e) => typeof e.context?.timezone === "string")
+      ?.context?.timezone;
+    const available_at = new Date(
+      nextMarketingWindow(now, typeof timezone === "string" ? timezone : undefined),
+    ).toISOString();
+    for (let offset = 0; offset < matches.length; offset += 200) {
+      const result = await db.from("shopping_queue").upsert(
+        matches.slice(offset, offset + 200).map((item) => ({ ...item, available_at })),
+        {
+          onConflict: "user_id,listing_id,event_key",
+          ignoreDuplicates: true,
+        },
+      );
+      if (result.error) throw Error("Saved-search matches could not be queued.");
+    }
+    queued += matches.length;
+  }
+  return queued;
+}
+
 export async function generateShoppingAlerts(db: any) {
   const controls = await shoppingControls(db),
     now = Date.now();
@@ -134,37 +221,16 @@ export async function generateShoppingAlerts(db: any) {
     };
     const profile = interests(activity, now);
     const progress = await shoppingReminderProgress(db, subject);
-    for (const row of cards) {
-      const matching = searches.filter(
-        (s) =>
-          s.user_id === userId &&
-          !s.paused &&
-          (!account?.suppressed_at ||
-            Date.parse(s.created_at) > Date.parse(account.suppressed_at)) &&
-          Date.parse(row.first_seen_at) >
-            Math.max(
-              Date.parse(s.created_at),
-              Date.parse(controls.catalog_ready_at ?? new Date(now).toISOString()),
-            ) &&
-          matchesShoppingSearch(row.card, s.search ?? {}),
-      );
-      if (matching.length) {
-        await add(db, {
-          user_id: userId,
-          listing_id: row.listing_id,
-          kind: "match",
-          event_key: "match",
-          requested: true,
-          payload: {
-            search_ids: matching.map((s) => s.id),
-            observed_ms: Date.parse(row.first_seen_at),
-            campaign: "search_match",
-            expires_at: new Date(now + 7 * 86400000).toISOString(),
-          },
-        });
-        queued++;
-      }
-    }
+    const matches = savedSearchMatches(
+      userId,
+      searches,
+      cards,
+      account,
+      controls.catalog_ready_at,
+      now,
+    );
+    for (const match of matches) await add(db, match);
+    queued += matches.length;
     if (account?.shopping_alerts === true) {
       if (!holdout && activity.length) {
         const { rankShopping } = await import("./shopping-contract");
@@ -348,11 +414,15 @@ function shoppingNotificationRows(eligible: any[], userId: string) {
     user_id: userId,
     kind: "shopping_alert",
     title:
-      item.kind === "price_drop"
-        ? "A listing dropped in price"
-        : item.kind === "match"
-          ? "A new listing matches your search"
-          : "New shopping updates for you",
+      item.payload.campaign === "watch_price"
+        ? "A listing reached your target price"
+        : item.payload.campaign === "requested_reminder"
+          ? "Your listing reminder"
+          : item.kind === "price_drop"
+            ? "A listing dropped in price"
+            : item.kind === "match"
+              ? "A new listing matches your search"
+              : "New shopping updates for you",
     body: item.card.title,
     entity_type: "shopping_alert",
     entity_id: item.id,
@@ -360,26 +430,37 @@ function shoppingNotificationRows(eligible: any[], userId: string) {
   }));
 }
 /** Website notifications stay prompt even when the email frequency limit is reached. */
-export async function publishPendingShoppingNotifications(db: any) {
+export async function publishPendingShoppingNotifications(db: any, requestedSearchesOnly = false) {
   const byUser = new Map<string, string[]>();
-  for (let offset = 0; ; offset += 500) {
-    const page = await db
-      .from("shopping_queue")
-      .select("id,user_id")
-      .eq("status", "pending")
-      .order("id")
-      .range(offset, offset + 499);
+  const statuses = requestedSearchesOnly ? ["pending", "processing"] : ["pending"];
+  let afterId: string | undefined;
+  for (;;) {
+    let page;
+    if (requestedSearchesOnly) {
+      page = await db.rpc("pending_requested_shopping_inbox", { _after: afterId ?? null });
+    } else {
+      let query = db
+        .from("shopping_queue")
+        .select("id,user_id")
+        .eq("status", "pending")
+        .order("id")
+        .limit(500);
+      if (afterId) query = query.gt("id", afterId);
+      page = await query;
+    }
     if (page.error) throw Error("Pending notifications unavailable.");
     for (const item of page.data)
       byUser.set(item.user_id, [...(byUser.get(item.user_id) ?? []), item.id]);
     if (page.data.length < 500) break;
+    afterId = page.data[page.data.length - 1].id;
   }
+  let published = 0;
   for (const [user_id, queue_ids] of byUser) {
     for (let start = 0; start < queue_ids.length; start += 200) {
       const { eligible } = await deliveryCandidates(
         db,
         { user_id, queue_ids: queue_ids.slice(start, start + 200) },
-        ["pending"],
+        statuses,
       );
       if (eligible.length) {
         const result = await db
@@ -387,11 +468,36 @@ export async function publishPendingShoppingNotifications(db: any) {
           .upsert(shoppingNotificationRows(eligible, user_id), {
             onConflict: "id",
             ignoreDuplicates: true,
-          });
+          })
+          .select("id");
         if (result.error) throw Error("Website notifications unavailable.");
+        published += result.data.length;
       }
     }
   }
+  return published;
+}
+
+/** Deliver explicit saved-search inbox entries independently of the catalog and email workers. */
+export async function processRequestedShoppingInbox(processRequests = false) {
+  const db = await shoppingDb();
+  const controls = await shoppingControls(db);
+  if (!controls.notifications) return { paused: true, published: 0 };
+  if (processRequests) {
+    const [matches, requests] = await Promise.allSettled([
+      queueRecentRequestedSearches(db, controls.catalog_ready_at),
+      (async () => {
+        const recovered = await db.rpc("recover_requested_price_alerts");
+        if (recovered.error) return recovered;
+        return db.rpc("queue_requested_listing_alerts");
+      })(),
+    ]);
+    const published = await publishPendingShoppingNotifications(db, true);
+    if (matches.status === "rejected" || requests.status === "rejected" || requests.value.error)
+      throw Error("Some requested shopping alerts could not be queued.");
+    return { searched: matches.value, queued: requests.value.data, published };
+  }
+  return { published: await publishPendingShoppingNotifications(db, true) };
 }
 export async function deliverShoppingAlerts(db: any, limit = 20) {
   await recoverExhaustedDeliveries(db);
@@ -501,7 +607,7 @@ export async function deliverShoppingAlerts(db: any, limit = 20) {
                     }
                   : {}),
                 reason:
-                  item.kind === "price_drop"
+                  campaign === "price_drop"
                     ? "The asking price changed"
                     : item.kind === "match"
                       ? "Matches your saved search"

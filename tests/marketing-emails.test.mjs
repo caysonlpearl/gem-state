@@ -40,12 +40,13 @@ const inventory = () =>
 const account = { shopping_alerts: true, alerts_updated_at: "2026-11-01" };
 const launch = now - 10 * day;
 
-test("exactly ten distinct marketing situations have distinct subjects and real actions", () => {
-  assert.equal(Object.keys(marketing.MARKETING_CAMPAIGNS).length, 10);
+test("shopping emails have distinct subjects, including buyer-requested price watches and reminders", () => {
+  assert.equal(marketing.MARKETING_CAMPAIGNS.watch_price.group, "prices");
+  assert.equal(marketing.MARKETING_CAMPAIGNS.requested_reminder.group, "followups");
   const subjects = Object.keys(marketing.MARKETING_CAMPAIGNS).map((c) =>
     marketing.marketingSubject(c, "Toyota\r\nInjected header", 3),
   );
-  assert.equal(new Set(subjects).size, 10);
+  assert.equal(new Set(subjects).size, subjects.length);
   assert.ok(subjects.every((subject) => !/[\r\n]/.test(subject)));
 });
 test("discovery requires opt-in, meaningful matches, fresh inventory and distinct weekly windows", () => {

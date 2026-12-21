@@ -1,3 +1,4 @@
+import { currentListingAlertCard } from "./listing-alerts.server.ts";
 import { accountDeletionPending } from "./account-deletion-access.server.ts";
 import { campaignForItem, marketingAllowed, lastMarketingActivity } from "./shopping-marketing.ts";
 /* eslint-disable @typescript-eslint/no-explicit-any -- shared private queue rows */
@@ -33,7 +34,7 @@ export async function shoppingDeliveryCandidates(
   const progress = await shoppingReminderProgress(db, `u:${delivery.user_id}`);
   const activity = await shoppingActivity(db, `u:${delivery.user_id}`);
   const [accountResult, permission, queued, searches, prefs] = await Promise.all([
-    db.from("shopping_accounts").select("*").eq("user_id", delivery.user_id).single(),
+    db.from("shopping_accounts").select("*").eq("user_id", delivery.user_id).maybeSingle(),
     shoppingPermission(db, `u:${delivery.user_id}`),
     db
       .from("shopping_queue")
@@ -54,9 +55,27 @@ export async function shoppingDeliveryCandidates(
   ]);
   if (accountResult.error || queued.error || searches.error || prefs.error)
     throw Error("Delivery preferences unavailable.");
-  const account = accountResult.data;
+  // Legacy web searches can predate the shopping account. Honor their explicit
+  // inbox request without inferring any email or personalization permission.
+  const account = accountResult.data ?? {
+    history_after: permission?.history_after ?? "1970-01-01",
+    shopping_alerts: false,
+    delivery_blocked: true,
+  };
   const items = queued.data ?? [];
   if (!items.length) return { account, permission, eligible: [] };
+  const requestIds = items
+    .filter((item: any) => item.requested && item.payload.listing_alert_id)
+    .map((item: any) => item.payload.listing_alert_id);
+  const requests = requestIds.length
+    ? await db
+        .from("shopping_listing_alerts")
+        .select("*")
+        .eq("user_id", delivery.user_id)
+        .in("id", requestIds)
+    : { data: [] };
+  if (requests.error) throw Error("Requested listing alerts unavailable.");
+  const requestsById = new Map<string, any>(requests.data.map((row: any) => [row.id, row]));
   const inventory = await db
     .from("shopping_inventory")
     .select("*")
@@ -90,6 +109,39 @@ export async function shoppingDeliveryCandidates(
       (account.shopping_alerts !== true || (campaign !== "welcome" && !permission?.personalization))
     )
       continue;
+    if (item.requested && item.payload.listing_alert_id) {
+      const intent = requestsById.get(item.payload.listing_alert_id);
+      if (
+        !intent?.enabled ||
+        intent.revision !== item.payload.revision ||
+        intent.listing_id !== item.listing_id
+      )
+        continue;
+      const card = await currentListingAlertCard(db, item.listing_id);
+      if (!card) continue;
+      if (
+        intent.kind === "price" &&
+        !(card.priceCents > 0 && card.priceCents <= intent.target_cents)
+      )
+        continue;
+      if (
+        intent.kind === "reminder" &&
+        !(
+          Date.parse(intent.remind_at) <= Date.now() &&
+          Date.parse(intent.remind_at) >= Date.now() - 7 * 86400000
+        )
+      )
+        continue;
+      const email = Boolean(
+        intent.email &&
+        accountResult.data &&
+        marketingAllowed(account, campaign) &&
+        (!account.suppressed_at ||
+          Date.parse(intent.updated_at) > Date.parse(account.suppressed_at)),
+      );
+      eligible.push({ ...item, card, email });
+      continue;
+    }
     const inv = byId.get(item.listing_id);
     if (
       !inv ||
@@ -139,7 +191,7 @@ export async function shoppingDeliveryCandidates(
         inv.price_cents >= item.payload.previous_price_cents)
     )
       continue;
-    let email = marketingAllowed(account, campaign);
+    let email = accountResult.data !== null && marketingAllowed(account, campaign);
     if (item.requested) {
       const matching = searches.data.filter(
         (s: any) =>
