@@ -4,6 +4,8 @@ import {
   AVANTLINK_ACCOUNT,
   MERCHANDISE_SCOPES,
   MERCHANDISE_PAGE_SIZE,
+  merchandisePageSize,
+  merchandiseFreshSince,
   approvedMerchandise,
   merchandiseSearchUrl,
   normalizeMerchandise,
@@ -16,7 +18,11 @@ import {
   merchandiseRelatedCards,
   merchandiseDetail,
 } from "../src/lib/avantlink-listings.server.ts";
-import { advanceMerchandiseFeed, refreshMerchandisePage } from "../src/lib/avantlink.server.ts";
+import {
+  advanceMerchandiseBatch,
+  advanceMerchandiseFeed,
+  refreshMerchandisePage,
+} from "../src/lib/avantlink.server.ts";
 
 // Shape and field names captured from a real Guns.com ProductSearch response.
 const row = {
@@ -175,10 +181,7 @@ test("every upstream request is pinned to the account and a positive merchandise
     assert.equal(p.get("search_department"), scope[0]);
     assert.equal(p.get("search_category"), scope[1] || null);
     assert.equal(p.get("search_results_base"), "1000");
-    assert.equal(
-      p.get("search_results_count"),
-      ["Shotguns", "Ammo"].includes(scope[0]) ? "10" : "250",
-    );
+    assert.equal(p.get("search_results_count"), scope[0] === "Rifles" ? "100" : "250");
     assert.equal(p.has("auth_key"), false);
   }
   assert.throws(() => merchandiseSearchUrl(["Unknown", ""]));
@@ -250,9 +253,9 @@ test("browse pages past Supabase row caps and excludes reviewed inventory", asyn
     return {
       data:
         range[0] === 0
-          ? Array.from({ length: 500 }, () => ({ payload: p, ...timestamps }))
+          ? Array.from({ length: 1000 }, () => ({ payload: p, ...timestamps }))
           : [{ payload: p, ...timestamps }],
-      count: 501,
+      count: 1001,
       error: null,
     };
   });
@@ -320,7 +323,11 @@ test("successful refresh deduplicates products and retires absent rows only afte
 });
 
 test("malformed/provider failures preserve previous cache and a full page advances pagination", async () => {
-  for (const body of [{ error: "bad" }, Array(MERCHANDISE_PAGE_SIZE + 1).fill(row)]) {
+  for (const body of [
+    { error: "bad" },
+    [{ error: "temporary failure" }],
+    Array(MERCHANDISE_PAGE_SIZE + 1).fill(row),
+  ]) {
     const db = database((c) =>
       c.rpc
         ? { data: { allowed: true, offset: 0, generation: timestamps.first_seen_at }, error: null }
@@ -462,7 +469,8 @@ test("failed and unfinished pages yield to other scopes without retiring unseen 
     const update = db.calls
       .findLast((c) => c.table === "avantlink_merchandise_scopes")
       .ops.find((o) => o.method === "update").args[0];
-    assert.ok(Date.parse(update.lease_until) > Date.now() + 30 * 60000);
+    if (update.last_error) assert.ok(Date.parse(update.lease_until) > Date.now() + 30 * 60000);
+    else assert.ok(Date.parse(update.lease_until) <= Date.now());
     assert.equal(
       db.calls.some((c) => c.ops?.some((o) => o.method === "lt")),
       false,
@@ -470,7 +478,7 @@ test("failed and unfinished pages yield to other scopes without retiring unseen 
   }
 });
 
-test("shotgun and ammo refreshes use ten-item pages without prematurely retiring inventory", async () => {
+test("shotgun and ammo refreshes use full-size pages without prematurely retiring inventory", async () => {
   for (const scope of [
     ["Shotguns", "Pump Action"],
     ["Ammo", "Rifle Ammo"],
@@ -481,17 +489,17 @@ test("shotgun and ammo refreshes use ten-item pages without prematurely retiring
         : { error: null },
     );
     const result = await refreshMerchandisePage(scope, db, async (url) => {
-      assert.equal(url.searchParams.get("search_results_count"), "10");
+      assert.equal(url.searchParams.get("search_results_count"), "250");
       assert.equal(url.searchParams.get("search_results_base"), "20");
       return Response.json(
-        Array(10).fill({ ...row, strDepartmentName: scope[0], strCategoryName: scope[1] }),
+        Array(250).fill({ ...row, strDepartmentName: scope[0], strCategoryName: scope[1] }),
       );
     });
     assert.equal(result.complete, false);
     const update = db.calls
       .findLast((c) => c.table === "avantlink_merchandise_scopes")
       .ops.find((o) => o.method === "update").args[0];
-    assert.equal(update.next_offset, 30);
+    assert.equal(update.next_offset, 270);
     assert.equal(
       db.calls.some((c) => c.ops?.some((o) => o.method === "lt")),
       false,
@@ -548,4 +556,54 @@ test("related merchandise uses saved current products, excludes the current/remo
     db.calls.every((c) => !c.ops?.some((op) => ["state", "city", "region"].includes(op.args[0]))),
   );
   assert.deepEqual(await merchandiseRelatedCards("bad", "firearms", db), []);
+});
+
+test("freshness keeps a last-confirmed listing for 21 days consistently in browse and detail", async () => {
+  const now = Date.parse("2026-12-21T00:00:00Z");
+  assert.equal(merchandiseFreshSince(now), "2026-11-30T00:00:00.000Z");
+  const p = normalizeMerchandise(row);
+  const db = database((call) => ({
+    data:
+      call.table === "partner_job_reports"
+        ? []
+        : call.ops.some((o) => o.method === "maybeSingle")
+          ? { payload: p, ...timestamps }
+          : [],
+    error: null,
+  }));
+  await merchandiseCards({}, db);
+  await merchandiseDetail("avantlink-1067506", db);
+  for (const call of db.calls.filter((c) => c.table === "avantlink_merchandise")) {
+    const cutoff = call.ops.find((o) => o.method === "gte" && o.args[0] === "source_refreshed_at")
+      .args[1];
+    assert.ok(Math.abs(Date.now() - Date.parse(cutoff) - 21 * 86400000) < 1000);
+  }
+});
+
+test("a scheduled batch stops when the shared budget is exhausted", async () => {
+  let attempts = 0;
+  const db = database((call) =>
+    call.rpc ? (attempts++, { data: { allowed: false, reason: "daily_budget" } }) : { data: [] },
+  );
+  const result = await advanceMerchandiseBatch(db);
+  // A denied reservation cannot call the provider or exceed the bounded batch.
+  assert.equal(result.completedSteps, 1);
+  assert.equal(attempts, 1);
+  assert.ok(result.pages.every((p) => p.skipped && p.reason === "daily_budget"));
+  assert.equal(merchandisePageSize(["Rifles", "Semi Auto"]), 100);
+});
+
+test("a fast successful scheduled run advances three pages", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json([]));
+  const db = database((call) =>
+    call.rpc
+      ? { data: { allowed: true, offset: 0, generation: timestamps.first_seen_at }, error: null }
+      : call.ops.some((o) => o.method === "select")
+        ? { data: [], error: null }
+        : { error: null },
+  );
+  const result = await advanceMerchandiseBatch(db);
+  assert.equal(result.completedSteps, 3);
+  assert.equal(db.calls.filter((c) => c.rpc).length, 3);
+  assert.ok(result.pages.every((p) => p.complete));
 });

@@ -9,6 +9,7 @@ import type {
 } from "./classifieds.functions";
 import {
   firearmDetails,
+  merchandiseFreshSince,
   normalizeMerchandise,
   type AffiliateMerchandise,
 } from "./avantlink-contract.ts";
@@ -25,7 +26,7 @@ const firearmFilters = [
   "firearmBrand",
   "firearmAccessoryType",
 ];
-const maxAge = () => new Date(Date.now() - 7 * 86400000).toISOString();
+const maxAge = merchandiseFreshSince;
 const present = (v: unknown) => v !== undefined && v !== null && v !== false && v !== "";
 const bounded = (query: any) =>
   typeof query.abortSignal === "function" ? query.abortSignal(AbortSignal.timeout(8000)) : query;
@@ -125,7 +126,7 @@ export async function merchandiseCards(
   const db = injectedDb ?? (await import("@/integrations/supabase/client.server")).supabaseAdmin;
   let query = db
     .from("avantlink_merchandise")
-    .select("id,payload,first_seen_at,source_refreshed_at", { count: "exact" })
+    .select("id,payload:payload->raw,first_seen_at,source_refreshed_at", { count: "exact" })
     .eq("active", true)
     .gte("source_refreshed_at", maxAge());
   if (options) query = query.in("scope_key", options.scopeKeys);
@@ -147,8 +148,8 @@ export async function merchandiseCards(
   const ceiling = options ? Infinity : Math.max(1, Math.min(5000, limit));
   // Supabase applies a response-row cap even when a larger range is asked
   // for. Explicit pages keep merchandise beyond the first 1,000 reachable.
-  for (let offset = 0; offset < ceiling; offset += 500) {
-    const size = Math.min(500, ceiling - offset);
+  for (let offset = 0; offset < ceiling; offset += 1000) {
+    const size = Math.min(1000, ceiling - offset);
     const result = await bounded(query.range(offset, offset + size - 1));
     if (result.error) {
       if (options?.requireSuccessfulRead) throw new Error("Retail listings could not be read.");
@@ -160,7 +161,7 @@ export async function merchandiseCards(
   }
   const cards: ClassifiedCard[] = [];
   for (const row of rows ?? []) {
-    const p = normalizeMerchandise(row.payload?.raw);
+    const p = normalizeMerchandise(row.payload?.raw ?? row.payload);
     if (!p || (data.hasPhotos && !p.images.length)) continue;
     if (data.itemDetailKey && data.itemDetailValue) {
       const actual = ({ itemType: p.category, brand: p.brand } as Record<string, string>)[

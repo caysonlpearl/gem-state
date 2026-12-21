@@ -1,4 +1,6 @@
 import type { ClassifiedDetail } from "./classifieds.functions";
+import { firearmDetails, merchandiseFreshSince } from "./avantlink-contract.ts";
+import { isSeoTestListing } from "./seo-policy.ts";
 
 /** Public detail pages need useful listing-specific information. Partner jobs
  * can appear in ordinary search without advertising a full JobPosting. */
@@ -13,10 +15,29 @@ export function isIndexablePartnerDetail(
     | "city"
     | "state"
     | "retailProduct"
-  >,
+  > &
+    Partial<Pick<ClassifiedDetail, "title" | "description" | "priceCents" | "imageUrl">>,
   now = Date.now(),
 ) {
-  if (listing.externalMerchandise) return Boolean(listing.retailProduct?.offers.length);
+  if (listing.externalMerchandise) {
+    const offer = listing.externalMerchandise;
+    if (!firearmDetails(offer.department, offer.category))
+      return Boolean(listing.retailProduct?.offers.length);
+    const refreshed = Date.parse(offer.refreshedAt);
+    return Boolean(
+      listing.title?.trim() &&
+      !isSeoTestListing(listing.title) &&
+      (listing.description?.trim().length ?? 0) >= 80 &&
+      listing.imageUrl &&
+      (listing.priceCents ?? 0) > 0 &&
+      offer.sku?.trim() &&
+      offer.brand?.trim() &&
+      /^https:\/\//i.test(offer.buyUrl) &&
+      Number.isFinite(refreshed) &&
+      refreshed <= now &&
+      refreshed >= Date.parse(merchandiseFreshSince(now)),
+    );
+  }
   if (listing.externalJob) {
     return Boolean(
       listing.city.trim() &&

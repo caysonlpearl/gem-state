@@ -1,6 +1,11 @@
 import { withCatalogReadDeadline } from "./catalog-read-deadline.ts";
 import { createClient } from "@supabase/supabase-js";
-import { getRequest } from "@tanstack/react-start/server";
+import { createServerOnlyFn } from "@tanstack/react-start";
+
+const requestUserAgent = createServerOnlyFn(async () => {
+  const { getRequest } = await import("@tanstack/react-start/server");
+  return getRequest()?.headers.get("user-agent") ?? "";
+});
 
 import { serverEnv } from "./runtime-env.server";
 import {
@@ -101,7 +106,7 @@ async function centerPets(
   const fresh = cached && Date.parse(cached.expires_at) > Date.now();
   // Crawlers and fresh caches never trigger provider calls.
   if (fresh || !key || cacheOnly) return pets;
-  const fromBot = BOT.test(getRequest()?.headers.get("user-agent") ?? "");
+  const fromBot = BOT.test(await requestUserAgent());
   if (fromBot) return pets;
 
   const { data: reservation } = await db.rpc("reserve_rescuegroups_call", {

@@ -2,7 +2,12 @@ import { isCommercialTruck } from "../config/commercial-trucks.ts";
 import { discoverySellerToken } from "./discovery-ranking.ts";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Supabase's generated client does not include the new cache tables yet. */
 import { createClient } from "@supabase/supabase-js";
-import { getRequest } from "@tanstack/react-start/server";
+import { createServerOnlyFn } from "@tanstack/react-start";
+
+const requestUserAgent = createServerOnlyFn(async () => {
+  const { getRequest } = await import("@tanstack/react-start/server");
+  return getRequest()?.headers.get("user-agent") ?? "";
+});
 import { serverEnv } from "./runtime-env.server.ts";
 import { withCatalogReadDeadline } from "./catalog-read-deadline.ts";
 import { PUBLIC_PAGE_CACHE_MS, shortCache } from "./short-cache.server.ts";
@@ -715,11 +720,16 @@ export async function cachedRegionalMarketCheckCards() {
   // Bound concurrent cache reads while preserving marketplace state order.
   for (let offset = 0; offset < marketplaceStateCodes.length; offset += 2) {
     const batch = await Promise.all(
-      marketplaceStateCodes.slice(offset, offset + 2).map((state) =>
-        shortCache(`public-marketcheck-state:${state}`, PUBLIC_PAGE_CACHE_MS, () =>
-          marketCheckCards({ category: "cars-trucks", state }, { cacheOnly: true, cacheReadTimeoutMs: 8000 }),
+      marketplaceStateCodes
+        .slice(offset, offset + 2)
+        .map((state) =>
+          shortCache(`public-marketcheck-state:${state}`, PUBLIC_PAGE_CACHE_MS, () =>
+            marketCheckCards(
+              { category: "cars-trucks", state },
+              { cacheOnly: true, cacheReadTimeoutMs: 8000 },
+            ),
+          ),
         ),
-      ),
     );
     byState.push(...batch);
   }
@@ -741,7 +751,7 @@ export async function marketCheckDetail(
   });
   // Crawlers see the listing from the cached inventory; only people's visits
   // spend a call on the full details (description).
-  const fromBot = options?.cacheOnly || BOT.test(getRequest()?.headers.get("user-agent") ?? "");
+  const fromBot = options?.cacheOnly || BOT.test(await requestUserAgent());
   const result = fromBot
     ? await cachedOnly<MarketCheckListing | null>(key)
     : await cachedCall(

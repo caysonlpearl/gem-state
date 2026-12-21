@@ -1,5 +1,12 @@
 # Gem State Classifieds conversion
 
+## Guns.com restoration and sitemap
+- [x] Expand refresh pages, advance up to three budgeted pages per scheduled run, and align browse/detail/home/fast-prefix freshness at 21 days.
+- [x] Backfill available firearm scopes within existing provider budgets; 16,794 active products now pass the freshness window.
+- [ ] Finish Rifle Ammo, Bolt Action Rifles, Semi Auto Shotguns and Over Under Shotguns when the provider returns valid pages; progress and failure cooldowns remain intact.
+- [x] Include eligible active firearm and related-gear links in both sitemap views and match detail indexing: 15,041 unique Guns.com URLs verified.
+- [x] Verify 123 focused tests, both HTTP 200 sitemaps, a restored listing and 240 retailer links on the firearm landing; automatic build checks passed. Code changes await publishing.
+
 ## Pet landing inventory
 - [x] Restore cached dogs to pet previews and mix available species in both general pet rows.
 - [x] Verified both mixed rows, five real dog preview cards and clickable adoption results; 15 focused tests passed. Other-pet adoption inventory is empty in Idaho, so that row remains honest. Not published.
