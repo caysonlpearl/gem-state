@@ -396,10 +396,12 @@ function whenCardPhotoIsNear(element: Element, show: () => void) {
 export function ListingCardPhoto({
   listing,
   priority,
+  deferPhoto = false,
   shoppingContext,
   short = false,
 }: {
   short?: boolean;
+  deferPhoto?: boolean;
   shoppingContext?: Record<string, unknown>;
   listing: ListingCardSummary;
   tall?: boolean;
@@ -409,7 +411,7 @@ export function ListingCardPhoto({
   const deferredPhoto = useRef<HTMLDivElement>(null);
   const onHomepage = useContext(HomepageCardPhotos);
   const [nearViewport, setNearViewport] = useState(false);
-  const defer = onHomepage && !priority && !nearViewport;
+  const defer = (onHomepage || deferPhoto) && !priority && !nearViewport;
   useEffect(() => {
     const photo = deferredPhoto.current;
     if (!defer || !photo) return undefined;
@@ -572,6 +574,7 @@ export function ListingCardView({
   listing,
   soldAt,
   priority,
+  deferPhoto,
   shoppingContext,
   renderLink: ListingLink,
   saveAction,
@@ -588,6 +591,7 @@ export function ListingCardView({
   soldAt?: string;
   /** Load this card's photo eagerly at high priority (the first cards above the fold). */
   priority?: boolean;
+  deferPhoto?: boolean;
   /** Native home discovery uses the same photos/actions with a shorter body. */
   density?: "standard" | "compact" | "browse" | "mobile-compact";
 }) {
@@ -617,7 +621,12 @@ export function ListingCardView({
           className="block"
           ariaLabel={`View listing: ${listingPreviewTitle(listing)}${photoBadge}`}
         >
-          <ListingCardPhoto listing={listing} priority={priority} short={density === "browse"} />
+          <ListingCardPhoto
+            listing={listing}
+            priority={priority}
+            deferPhoto={deferPhoto}
+            short={density === "browse"}
+          />
         </ListingLink>
         {soldAt ? (
           <span className="absolute left-2 top-2 z-10 inline-flex rounded-full bg-foreground px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-background shadow-sm">
@@ -790,9 +799,11 @@ function previewFacts(listing: ListingCardSummary) {
 
 export function ListingRowView({
   listing,
+  deferPhoto,
   renderLink: ListingLink,
 }: {
   listing: ListingCardSummary;
+  deferPhoto?: boolean;
   renderLink: ComponentType<ListingCardLinkProps>;
 }) {
   return (
@@ -801,7 +812,7 @@ export function ListingRowView({
         listing={listing}
         className="grid grid-cols-[130px_minmax(0,1fr)] gap-3 sm:grid-cols-[210px_minmax(0,1fr)]"
       >
-        <ListingCardPhoto listing={listing} />
+        <ListingCardPhoto listing={listing} deferPhoto={deferPhoto} />
         <div className="min-w-0 py-3 pr-3">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
             <h3 className="min-w-0 flex-1 truncate text-[14px] font-semibold group-hover:text-primary">

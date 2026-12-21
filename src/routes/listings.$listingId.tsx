@@ -407,7 +407,7 @@ function DetailRecommendationRail({
                 : "w-[220px] shrink-0 snap-start sm:w-[260px]"
             }
           >
-            <ListingCard listing={related} />
+            <ListingCard listing={related} deferPhoto />
           </div>
         ))}
       </div>
