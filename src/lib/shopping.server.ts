@@ -170,8 +170,10 @@ export async function shoppingRecommendations(
     homeFeed?: boolean;
   } = {},
 ) {
-  const controls = await shoppingControls(db);
-  const permission = await shoppingPermission(db, subject);
+  const [controls, permission] = await Promise.all([
+    shoppingControls(db),
+    shoppingPermission(db, subject),
+  ]);
   if (!permission?.personalization || !controls.recommendations)
     return { recent: [], continuing: [], recommended: [], model: controls.model_version, personalized: false };
   const historyAfter = permission.history_after;
@@ -206,13 +208,22 @@ export async function shoppingRecommendations(
     )
       contexts.set(card.id, { category: card.categorySlug, mode });
   };
-  for (const row of inventory.data ?? []) rememberContext(row.card);
+  const inventoryCards = new Map<string, ShoppingCard>();
+  for (const { card } of inventory.data ?? []) {
+    inventoryCards.set(card.id, card);
+    rememberContext(card);
+  }
   let activity = allActivity;
   if (options.eligible) {
     // Store clients cannot learn from or seed recommendations with restricted
     // website inventory. Resolve references from our own projection only.
-    const ids = [...new Set(allActivity.flatMap((e) => (e.listingId ? [e.listingId] : [])))];
+    const ids: string[] = [];
     const permitted = new Set<string>();
+    for (const id of new Set(allActivity.flatMap((e) => (e.listingId ? [e.listingId] : [])))) {
+      const card = inventoryCards.get(id);
+      if (!card) ids.push(id);
+      else if (options.eligible(card)) permitted.add(id);
+    }
     for (let offset = 0; offset < ids.length; offset += 200) {
       const rows = await db
         .from("shopping_inventory")
@@ -272,19 +283,6 @@ export async function shoppingRecommendations(
     .slice(0, 8)
     .map((i) => i.listingId);
   const referenceIds = [...new Set([...seedIds, ...recentIds.slice(0, 8), ...continuingIds])];
-  const [references, visualRows] = await Promise.all([
-    referenceIds.length
-      ? db
-          .from("shopping_inventory")
-          .select("card,content_hash,valid_until")
-          .in("listing_id", referenceIds)
-      : { data: [] },
-    seedIds.length
-      ? db.rpc("shopping_visual_candidates", { seed_ids: seedIds })
-      : { data: [] },
-  ]);
-  if (references.error) throw Error("Recommendation references unavailable.");
-  const visual = visualRows.error ? [] : visualRows.data ?? [];
   // The newest global page can be entirely unrelated to a shopper's interests.
   // Reserve a bounded cache-only candidate pool for each seeded category/intent,
   // including installations whose background vectors are not available yet.
@@ -309,32 +307,49 @@ export async function shoppingRecommendations(
       ]),
     ).values(),
   ];
-  const categoryRows: any[] = [];
-  const candidateDeadline = AbortSignal.timeout(6000);
-  for (let offset = 0; offset < candidateScopes.length; offset += 4) {
-    const results = await Promise.all(
-      candidateScopes.slice(offset, offset + 4).map(async (context) => {
-        let query = db
+  async function readCategories() {
+    const categoryRows: any[] = [];
+    const candidateDeadline = AbortSignal.timeout(6000);
+    for (let offset = 0; offset < candidateScopes.length; offset += 4) {
+      const results = await Promise.all(
+        candidateScopes.slice(offset, offset + 4).map(async (context) => {
+          let query = db
+            .from("shopping_inventory")
+            .select("card,content_hash,valid_until")
+            .gt("valid_until", new Date().toISOString());
+          if (context.category) query = query.eq("category", context.category);
+          for (const word of context.words) query = query.ilike("card->>title", `%${word}%`);
+          if (context.mode !== null) query = query.eq("card->home->>mode", context.mode);
+          return query
+            .order("first_seen_at", { ascending: false })
+            .limit(80)
+            .abortSignal(candidateDeadline)
+            .retry(false);
+        }),
+      );
+      categoryRows.push(
+        ...results.flatMap((result) =>
+          !result.error && Array.isArray(result.data) ? result.data : [],
+        ),
+      );
+      if (candidateDeadline.aborted) break;
+    }
+    return categoryRows;
+  }
+  const [references, visualRows, categoryRows] = await Promise.all([
+    referenceIds.length
+      ? db
           .from("shopping_inventory")
           .select("card,content_hash,valid_until")
-          .gt("valid_until", new Date().toISOString());
-        if (context.category) query = query.eq("category", context.category);
-        for (const word of context.words) query = query.ilike("card->>title", `%${word}%`);
-        if (context.mode !== null) query = query.eq("card->home->>mode", context.mode);
-        return query
-          .order("first_seen_at", { ascending: false })
-          .limit(80)
-          .abortSignal(candidateDeadline)
-          .retry(false);
-      }),
-    );
-    categoryRows.push(
-      ...results.flatMap((result) =>
-        !result.error && Array.isArray(result.data) ? result.data : [],
-      ),
-    );
-    if (candidateDeadline.aborted) break;
-  }
+          .in("listing_id", referenceIds)
+      : { data: [] },
+    seedIds.length
+      ? db.rpc("shopping_visual_candidates", { seed_ids: seedIds })
+      : { data: [] },
+    readCategories(),
+  ]);
+  if (references.error) throw Error("Recommendation references unavailable.");
+  const visual = visualRows.error ? [] : visualRows.data ?? [];
   // Preserve which candidate pools supplied each result, even when a listing
   // appears in several pools. The mask uses fresh=1, scoped=2, history=4, visual=8.
   const pools = [
