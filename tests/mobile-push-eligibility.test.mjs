@@ -179,6 +179,26 @@ function fixture() {
     allowed: () => shoppingPushStillEligible(db, user, qid, listing),
   };
 }
+test("Android shopping push accepts saved searches and skips unsolicited recommendations", async () => {
+  const f = fixture();
+  const androidAllowed = () => shoppingPushStillEligible(f.db, f.user, f.qid, f.listing, "android");
+  assert.equal(await f.allowed(), true);
+  assert.equal(await androidAllowed(), false);
+  const search = {
+    id: randomUUID(),
+    user_id: f.user,
+    search: { category: "cars-trucks" },
+    paused: false,
+    created_at: new Date(Date.now() - 3600000).toISOString(),
+  };
+  f.rows.saved_searches.push(search);
+  Object.assign(f.rows.shopping_queue[0], {
+    kind: "match",
+    requested: true,
+    payload: { search_ids: [search.id] },
+  });
+  assert.equal(await androidAllowed(), true);
+});
 test("phone shopping delivery remains independent from email-provider failures", async () => {
   const f = fixture();
   assert.equal(await f.allowed(), true);

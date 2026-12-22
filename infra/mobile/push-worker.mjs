@@ -231,7 +231,8 @@ async function eligiblePush(db, row, listing, now) {
   if (!listingId || (listing && listing.id !== listingId)) return null;
   // First pass resolves only the reference. Second pass repeats all mutable
   // checks after the cached listing lookup and immediately before provider I/O.
-  if (!listing) return blocked ? null : { listingId, kind: n.kind, queueId: n.entity_id };
+  if (!listing)
+    return blocked ? null : { listingId, kind: n.kind, queueId: n.entity_id, platform: d.platform };
   const availability = await db.rpc("mobile_push_available", {
     _platform: d.platform,
     _user: d.user_id,
@@ -256,14 +257,14 @@ async function eligiblePush(db, row, listing, now) {
   );
   return payload ? { device: d, payload } : null;
 }
-export async function shoppingPushStillEligible(db, userId, queueId, listingId) {
+export async function shoppingPushStillEligible(db, userId, queueId, listingId, platform) {
   if (!(await shoppingControls(db)).notifications) return false;
-  const current = await shoppingDeliveryCandidates(db, { user_id: userId, queue_ids: [queueId] }, [
-    "pending",
-    "processing",
-    "sent",
-    "failed",
-  ]);
+  const current = await shoppingDeliveryCandidates(
+    db,
+    { user_id: userId, queue_ids: [queueId] },
+    ["pending", "processing", "sent", "failed"],
+    { requestedOnly: platform === "android" },
+  );
   return current.eligible.some((row) => row.listing_id === listingId);
 }
 export async function runMobilePushWorker({
@@ -295,7 +296,13 @@ export async function runMobilePushWorker({
       const listing = reference ? await lookupListing(reference.listingId) : null;
       const shoppingAllowed =
         reference?.kind !== "shopping_alert" ||
-        (await checkShopping(db, row.user_id, reference.queueId, reference.listingId));
+        (await checkShopping(
+          db,
+          row.user_id,
+          reference.queueId,
+          reference.listingId,
+          reference.platform,
+        ));
       const latest = listing && shoppingAllowed ? await eligiblePush(db, row, listing, now) : null;
       if (!latest?.payload) {
         await finish({ status: "suppressed" });
