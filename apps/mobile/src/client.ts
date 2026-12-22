@@ -112,7 +112,8 @@ export async function api<T>(
   }
 }
 export async function initialize(): Promise<Bootstrap> {
-  const b = await api<Bootstrap & { supabaseUrl: string; supabaseKey: string }>("bootstrap");
+  const path = Capacitor.isNativePlatform() ? `bootstrap?platform=${Capacitor.getPlatform()}` : "bootstrap";
+  const b = await api<Bootstrap & { supabaseUrl: string; supabaseKey: string }>(path);
   auth = createClient(b.supabaseUrl, b.supabaseKey, {
     auth: {
       flowType: "pkce",

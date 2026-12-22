@@ -82,6 +82,15 @@ async function mobileControl(name: "push_enabled" | "advertising_enabled") {
     .single();
   return !result.error && result.data?.[name] === true;
 }
+async function mobilePushAvailable(platform: string | null, userId: string | null = null) {
+  if (platform !== "android" && platform !== "ios") return false;
+  if (platform === "ios" && serverEnv("BLUEBIRD_MOBILE_PUSH_ENABLED") !== "true") return false;
+  const result = await (await database()).rpc("mobile_push_available", {
+    _platform: platform,
+    _user: userId,
+  });
+  return !result.error && result.data === true;
+}
 async function actor(request: Request, allowDeletionStatus = false) {
   const authorization = request.headers.get("authorization");
   if (!authorization?.startsWith("Bearer "))
@@ -355,6 +364,8 @@ const browseSchema = z.object({
 export const handleMobileRequest = createMobileHandler(async (request, path) => {
   const method = request.method;
   if (method === "GET" && path === "bootstrap") {
+    const platform = new URL(request.url).searchParams.get("platform") ??
+      (/\bAndroid\b/i.test(request.headers.get("user-agent") ?? "") ? "android" : null);
     const supabaseUrl =
       serverEnv("GEM_STATE_SUPABASE_URL") || serverEnv("SUPABASE_URL") || PUBLIC_SUPABASE_URL;
     const supabaseKey =
@@ -402,9 +413,10 @@ export const handleMobileRequest = createMobileHandler(async (request, path) => 
         ).mobileAttachmentsReady(),
         durablePosting: await (await import("./mobile-messaging.server")).mobilePostingReady(),
         paidUpgrades: false,
-        push:
-          serverEnv("BLUEBIRD_MOBILE_PUSH_ENABLED") === "true" &&
-          (await mobileControl("push_enabled")),
+        push: platform
+          ? await mobilePushAvailable(platform)
+          : serverEnv("BLUEBIRD_MOBILE_PUSH_ENABLED") === "true" &&
+            (await mobileControl("push_enabled")),
         advertising:
           serverEnv("BLUEBIRD_MOBILE_ADS_ENABLED") === "true" &&
           (await mobileControl("advertising_enabled")),
@@ -723,7 +735,13 @@ export const handleMobileRequest = createMobileHandler(async (request, path) => 
     );
   if (method === "GET" && path === "account") {
     const { getMyAccount } = await import("./account.functions");
-    return { account: await domain(getMyAccount), consent: await consent(user.id) };
+    const platform = new URL(request.url).searchParams.get("platform");
+    const [account, currentConsent, pushAvailable] = await Promise.all([
+      domain(getMyAccount),
+      consent(user.id),
+      mobilePushAvailable(platform, user.id),
+    ]);
+    return { account, consent: currentConsent, ...(platform && { pushAvailable }) };
   }
   if (method === "GET" && path === "account/listings")
     return (await import("./mobile-account-listings.server")).loadMobileAccountListings(
@@ -1251,6 +1269,8 @@ export const handleMobileRequest = createMobileHandler(async (request, path) => 
     const parsed = z
       .object({ token: z.string().min(16).max(4096), platform: z.enum(["ios", "android"]) })
       .parse(body);
+    if (!(await mobilePushAvailable(parsed.platform, user.id)))
+      throw new MobileApiError(409, "push_unavailable", "Phone notifications are unavailable.");
     const { error } = await (
       await database()
     ).rpc("mobile_register_device", {
@@ -1260,6 +1280,18 @@ export const handleMobileRequest = createMobileHandler(async (request, path) => 
     });
     if (error) throw error;
     return { registered: true };
+  }
+  if (method === "POST" && path === "devices/tap") {
+    const eventId = z.string().uuid().parse(body.eventId);
+    const result = await (await database())
+      .from("mobile_push_outbox")
+      .update({ tapped_at: new Date().toISOString() })
+      .eq("id", eventId)
+      .eq("user_id", user.id)
+      .in("status", ["processing", "sent"])
+      .is("tapped_at", null);
+    if (result.error) throw result.error;
+    return { ok: true };
   }
   if (method === "POST" && path === "saved") {
     const card = await listing(z.string().parse(body.listingId));

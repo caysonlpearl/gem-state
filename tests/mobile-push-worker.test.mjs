@@ -68,7 +68,11 @@ function fixture(
   const sent = [],
     deletions = [];
   const db = {
-    rpc: async () => ({ data: claimed ? [] : ((claimed = true), [row]) }),
+    rpc: async (name) => ({
+      data: name === "mobile_push_available"
+        ? data.mobile_controls.push_enabled
+        : claimed ? [] : ((claimed = true), [row]),
+    }),
     from(table) {
       let update,
         deleting = false;
