@@ -56,6 +56,7 @@ function harness({
   legacySavedCount = 0,
   listingManagement = false,
   nativeSnapshot = false,
+  pushAvailable = true,
 } = {}) {
   const user = "11111111-1111-4111-8111-111111111111",
     nativeListing = "22222222-2222-4222-8222-222222222222",
@@ -160,6 +161,8 @@ function harness({
       return q;
     },
     rpc: async (name, args) => {
+      if (name === "mobile_push_available")
+        return { data: pushAvailable && args._platform === "android", error: null };
       if (name === "account_session_state") {
         assert.equal(args._user, user);
         assert.equal(args._session, "44444444-4444-4444-8444-444444444444");
@@ -631,6 +634,12 @@ test("mobile consent and device registration derive the caller, ignoring forged 
   });
   assert.equal(r.status, 200);
   assert.equal(h.writes[1].args._user, h.user);
+  const off = harness({ pushAvailable: false });
+  const denied = await off.request("devices", "PUT", {
+    platform: "android", token: "a-valid-device-token",
+  });
+  assert.equal(denied.status, 409);
+  assert.deepEqual(off.writes, []);
 });
 test("website-only acceptance requires the existing app choices before private marketplace writes", async () => {
   const h = harness({ terms: true, mobileTerms: false });

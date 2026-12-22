@@ -154,6 +154,7 @@ function Application() {
   const [account, setAccount] = useState<{
       account: HeaderAccountIdentity & { userId: string };
       consent: { terms_version: string | null; shopping_alerts: boolean };
+      pushAvailable?: boolean;
     } | null>(null),
     [revision, setRevision] = useState(0),
     [recovery, setRecovery] = useState(false);
@@ -171,6 +172,9 @@ function Application() {
     (SaveSearchRequest & { owner: string; originHash: string }) | null
   >(null);
   const [pushToken, setPushToken] = useState<string | null>(null);
+  const pushAvailable =
+    Boolean(bootstrap?.features.push) ||
+    Boolean(session && account?.account.userId === session.user.id && account.pushAvailable);
   const signOutInFlight = useRef(false);
   const startupHome = useRef<StartupHome | null>(null);
   const [searchSuggestions, setSearchSuggestions] = useState<MobileListing[]>([]);
@@ -371,10 +375,12 @@ function Application() {
   useEffect(() => {
     if (!session?.user.id || !bootstrap) return;
     let alive = true;
+    const path = Capacitor.isNativePlatform() ? `account?platform=${Capacitor.getPlatform()}` : "account";
     api<{
       account: HeaderAccountIdentity & { userId: string };
       consent: { terms_version: string | null; shopping_alerts: boolean };
-    }>("account", "GET", undefined, undefined, {
+      pushAvailable?: boolean;
+    }>(path, "GET", undefined, undefined, {
       userId: session.user.id,
       installId: installIdentifier(),
     })
@@ -453,7 +459,7 @@ function Application() {
     };
   }, [bootstrap]);
   useEffect(() => {
-    if (!bootstrap?.features.push || !Capacitor.isNativePlatform() || !session?.user.id) return;
+    if (!pushAvailable || !Capacitor.isNativePlatform() || !session?.user.id) return;
     if (Capacitor.getPlatform() === "android")
       void PushNotifications.createChannel({
         id: "bluebird_updates",
@@ -463,11 +469,12 @@ function Application() {
         visibility: 0,
       }).catch(() => undefined);
     const platform = Capacitor.getPlatform() as "ios" | "android";
+    const owner = { userId: session.user.id, installId: installIdentifier() };
     const registrations = [
       PushNotifications.addListener("pushNotificationReceived", () => setRevision((v) => v + 1)),
       PushNotifications.addListener("registration", (token) => {
         setPushToken(token.value);
-        void api("devices", "PUT", { token: token.value, platform }).catch((e) =>
+        void api("devices", "PUT", { token: token.value, platform }, undefined, owner).catch((e) =>
           setError(message(e)),
         );
       }),
@@ -476,7 +483,11 @@ function Application() {
       ),
       PushNotifications.addListener("pushNotificationActionPerformed", (event) => {
         const target = mobileLinkTarget(String(event.notification.data?.url ?? ""));
-        if (target) go(target);
+        if (!target) return;
+        go(target);
+        const eventId = event.notification.data?.eventId;
+        if (typeof eventId === "string")
+          void api("devices/tap", "POST", { eventId }, undefined, owner).catch(() => undefined);
       }),
     ];
     void PushNotifications.checkPermissions()
@@ -487,7 +498,7 @@ function Application() {
     return () => {
       for (const p of registrations) void p.then((h) => h.remove());
     };
-  }, [session?.user.id, bootstrap?.features.push]);
+  }, [session?.user.id, pushAvailable]);
   useEffect(() => {
     if (!session?.user.id || !bootstrap?.features.advertising || !Capacitor.isNativePlatform())
       return;
@@ -874,7 +885,7 @@ function Application() {
                         permissions={
                           <>
                             {" "}
-                            {Capacitor.isNativePlatform() && bootstrap.features.push && (
+                            {Capacitor.isNativePlatform() && pushAvailable && (
                               <button
                                 onClick={async () => {
                                   try {

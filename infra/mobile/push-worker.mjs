@@ -82,6 +82,8 @@ export function createPushSender(config) {
               data: { url: payload.url, eventId },
               android: {
                 collapse_key: eventId,
+                priority: "HIGH",
+                ttl: "3600s",
                 notification: { tag: eventId, channel_id: "bluebird_updates" },
               },
             },
@@ -154,7 +156,7 @@ export function createPushSender(config) {
   };
 }
 async function eligiblePush(db, row, listing, now) {
-  const [notification, device, account, prefs, deletion, controls, queue] = await Promise.all([
+  const [notification, device, account, prefs, deletion, queue] = await Promise.all([
     db
       .from("notifications")
       .select("id,user_id,kind,entity_id,destination_url,read_at,created_at")
@@ -178,14 +180,13 @@ async function eligiblePush(db, row, listing, now) {
       .eq("user_id", row.user_id)
       .maybeSingle(),
     db.from("mobile_account_deletions").select("status").eq("user_id", row.user_id).maybeSingle(),
-    db.from("mobile_controls").select("push_enabled").eq("id", true).single(),
     db
       .from("mobile_push_outbox")
       .select("status,lease_id,lease_until")
       .eq("id", row.id)
       .maybeSingle(),
   ]);
-  if ([notification, device, account, prefs, deletion, controls, queue].some((r) => r.error))
+  if ([notification, device, account, prefs, deletion, queue].some((r) => r.error))
     throw Error("push_eligibility_unavailable");
   const n = notification.data,
     d = device.data,
@@ -195,7 +196,6 @@ async function eligiblePush(db, row, listing, now) {
     !d ||
     n.user_id !== row.user_id ||
     d.user_id !== row.user_id ||
-    !controls.data?.push_enabled ||
     q?.status !== "processing" ||
     q.lease_id !== row.lease_id ||
     Date.parse(q.lease_until) <= now()
@@ -232,6 +232,12 @@ async function eligiblePush(db, row, listing, now) {
   // First pass resolves only the reference. Second pass repeats all mutable
   // checks after the cached listing lookup and immediately before provider I/O.
   if (!listing) return blocked ? null : { listingId, kind: n.kind, queueId: n.entity_id };
+  const availability = await db.rpc("mobile_push_available", {
+    _platform: d.platform,
+    _user: d.user_id,
+  });
+  if (availability.error) throw Error("push_eligibility_unavailable");
+  if (availability.data !== true) return null;
   const payload = prepareMobilePush(
     {
       kind: n.kind,
@@ -267,10 +273,11 @@ export async function runMobilePushWorker({
   checkShopping = shoppingPushStillEligible,
   now = Date.now,
   max = 50,
+  platforms = ["android", "ios"],
 }) {
   const counts = { sent: 0, suppressed: 0, retried: 0 };
   for (let i = 0; i < max; i++) {
-    const claimed = await db.rpc("claim_mobile_push_delivery");
+    const claimed = await db.rpc("claim_mobile_push_delivery", { _platforms: platforms });
     if (claimed.error) throw Error("push_queue_unavailable");
     const row = claimed.data?.[0];
     if (!row) break;
@@ -344,7 +351,9 @@ async function main() {
   });
   const send = createPushSender(config);
   const lookupListing = (id) => cachedMobilePushListing(db, id);
-  const result = await runMobilePushWorker({ db, send, lookupListing });
+  const platforms = [...(config.firebase ? ["android"] : []), ...(config.apns ? ["ios"] : [])];
+  if (!platforms.length) throw Error("push_provider_config_required");
+  const result = await runMobilePushWorker({ db, send, lookupListing, platforms });
   console.log(JSON.stringify(result));
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
