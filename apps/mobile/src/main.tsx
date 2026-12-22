@@ -172,9 +172,13 @@ function Application() {
     (SaveSearchRequest & { owner: string; originHash: string }) | null
   >(null);
   const [pushToken, setPushToken] = useState<string | null>(null);
+  const [pendingPushTap, setPendingPushTap] = useState<string | null>(null);
   const pushAvailable =
     Boolean(bootstrap?.features.push) ||
     Boolean(session && account?.account.userId === session.user.id && account.pushAvailable);
+  const capturePushActions =
+    Capacitor.isNativePlatform() &&
+    (Capacitor.getPlatform() === "android" || (pushAvailable && Boolean(session?.user.id)));
   const signOutInFlight = useRef(false);
   const startupHome = useRef<StartupHome | null>(null);
   const [searchSuggestions, setSearchSuggestions] = useState<MobileListing[]>([]);
@@ -375,7 +379,9 @@ function Application() {
   useEffect(() => {
     if (!session?.user.id || !bootstrap) return;
     let alive = true;
-    const path = Capacitor.isNativePlatform() ? `account?platform=${Capacitor.getPlatform()}` : "account";
+    const path = Capacitor.isNativePlatform()
+      ? `account?platform=${Capacitor.getPlatform()}`
+      : "account";
     api<{
       account: HeaderAccountIdentity & { userId: string };
       consent: { terms_version: string | null; shopping_alerts: boolean };
@@ -459,6 +465,27 @@ function Application() {
     };
   }, [bootstrap]);
   useEffect(() => {
+    if (!bootstrap || !capturePushActions) return;
+    // Android can restore a tap before an account is available. Public listings
+    // can open immediately, and private routes retain their normal sign-in gate.
+    const listener = PushNotifications.addListener("pushNotificationActionPerformed", (event) => {
+      const target = mobileLinkTarget(String(event.notification.data?.url ?? ""));
+      if (!target) return;
+      go(target);
+      const eventId = event.notification.data?.eventId;
+      if (typeof eventId === "string") setPendingPushTap(eventId);
+    });
+    return () => void listener.then((handle) => handle.remove()).catch(() => undefined);
+  }, [bootstrap, capturePushActions]);
+  useEffect(() => {
+    if (!session?.user.id || !pendingPushTap) return;
+    const owner = { userId: session.user.id, installId: installIdentifier() };
+    setPendingPushTap(null);
+    void api("devices/tap", "POST", { eventId: pendingPushTap }, undefined, owner).catch(
+      () => undefined,
+    );
+  }, [session?.user.id, pendingPushTap]);
+  useEffect(() => {
     if (!pushAvailable || !Capacitor.isNativePlatform() || !session?.user.id) return;
     if (Capacitor.getPlatform() === "android")
       void PushNotifications.createChannel({
@@ -481,14 +508,6 @@ function Application() {
       PushNotifications.addListener("registrationError", () =>
         setError("Phone notifications could not be connected. You can still use Bluebird."),
       ),
-      PushNotifications.addListener("pushNotificationActionPerformed", (event) => {
-        const target = mobileLinkTarget(String(event.notification.data?.url ?? ""));
-        if (!target) return;
-        go(target);
-        const eventId = event.notification.data?.eventId;
-        if (typeof eventId === "string")
-          void api("devices/tap", "POST", { eventId }, undefined, owner).catch(() => undefined);
-      }),
     ];
     void PushNotifications.checkPermissions()
       .then((p) => {
