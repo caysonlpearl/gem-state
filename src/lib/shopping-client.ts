@@ -16,81 +16,155 @@ type ShoppingNavigator = Navigator & {
 };
 const EVENTS = "bb.shopping.events.v1",
   SESSION = "bb.shopping.session.v1";
+type AccountPrivacy = Pick<ShoppingPrivacy, "personalization" | "advertising"> & {
+  history_after: string;
+};
+const essential = {
+  personalization: false,
+  advertising: false,
+};
 let memoryPrivacy: ShoppingPrivacy | null = null;
-let actor: string | null = null,
-  flushing: Promise<void> | undefined,
-  timer: ReturnType<typeof setTimeout> | undefined;
+let accountPrivacy: AccountPrivacy | null = null;
+let actor: string | null | undefined;
+let privacyRequest = 0;
+let flushing: Promise<void> | undefined;
+let timer: ReturnType<typeof setTimeout> | undefined;
 let memoryVisit: { id: string; at: number } | null = null;
 let queue: (ShoppingEvent & { owner: string | null })[] = [];
-export function shoppingPrivacy(): ShoppingPrivacy {
-  if (memoryPrivacy)
-    return {
-      ...memoryPrivacy,
-      advertising:
-        memoryPrivacy.advertising &&
-        !(
-          typeof navigator !== "undefined" && (navigator as ShoppingNavigator).globalPrivacyControl
-        ),
-    };
+
+export const shoppingIdentityReady = () => actor !== undefined;
+export const signedInShopper = () => typeof actor === "string";
+
+function browserShoppingPrivacy(): Pick<ShoppingPrivacy, "personalization" | "advertising"> {
+  if (memoryPrivacy) return memoryPrivacy;
   try {
     const stored = JSON.parse(localStorage.getItem(PRIVACY) ?? "null");
     if (stored?.version === SHOPPING_POLICY_VERSION)
       return {
         personalization: stored.personalization === true,
-        advertising:
-          stored.advertising === true &&
-          !(
-            typeof navigator !== "undefined" &&
-            (navigator as ShoppingNavigator).globalPrivacyControl
-          ),
-        version: SHOPPING_POLICY_VERSION,
+        advertising: stored.advertising === true,
       };
   } catch {
     /* Blocked storage means essential-only. */
   }
-  return { personalization: false, advertising: false, version: SHOPPING_POLICY_VERSION };
+  return essential;
+}
+export function shoppingPrivacy(): ShoppingPrivacy {
+  const browser = browserShoppingPrivacy();
+  const chosen = actor === null ? browser : accountPrivacy ?? essential;
+  return {
+    personalization: chosen.personalization,
+    advertising:
+      chosen.advertising &&
+      browser.advertising &&
+      !(typeof navigator !== "undefined" && (navigator as ShoppingNavigator).globalPrivacyControl),
+    version: SHOPPING_POLICY_VERSION,
+  };
 }
 export function hasShoppingPrivacyChoice() {
+  if (actor) return accountPrivacy !== null;
   try {
     return Boolean(localStorage.getItem(PRIVACY));
   } catch {
     return true;
   }
 }
-export async function setShoppingPrivacy(value: Omit<ShoppingPrivacy, "version">) {
-  memoryPrivacy = { ...value, version: SHOPPING_POLICY_VERSION };
+function discardShoppingActivity() {
+  clearHomepageActivity();
+  queue = [];
+  memoryVisit = null;
+  if (timer) clearTimeout(timer);
+  timer = undefined;
   try {
-    localStorage.setItem(PRIVACY, JSON.stringify({ ...value, version: SHOPPING_POLICY_VERSION }));
+    localStorage.removeItem(EVENTS);
+    localStorage.removeItem("pv_session_id");
+    sessionStorage.removeItem("bb_visit");
+    sessionStorage.removeItem(SESSION);
+  } catch {
+    /* No persistent history. */
+  }
+}
+function applyAccountPrivacy(next: AccountPrivacy | null) {
+  const previous = accountPrivacy;
+  accountPrivacy = next;
+  if (
+    (previous?.personalization && !next?.personalization) ||
+    (previous?.history_after && previous.history_after !== next?.history_after)
+  )
+    discardShoppingActivity();
+  if (
+    previous?.personalization !== next?.personalization ||
+    previous?.advertising !== next?.advertising ||
+    previous?.history_after !== next?.history_after
+  ) {
+    if (!next?.advertising)
+      void import("./shopping-advertising-client").then((m) => m.revokeShoppingAdvertising());
+    window.dispatchEvent(new Event("shopping-privacy-changed"));
+  }
+}
+async function refreshAccountShoppingPrivacy() {
+  const owner = actor;
+  if (!owner) return;
+  const revision = ++privacyRequest;
+  try {
+    const { privacy } = await shoppingFetch("privacy", undefined, {}, undefined, owner);
+    if (actor === owner && revision === privacyRequest) applyAccountPrivacy(privacy ?? null);
+  } catch {
+    // Browsing remains public when account preferences cannot be confirmed.
+    if (actor === owner && revision === privacyRequest) applyAccountPrivacy(null);
+  }
+}
+export async function setShoppingPrivacy(value: Omit<ShoppingPrivacy, "version">) {
+  const owner = actor;
+  if (owner === undefined) throw Error("Please wait for your privacy choices to load.");
+  if (owner) {
+    ++privacyRequest;
+    if (!value.personalization) applyAccountPrivacy(null);
+  }
+  await shoppingFetch("privacy", value, {}, undefined, owner);
+  if (actor !== owner) return;
+  // Ads still require this browser's choice. Account shopping consent does
+  // not change the separate guest's stored personalization preference.
+  memoryPrivacy = {
+    ...value,
+    personalization: owner ? browserShoppingPrivacy().personalization : value.personalization,
+    version: SHOPPING_POLICY_VERSION,
+  };
+  try {
+    localStorage.setItem(PRIVACY, JSON.stringify(memoryPrivacy));
   } catch {
     /* Session controls remain available even if persistence is blocked. */
   }
-
   if (!value.advertising)
     void import("./shopping-advertising-client").then((m) => m.revokeShoppingAdvertising());
-  if (!value.personalization) {
-    clearHomepageActivity();
-    queue = [];
-    try {
-      localStorage.removeItem(EVENTS);
-      localStorage.removeItem("pv_session_id");
-      sessionStorage.removeItem("bb_visit");
-      sessionStorage.removeItem(SESSION);
-    } catch {
-      /* No persistent history. */
-    }
-  }
-  if (!value.personalization) window.dispatchEvent(new Event("shopping-privacy-changed"));
-  await shoppingFetch("privacy", value);
+  if (!value.personalization) discardShoppingActivity();
+  if (owner) await refreshAccountShoppingPrivacy();
   window.dispatchEvent(new Event("shopping-privacy-changed"));
+}
+export async function clearWebShoppingHistory() {
+  const owner = actor;
+  if (owner === undefined) throw Error("Please wait for your account to load.");
+  ++privacyRequest;
+  discardShoppingActivity();
+  await shoppingFetch("clear", {}, {}, undefined, owner);
+  if (actor !== owner) return;
+  if (owner) await refreshAccountShoppingPrivacy();
+  else window.dispatchEvent(new Event("shopping-privacy-changed"));
 }
 export async function shoppingFetch(
   action: string,
   body?: unknown,
   params: Record<string, string> = {},
   signal?: AbortSignal,
+  expectedOwner?: string | null,
 ) {
   const supabase = await loadSupabase();
   const { data } = await supabase.auth.getSession();
+  if (
+    expectedOwner !== undefined &&
+    (actor !== expectedOwner || (data.session?.user.id ?? null) !== expectedOwner)
+  )
+    throw Error("Your account changed. Please retry.");
   const response = await fetch(
     `/api/shopping?action=${new URLSearchParams({ action, ...params }).toString().replace(/^action=/, "")}`,
     {
@@ -133,6 +207,7 @@ export function shoppingTrack(
 ) {
   if (
     typeof window === "undefined" ||
+    actor === undefined ||
     !(shoppingPrivacy().personalization || shoppingPrivacy().advertising) ||
     isInternalAnalyticsBrowser(window) ||
     isKnownAutomatedAgent(navigator.userAgent, navigator.webdriver === true)
@@ -213,15 +288,21 @@ export function shoppingTrack(
 export async function flushShopping() {
   if (flushing) return flushing;
   const personalization = shoppingPrivacy().personalization;
-  if (!(personalization || shoppingPrivacy().advertising) || !queue.length) return;
+  const owner = actor;
+  if (owner === undefined || !(personalization || shoppingPrivacy().advertising) || !queue.length)
+    return;
   const batch = queue.filter((e) => e.owner === actor).slice(0, 50);
   if (!batch.length) return;
   flushing = (async () => {
     try {
-      await shoppingFetch("events", {
-        personalization,
-        events: batch.map(({ owner: _owner, ...event }) => event),
-      });
+      await shoppingFetch(
+        "events",
+        { personalization, events: batch.map(({ owner: _owner, ...event }) => event) },
+        {},
+        undefined,
+        owner,
+      );
+      if (actor !== owner) return;
       const sent = new Set(batch.map((e) => e.id));
       queue = queue.filter((e) => !sent.has(e.id) && e.owner === actor);
       localStorage.setItem(EVENTS, JSON.stringify({ at: Date.now(), events: queue }));
@@ -273,34 +354,39 @@ export function startShopping() {
     } catch {
       /* Corrupt/blocked optional storage. */
     }
-    void flushShopping();
+    window.dispatchEvent(new Event("shopping-account-changed"));
+    void refreshAccountShoppingPrivacy().then(flushShopping);
     const result = supabase.auth.onAuthStateChange((_event, session) => {
       const next = session?.user.id ?? null;
       if (next !== actor) {
-        clearHomepageActivity();
-        queue = [];
+        discardShoppingActivity();
+        void import("./shopping-advertising-client").then((m) => m.revokeShoppingAdvertising());
+        ++privacyRequest;
+        accountPrivacy = null;
         actor = next;
-        try {
-          localStorage.removeItem(EVENTS);
-          sessionStorage.removeItem(SESSION);
-        } catch {
-          /* No persisted identity merge. */
-        }
         window.dispatchEvent(new Event("shopping-account-changed"));
+        void refreshAccountShoppingPrivacy();
       }
     });
     unsubscribe = () => result.data.subscription.unsubscribe();
+  }).catch(() => {
+    if (!active || actor !== undefined) return;
+    actor = null;
+    window.dispatchEvent(new Event("shopping-account-changed"));
   });
   const visible = () => {
-    if (document.visibilityState === "visible") void flushShopping();
+    if (document.visibilityState === "visible")
+      void refreshAccountShoppingPrivacy().then(flushShopping);
   };
   document.addEventListener("visibilitychange", visible);
+  window.addEventListener("pageshow", visible);
   const interval = setInterval(() => void flushShopping(), 30000);
   return () => {
     active = false;
     unsubscribe();
     clearInterval(interval);
     document.removeEventListener("visibilitychange", visible);
+    window.removeEventListener("pageshow", visible);
   };
 }
 export function observeShoppingCard(

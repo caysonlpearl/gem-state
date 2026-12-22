@@ -34,6 +34,7 @@ const shared = load(compile("shopping.server.ts"), {
   "./account-deletion-access.server.ts": deletionAccess,
   "./mobile-shopping.ts": nativeEvents,
   "./listing-preview.ts": listingPreview,
+  "./shopping-advertising.server": { queueShoppingAdvertising: async () => undefined },
   "@/integrations/supabase/client.server": {
     get supabaseAdmin() {
       return websiteDatabase;
@@ -46,6 +47,7 @@ const handle = load(compile("mobile-shopping.server.ts"), {
   "./mobile-shopping": nativeEvents,
   "./mobile-shopping-consent": nativeConsent,
   "./shopping.server": shared,
+  "./listing-preview.ts": listingPreview,
 }).handleMobileShopping;
 function fixture({ onVisual } = {}) {
   let subject;
@@ -96,10 +98,21 @@ function fixture({ onVisual } = {}) {
     shopping_experiments: [],
     mobile_account_deletions: [],
     shopping_accounts: [],
+    shopping_member_favorites: [],
   };
   const db = {
-    rpc: async (name, args) => {
+    rpc: (name, args) => {
       rpc.push({ name, args });
+      if (name === "shopping_saved_interests")
+        return db.from("shopping_member_favorites").eq("member_id", args.member_id);
+      if (name === "account_session_state") return { data: "active", error: null };
+      if (name === "shopping_published_dealer_ids")
+        return {
+          data: tables.shopping_inventory
+            .map((row) => row.listing_id)
+            .filter((id) => id.startsWith("dealerfeed-") && args.p_record_ids.includes(id.slice(11))),
+          error: null,
+        };
       if (name === "read_published_dealer_inventory")
         return {
           data: {
@@ -174,7 +187,11 @@ function fixture({ onVisual } = {}) {
           rows = rows.slice(0, n);
           return q;
         },
-        upsert() {
+        upsert(input) {
+          if (name === "shopping_events") {
+            rows = input.filter((row) => !tables[name].some(({ id }) => id === row.id));
+            tables[name].push(...rows);
+          }
           return q;
         },
         maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
@@ -216,7 +233,7 @@ test("store recommendations reuse shared ranking but never learn from or return 
   assert(!seeds.includes(f.weapon.id));
   assert(
     f.rpc.every((r) =>
-      ["shopping_visual_candidates", "read_published_dealer_inventory"].includes(r.name),
+      ["shopping_visual_candidates", "read_published_dealer_inventory", "shopping_published_dealer_ids"].includes(r.name),
     ),
     "Only private vector lookup; no listing-provider calls",
   );
@@ -278,6 +295,99 @@ test("website For You and the app rank the same eligible inventory for the same 
   f.tables.shopping_privacy[0].personalization = false;
   const withdrawn = await shared.handleShoppingRequest(websiteRequest());
   assert.deepEqual((await withdrawn.json()).recommended, []);
+});
+
+test("signed-in searches and views update For You both ways across the three markets", async () => {
+  const f = fixture();
+  websiteDatabase = f.db;
+  const member = randomUUID(), anotherMember = randomUUID(), install = randomUUID();
+  const tokens = new Map([["web-session", member], ["phone-session", member], ["different-account", anotherMember]]);
+  const session = randomUUID();
+  f.db.auth = {
+    getClaims: async (token) => ({
+      data: { claims: { sub: tokens.get(token), session_id: session } },
+    }),
+  };
+  for (const id of [member, anotherMember]) {
+    f.tables.shopping_privacy.push({ subject: "u:" + id, personalization: true, history_after: "1970-01-01" });
+    f.tables.shopping_accounts.push({
+      user_id: id,
+      terms_version: contract.SHOPPING_POLICY_VERSION,
+      mobile_terms_version: mobileContract.MOBILE_POLICY_VERSION,
+      mobile_terms_accepted_at: new Date().toISOString(),
+    });
+  }
+  const web = (action, body, token = "web-session") =>
+    shared.handleShoppingRequest(
+      new Request(`https://onbluebird.com/api/shopping?action=${action}`, {
+        method: body ? "POST" : "GET",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined,
+      }),
+    );
+  const app = (path, body, id = member) =>
+    handle(
+      new Request(`https://onbluebird.com/api/mobile/v1/${path}`, {
+        method: body ? "POST" : "GET",
+        headers: { Authorization: "Bearer phone-session", "X-Bluebird-Install": install, "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined,
+      }), path, f.db, { id },
+    );
+  const cases = [
+    ["vehicles", "cars-trucks", "Toyota RAV4", { vehicle: { make: "Toyota", model: "RAV4" } }, {}],
+    ["homes", "other-real-estate", "Juniper townhouse", { home: { mode: "rent", bedrooms: 3 } }, { homeTab: "rent" }],
+    ["items", "furniture", "Walnut bookshelf", { itemDetails: { itemType: "bookshelf" } }, {}],
+  ];
+  const entries = cases.map(([market, categorySlug, phrase, attributes, filters]) => {
+    const id = (categorySlug === "cars-trucks" ? "dealerfeed-" : "listing-") + randomUUID();
+    const card = { ...f.car, vehicle: null, id, categorySlug, title: phrase, ...attributes };
+    f.tables.shopping_inventory.push(inventoryRow(card));
+    return { market, card, search: { q: phrase, category: categorySlug, ...filters } };
+  });
+  const event = (kind, details) => ({ id: randomUUID(), session, kind, at: new Date().toISOString(), ...details });
+  const initial = (await app("recommendations")).recommended;
+  assert.ok(initial.every((card) => !card.recommendationReason));
+  const source = await web("events", {
+    personalization: true,
+    events: entries.map(({ search }) => event("search", { search })),
+  });
+  assert.equal(source.status, 200);
+  assert.equal((await source.json()).accepted, 3);
+  const fromWeb = await app("recommendations");
+  assert.equal(fromWeb.personalized, true);
+  for (const { market, card } of entries)
+    assert.ok(
+      fromWeb.recommended.some((candidate) => candidate.id === card.id && candidate.recommendationReason === "Matches a recent search"),
+      market + ": website search reached the app",
+    );
+  assert.ok(f.rpc.some(({ name }) => name === "shopping_published_dealer_ids"));
+
+  for (const { card } of entries)
+    f.tables.shopping_member_favorites.push({ member_id: member, listing_id: card.id, saved_at: new Date().toISOString() });
+  assert.equal((await app("activity", { events: entries.map(({ card }) => event("view", { listingId: card.id })) })).accepted, 3);
+  const across = await web("recommendations&scope=home");
+  assert.equal(across.status, 200);
+  assert.equal(across.headers.get("Cache-Control"), "private, no-store");
+  const fromApp = await across.json();
+  for (const { market, card } of entries) {
+    assert.ok(fromApp.recent.some((candidate) => candidate.id === card.id), market + ": app view reached the website");
+    assert.ok(fromApp.continuing.some((candidate) => candidate.id === card.id), market + ": app save reached the website");
+  }
+  const phoneAgain = await app("recommendations");
+  assert.deepEqual(phoneAgain.recommended.map(({ id }) => id), fromApp.recommended.slice(0, 8).map(({ id }) => id));
+  const other = await web("recommendations&scope=home", undefined, "different-account");
+  assert.equal((await other.json()).personalized, false);
+
+  const permission = f.tables.shopping_privacy.find(({ subject }) => subject === "u:" + member);
+  permission.personalization = false;
+  const privacy = await web("privacy");
+  assert.equal((await privacy.json()).privacy.personalization, false);
+  assert.equal((await app("shopping")).personalization, false);
+  assert.deepEqual((await app("recommendations")).recommended, []);
+  assert.deepEqual((await (await web("recommendations&scope=home")).json()).recent, []);
+  permission.personalization = true;
+  permission.history_after = new Date(Date.now() + 1000).toISOString();
+  assert.equal((await app("recommendations")).personalized, false, "reset history does not reappear");
 });
 
 test("For You returns 15 recommendations when available and keeps the app at eight", async () => {
@@ -369,7 +479,7 @@ test("the vehicle recommendation scope learns from eligible vehicle history and 
   );
   assert(
     f.rpc.every((r) =>
-      ["shopping_visual_candidates", "read_published_dealer_inventory"].includes(r.name),
+      ["shopping_visual_candidates", "read_published_dealer_inventory", "shopping_published_dealer_ids"].includes(r.name),
     ),
   );
   f.tables.shopping_privacy[0].personalization = false;
@@ -432,7 +542,7 @@ test("shared app and website ranking retain a lighter category alongside a domin
   );
   assert(
     f.rpc.every((r) =>
-      ["shopping_visual_candidates", "read_published_dealer_inventory"].includes(r.name),
+      ["shopping_visual_candidates", "read_published_dealer_inventory", "shopping_published_dealer_ids"].includes(r.name),
     ),
     "All candidates come from existing private vectors and cached published inventory",
   );
@@ -700,7 +810,7 @@ test("interested categories remain recommendable beyond the newest global page w
   assert(result.recommended.some((card) => card.id === match.id));
   assert(
     f.rpc.every((r) =>
-      ["shopping_visual_candidates", "read_published_dealer_inventory"].includes(r.name),
+      ["shopping_visual_candidates", "read_published_dealer_inventory", "shopping_published_dealer_ids"].includes(r.name),
     ),
   );
 });
@@ -737,7 +847,7 @@ test("a search-only shopper retrieves related cached inventory beyond the newest
   assert.deepEqual(result.recent, [], "A search never manufactures a detail view");
   assert(
     f.rpc.every((r) =>
-      ["shopping_visual_candidates", "read_published_dealer_inventory"].includes(r.name),
+      ["shopping_visual_candidates", "read_published_dealer_inventory", "shopping_published_dealer_ids"].includes(r.name),
     ),
   );
 });
@@ -785,7 +895,7 @@ test("cat then car remains mixed through repeated reads of persisted history", a
   );
   assert(
     f.rpc.every((call) =>
-      ["shopping_visual_candidates", "read_published_dealer_inventory"].includes(call.name),
+      ["shopping_visual_candidates", "read_published_dealer_inventory", "shopping_published_dealer_ids"].includes(call.name),
     ),
   );
 });

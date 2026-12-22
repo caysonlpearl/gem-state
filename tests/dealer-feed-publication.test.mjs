@@ -177,6 +177,10 @@ test("public RPC requires authorization and exposes only safe current eligible i
       new URL("../supabase/migrations/20261221193000_scope_dealer_browse_search.sql", import.meta.url),
       "utf8",
     ));
+    await db.exec(await readFile(
+      new URL("../supabase/migrations/20261222030900_shopping_published_dealer_ids.sql", import.meta.url),
+      "utf8",
+    ));
     assert.equal(
       (await db.query("SELECT name FROM categories WHERE slug='boats'")).rows[0].name,
       "Boats & Marine",
@@ -229,6 +233,11 @@ test("public RPC requires authorization and exposes only safe current eligible i
         assert.deepEqual(prefix.dealers, result.dealers);
         assert.deepEqual(new Map(prefix.vehicles.map((v) => [v.id, v])),
           new Map(result.vehicles.map((v) => [v.id, v])));
+        const selected = (await db.query(
+          "SELECT shopping_published_dealer_ids($1::uuid[]) AS ids",
+          [[rec]],
+        )).rows[0].ids;
+        assert.deepEqual(selected, result.vehicles.some(({ id }) => id === rec) ? [`dealerfeed-${rec}`] : []);
       }
       return result;
     };
@@ -270,6 +279,7 @@ test("public RPC requires authorization and exposes only safe current eligible i
     assert.equal((await scoped(dealerBrowseSearchGroups("RAV4 AWD", true))).vehicles[0].id, rec);
     await db.query("UPDATE dealer_inventory_records SET vehicle_model = null, vehicle_drivetrain = null WHERE id = $1", [rec]);
     await db.exec("SET ROLE anon");
+    await assert.rejects(db.query("SELECT shopping_published_dealer_ids('{}')"), /permission denied/);
     await assert.rejects(db.query("SELECT browse_dealer_inventory_prefix(5000,false)"), /permission denied/);
     await assert.rejects(db.query("SELECT browse_dealer_inventory_prefix(5000,false,'[]')"), /permission denied/);
     await db.exec("RESET ROLE");
