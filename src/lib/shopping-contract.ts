@@ -494,6 +494,7 @@ export function rankShopping(
     engagement?: number;
   } = { visual: 3, budget: 1, location: 0.5, freshness: 1 },
   similarities = new Map<string, number>(),
+  structuredIntent = false,
 ) {
   const profile = interests(activity, now);
   const seeds = [...profile.values()].filter((x) => !x.dismissed && x.score > 0);
@@ -526,6 +527,8 @@ export function rankShopping(
         visual = 0,
         budget = 0,
         location = 0;
+      let reason: string | undefined;
+      let explanationWeight = 0;
       for (const seed of seeds) {
         const reference = byId.get(seed.listingId);
         if (
@@ -541,7 +544,8 @@ export function rankShopping(
         const similar =
           similarities.get(`${reference.id}:${card.id}`) ??
           cosine(vectors.get(reference.id) ?? [], vectors.get(card.id) ?? []);
-        intent += seed.score;
+        const attributeFit = structuredIntent ? shoppingAttributeFit(reference, card) : 0;
+        intent += seed.score * (1 + attributeFit);
         const affinity = (ratio + Math.max(0, Math.min(1, similar))) / 2;
         attention += (engagement.get(seed.listingId) ?? 0) * affinity * seed.score;
         visual += Math.max(0, similar) * seed.score;
@@ -552,7 +556,15 @@ export function rankShopping(
           (1 +
             ratio * weights.budget +
             (reference.city && reference.city === card.city ? weights.location : 0) +
-            Math.max(0, similar) * weights.visual);
+            Math.max(0, similar) * weights.visual +
+            attributeFit);
+        const explanation = seed.score * (1 + attributeFit);
+        if (explanation > explanationWeight) {
+          explanationWeight = explanation;
+          reason = seed.favorite
+            ? "Similar to a listing you saved"
+            : "Similar to a listing you viewed";
+        }
       }
       for (const search of searches)
         if (matchesShoppingSearch(card, search.search ?? {})) {
@@ -560,6 +572,10 @@ export function rankShopping(
             SHOPPING_WEIGHTS.search * 2 ** (-(now - Date.parse(search.at!)) / (14 * 86400000));
           score += points;
           intent += points;
+          if (points > explanationWeight) {
+            explanationWeight = points;
+            reason = "Matches a recent search";
+          }
         }
       const freshness = Math.max(
         0,
@@ -578,10 +594,27 @@ export function rankShopping(
           rank_intent: intent / scale,
           rank_batch: batch,
         },
-        reason: "Based on your shopping activity",
+        reason,
       };
     })
     .sort((a, b) => b.score - a.score || a.card.id.localeCompare(b.card.id));
+}
+
+function shoppingAttributeFit(reference: ShoppingCard, card: ShoppingCard) {
+  const left = reference as unknown as ListingCardSummary;
+  const right = card as unknown as ListingCardSummary;
+  const same = (a?: string | null, b?: string | null) =>
+    Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase());
+  if (left.vehicle && right.vehicle) {
+    const makeMatches = same(left.vehicle.make, right.vehicle.make);
+    return makeMatches ? (same(left.vehicle.model, right.vehicle.model) ? 1.25 : 0.35) : 0;
+  }
+  if (left.home && right.home)
+    return left.home.bedrooms != null && left.home.bedrooms === right.home.bedrooms ? 0.65 : 0;
+  return (
+    0.5 * Number(same(left.itemDetails?.itemType, right.itemDetails?.itemType)) +
+    0.25 * Number(same(left.condition, right.condition))
+  );
 }
 
 /** A worker-fetchable public image and its content identity. Signed query

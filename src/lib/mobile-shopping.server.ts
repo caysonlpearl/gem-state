@@ -15,6 +15,7 @@ import {
   shoppingExternalEligibility,
   recordShoppingActivity,
 } from "./shopping.server";
+import { LISTING_PREVIEW_LIMIT } from "./listing-preview.ts";
 
 /** Only uses shared/private cached inventory, never a listing-provider request. */
 export async function handleMobileShopping(
@@ -78,7 +79,7 @@ export async function handleMobileShopping(
       throw new MobileApiError(400, "invalid_scope", "Choose a recommendation category.");
     if (!(await acceptedTerms()))
       return { recent: [], continuing: [], recommended: [], model: "rules-v1" };
-    return shoppingRecommendations(
+    const rows = await shoppingRecommendations(
       db,
       subject,
       scope === "vehicles"
@@ -87,9 +88,11 @@ export async function handleMobileShopping(
               .map(({ slug }) => slug)
               .filter((categorySlug) => mobileRecommendationVehicle({ categorySlug })),
             eligible: (card) => mobileListingAllowed(card) && mobileRecommendationVehicle(card),
+            homeFeed: true,
           }
-        : homeRecommendationScope,
+        : { ...homeRecommendationScope, homeFeed: true, limit: LISTING_PREVIEW_LIMIT },
     );
+    return { ...rows, recommended: rows.recommended.slice(0, 8) };
   }
   if (request.method === "GET" && path === "similar") {
     const id = new URL(request.url).searchParams.get("listingId");

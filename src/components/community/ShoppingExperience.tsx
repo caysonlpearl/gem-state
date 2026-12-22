@@ -8,11 +8,14 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   hasShoppingPrivacyChoice,
+  clearWebShoppingHistory,
   flushShopping,
   setShoppingPrivacy,
   shoppingFetch,
+  shoppingIdentityReady,
   shoppingPrivacy,
   shoppingTrack,
+  signedInShopper,
   startShopping,
 } from "@/lib/shopping-client";
 import { SHOPPING_POLICY_VERSION, type ShoppingCard } from "@/lib/shopping-contract";
@@ -20,7 +23,6 @@ import { ListingCard } from "@/components/classifieds/ListingCard";
 import { ListingPreviewRail } from "@/components/classifieds/ListingPreviewRail";
 import { MarketplaceListingSection } from "@/components/classifieds/MarketplaceListingSection";
 import {
-  clearHomepageActivity,
   contextualHomepageForYou,
   homepageDiscoveryVisit,
   mergeHomepagePicks,
@@ -41,16 +43,19 @@ type ShoppingStatus = {
 };
 
 export function ShoppingExperience() {
-  const [privacyPrompt, setPrivacyPrompt] = useState<"initial" | "settings" | null>("initial"),
+  const [privacyPrompt, setPrivacyPrompt] = useState<"initial" | "settings" | null>(null),
     [privacy, setPrivacy] = useState(shoppingPrivacy),
     [status, setStatus] = useState<ShoppingStatus | null>(null),
     [accepted, setAccepted] = useState(false),
     [alerts, setAlerts] = useState(false),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const statusRequest = useRef(0);
   const refresh = () => {
+    const revision = ++statusRequest.current;
     void shoppingFetch("status")
       .then(async (result) => {
+        if (revision !== statusRequest.current) return;
         if (result.signedIn && result.account?.terms_version !== SHOPPING_POLICY_VERSION) {
           try {
             const pending = JSON.parse(sessionStorage.getItem("bb.shopping.signup") ?? "null");
@@ -66,8 +71,14 @@ export function ShoppingExperience() {
             /* The explicit account choices remain available. */
           }
         }
-        if (!result.privacy && shoppingPrivacy().personalization) setPrivacyPrompt("settings");
+        if (revision !== statusRequest.current) return;
+        if (shoppingIdentityReady()) {
+          const hasChoice = result.signedIn ? Boolean(result.privacy) : hasShoppingPrivacyChoice();
+          setPrivacyPrompt((current) => (current === "settings" ? current : hasChoice ? null : "initial"));
+          setPrivacy(shoppingPrivacy());
+        }
         void import("@/lib/shopping-advertising-client").then((m) => {
+          if (revision !== statusRequest.current) return;
           if (
             shoppingPrivacy().advertising &&
             result.privacy?.advertising &&
@@ -78,12 +89,16 @@ export function ShoppingExperience() {
         });
         setStatus(result);
       })
-      .catch(() => setStatus(null));
+      .catch(() => {
+        if (revision !== statusRequest.current) return;
+        setStatus(null);
+        if (shoppingIdentityReady() && !signedInShopper() && !hasShoppingPrivacyChoice())
+          setPrivacyPrompt((current) => current ?? "initial");
+      });
   };
   useEffect(() => {
     const stop = startShopping();
     setPrivacy(shoppingPrivacy());
-    setPrivacyPrompt(hasShoppingPrivacyChoice() ? null : "initial");
     refresh();
     const open = () => {
       setPrivacy(shoppingPrivacy());
@@ -93,6 +108,7 @@ export function ShoppingExperience() {
     window.addEventListener("shopping-account-changed", refresh);
     window.addEventListener("shopping-privacy-changed", refresh);
     return () => {
+      ++statusRequest.current;
       stop();
       window.removeEventListener("shopping-privacy-open", open);
       window.removeEventListener("shopping-account-changed", refresh);
@@ -127,11 +143,7 @@ export function ShoppingExperience() {
             setPrivacy(shoppingPrivacy());
             setPrivacyPrompt(null);
           }}
-          onClearHistory={async () => {
-            clearHomepageActivity();
-            await shoppingFetch("clear", {});
-            window.dispatchEvent(new Event("shopping-privacy-changed"));
-          }}
+          onClearHistory={clearWebShoppingHistory}
         />
       )}
       {needsTerms && (
@@ -248,6 +260,19 @@ function useShoppingRecommendations(scope?: "home", ready = true) {
     staleTime: scope === "home" ? 0 : 60000,
     retry: false,
   });
+  useEffect(() => {
+    if (!enabled || !ready) return;
+    const refreshVisible = () => {
+      if (document.visibilityState === "visible")
+        void cache.invalidateQueries({ queryKey: ["personalized-shopping", scope] });
+    };
+    window.addEventListener("pageshow", refreshVisible);
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => {
+      window.removeEventListener("pageshow", refreshVisible);
+      document.removeEventListener("visibilitychange", refreshVisible);
+    };
+  }, [cache, enabled, ready, scope]);
   return { enabled, result };
 }
 
@@ -287,13 +312,17 @@ export function HomepageForYouRow({
       window.removeEventListener("pageshow", update);
     };
   }, [leadReady]);
-  const ranked: (ListingCardSummary & { shoppingFeatures?: Record<string, number | string> })[] =
+  const ranked: (ListingCardSummary & {
+    shoppingFeatures?: Record<string, number | string>;
+    recommendationReason?: string;
+  })[] =
     enabled && Array.isArray(result.data?.recommended)
       ? result.data.recommended.filter(mobileSaleItem)
       : [];
   const rankedById = new Map(ranked.map((card) => [card.id, card]));
   const hasRecentInterest = Boolean(activity?.search || activity?.views.length);
-  const items = contextualHomepageForYou(
+  const sharedFeed = signedInShopper() && ranked.length > 0;
+  const items = sharedFeed ? mergeHomepagePicks(ranked, fallback) : contextualHomepageForYou(
     mergeHomepagePicks(
       hasRecentInterest ? ranked : rotateHomepageDiscovery(ranked, visit, 9),
       rotateHomepageDiscovery(fallback, visit),
@@ -302,12 +331,16 @@ export function HomepageForYouRow({
     context,
     activity,
   );
+  const label =
+    result.data?.personalized === true || (!signedInShopper() && hasRecentInterest)
+      ? "For You"
+      : "Local Picks";
   if (!items.length) return null;
   return (
-    <MarketplaceListingSection eyebrow="" title="For You" className="mt-6 sm:mt-10" action={null}>
+    <MarketplaceListingSection eyebrow="" title={label} className="mt-6 sm:mt-10" action={null}>
       <div ref={rail}>
         <ListingPreviewRail
-          label="For You"
+          label={label}
           items={items.slice(0, HOMEPAGE_ROW_SIZE)}
           className="mt-3 sm:mt-5"
           onCardClick={(card, position) => {
@@ -321,21 +354,28 @@ export function HomepageForYouRow({
           renderCard={(listing, position) => {
             const recommendation = rankedById.get(listing.id);
             return (
-              <ListingCard
-                listing={listing}
-                priority={position === 0 && listing.id === fallback[0]?.id}
-                shoppingContext={
-                  recommendation
-                    ? {
-                        ...recommendation.shoppingFeatures,
-                        placement: "recommended",
-                        position,
-                        model: result.data.model,
-                        source: "recommendation",
-                      }
-                    : undefined
-                }
-              />
+              <>
+                <ListingCard
+                  listing={listing}
+                  priority={position === 0 && listing.id === fallback[0]?.id}
+                  shoppingContext={
+                    recommendation
+                      ? {
+                          ...recommendation.shoppingFeatures,
+                          placement: "recommended",
+                          position,
+                          model: result.data.model,
+                          source: "recommendation",
+                        }
+                      : undefined
+                  }
+                />
+                {recommendation?.recommendationReason && (
+                  <p className="mt-1 truncate text-xs text-muted-foreground">
+                    {recommendation.recommendationReason}
+                  </p>
+                )}
+              </>
             );
           }}
         />

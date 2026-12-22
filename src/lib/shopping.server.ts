@@ -119,7 +119,7 @@ export async function recordShoppingActivity(
   return { accepted: inserted?.length ?? 0 };
 }
 /** Public publication and moderation state, without calling listing providers. */
-export async function shoppingExternalEligibility(db: any, ids: string[]) {
+export async function shoppingExternalEligibility(db: any, ids: string[], homeFeed = false) {
   const allowed = new Set(ids);
   if (!ids.length) return allowed;
   const direct = ids.filter((id) => id.startsWith("dealerfeed-"));
@@ -135,18 +135,27 @@ export async function shoppingExternalEligibility(db: any, ids: string[]) {
       .in("listing_id", ids)
       .eq("status", "reviewed"),
     direct.length
-      ? db.rpc("read_published_dealer_inventory", {
-          _dealer_slug: null,
-          _record_id: null,
-          _full_photos: false,
-        })
+      ? homeFeed
+        ? db.rpc("shopping_published_dealer_ids", {
+            p_record_ids: direct.map((id) => id.slice("dealerfeed-".length)),
+          })
+        : db.rpc("read_published_dealer_inventory", {
+            _dealer_slug: null,
+            _record_id: null,
+            _full_photos: false,
+          })
       : { data: null },
   ]);
-  if (jobs.error || vehicles.error || feed.error) throw Error("Publication status unavailable.");
+  if (jobs.error || vehicles.error || (feed.error && !homeFeed))
+    throw Error("Publication status unavailable.");
   for (const row of [...(jobs.data ?? []), ...(vehicles.data ?? [])])
     allowed.delete(row.listing_id);
   if (direct.length) {
-    const published = new Set((feed.data?.vehicles ?? []).map((r: any) => `dealerfeed-${r.id}`));
+    const published = new Set<string>(
+      homeFeed
+        ? (Array.isArray(feed.data) && !feed.error ? feed.data : [])
+        : (feed.data?.vehicles ?? []).map((r: any) => `dealerfeed-${r.id}`),
+    );
     for (const id of direct) if (!published.has(id)) allowed.delete(id);
   }
   return allowed;
@@ -158,16 +167,17 @@ export async function shoppingRecommendations(
     eligible?: (card: ShoppingCard) => boolean;
     categories?: string[];
     limit?: number;
+    homeFeed?: boolean;
   } = {},
 ) {
   const controls = await shoppingControls(db);
   const permission = await shoppingPermission(db, subject);
   if (!permission?.personalization || !controls.recommendations)
-    return { recent: [], continuing: [], recommended: [], model: controls.model_version };
+    return { recent: [], continuing: [], recommended: [], model: controls.model_version, personalized: false };
   const historyAfter = permission.history_after;
   if (typeof historyAfter !== "string" || !Number.isFinite(Date.parse(historyAfter)))
     throw Error("Privacy preferences unavailable.");
-  const model = shoppingRankingVersion(controls.model_version);
+  const baseline = shoppingRankingVersion(controls.model_version);
   const [allActivity, inventory, experiment] = await Promise.all([
     shoppingActivity(db, subject),
     (options.categories
@@ -181,6 +191,11 @@ export async function shoppingRecommendations(
   ]);
   if (inventory.error) throw Error("Recommendations could not be loaded.");
   const holdout = experiment;
+  // The home comparison group gets the existing personalized rules. Everyone
+  // with eligible history can use the feed under the same privacy choices.
+  const useHistory = options.homeFeed || !holdout;
+  const structuredIntent = options.homeFeed === true && !holdout;
+  const model = structuredIntent ? `${baseline}:for-you-v1` : baseline;
   const contexts = new Map<string, ShoppingSeedContext>();
   const rememberContext = (card: ShoppingCard) => {
     const mode = (card.home as { mode?: unknown } | null)?.mode ?? null;
@@ -226,14 +241,14 @@ export async function shoppingRecommendations(
   const profile = interests(activity);
   // Native catalog checks and the latest public pool already supply most
   // contexts. Read minimal metadata only for references absent from those reads.
-  if (!holdout) {
+  if (useHistory) {
     const missing = [...profile.values()]
       .filter((i) => !i.dismissed && i.score > 0 && !contexts.has(i.listingId))
       .map((i) => i.listingId);
     for (const [id, context] of await loadShoppingSeedContexts(db, missing))
       contexts.set(id, context);
   }
-  const seedIds = holdout ? [] : shoppingRecommendationSeeds(profile, contexts);
+  const seedIds = useHistory ? shoppingRecommendationSeeds(profile, contexts) : [];
   // History rows use their own chronology/continuation rules, independent of
   // the eight visual seeds and the latest 200 public inventory rows.
   const recentIds = [
@@ -264,11 +279,12 @@ export async function shoppingRecommendations(
           .select("card,content_hash,valid_until")
           .in("listing_id", referenceIds)
       : { data: [] },
-    seedIds.length && !holdout
+    seedIds.length
       ? db.rpc("shopping_visual_candidates", { seed_ids: seedIds })
       : { data: [] },
   ]);
-  if (references.error || visualRows.error) throw Error("Recommendation candidates unavailable.");
+  if (references.error) throw Error("Recommendation references unavailable.");
+  const visual = visualRows.error ? [] : visualRows.data ?? [];
   // The newest global page can be entirely unrelated to a shopper's interests.
   // Reserve a bounded cache-only candidate pool for each seeded category/intent,
   // including installations whose background vectors are not available yet.
@@ -286,7 +302,7 @@ export async function shoppingRecommendations(
     ...new Map(
       [
         ...scopes.map((context) => ({ ...context, words: [] as string[] })),
-        ...(holdout ? [] : shoppingSearchCandidateScopes(activity)),
+        ...(useHistory ? shoppingSearchCandidateScopes(activity) : []),
       ].map((context) => [
         JSON.stringify([context.category, context.mode, [...context.words].sort()]),
         context,
@@ -312,10 +328,12 @@ export async function shoppingRecommendations(
           .retry(false);
       }),
     );
-    candidateDeadline.throwIfAborted();
-    if (results.some((result) => result.error || !Array.isArray(result.data)))
-      throw Error("Recommendation category candidates unavailable.");
-    categoryRows.push(...results.flatMap((result) => result.data));
+    categoryRows.push(
+      ...results.flatMap((result) =>
+        !result.error && Array.isArray(result.data) ? result.data : [],
+      ),
+    );
+    if (candidateDeadline.aborted) break;
   }
   // Preserve which candidate pools supplied each result, even when a listing
   // appears in several pools. The mask uses fresh=1, scoped=2, history=4, visual=8.
@@ -323,7 +341,7 @@ export async function shoppingRecommendations(
     inventory.data ?? [],
     categoryRows,
     (references.data ?? []).filter((r: any) => Date.parse(r.valid_until) > Date.now()),
-    visualRows.data ?? [],
+    visual,
   ];
   const current = new Map<string, ShoppingCard>();
   const retrieval = new Map<string, number>();
@@ -369,9 +387,9 @@ export async function shoppingRecommendations(
     .flatMap((x) => (current.has(x.listingId) ? [current.get(x.listingId)!] : []))
     .slice(0, 8);
   const similarities = new Map<string, number>(
-    (visualRows.data ?? []).map((r: any) => [`${r.seed_id}:${r.listing_id}`, r.similarity]),
+    visual.map((r: any) => [`${r.seed_id}:${r.listing_id}`, r.similarity]),
   );
-  const ranked = holdout
+  const ranked = !useHistory
     ? []
     : rankShopping(
         cards,
@@ -380,6 +398,7 @@ export async function shoppingRecommendations(
         Date.now(),
         controls.model?.weights,
         similarities,
+        structuredIntent,
       ).filter(
         (r) =>
           Number.isFinite(r.score) &&
@@ -393,18 +412,23 @@ export async function shoppingRecommendations(
     options.limit,
   ).map((row) => ({
     ...row.card,
+    ...(row.reason ? { recommendationReason: row.reason } : {}),
     shoppingFeatures: { ...row.features, rank_retrieval: retrieval.get(row.card.id) ?? 0 },
   }));
-  const allowed = await shoppingExternalEligibility(db, [
-    ...new Set([...recent, ...continuing, ...recommended].map((c) => c.id)),
-  ]);
+  const allowed = await shoppingExternalEligibility(
+    db,
+    [...new Set([...recent, ...continuing, ...recommended].map((c) => c.id))],
+    options.homeFeed,
+  );
   const latestPermission = await shoppingPermission(db, subject);
   if (!latestPermission?.personalization || latestPermission.history_after !== historyAfter)
-    return { recent: [], continuing: [], recommended: [], model, holdout };
+    return { recent: [], continuing: [], recommended: [], model, holdout, personalized: false };
+  const available = recommended.filter((c) => allowed.has(c.id));
   return {
     recent: recent.filter((c) => allowed.has(c.id)),
     continuing: continuing.filter((c) => allowed.has(c.id)),
-    recommended: recommended.filter((c) => allowed.has(c.id)),
+    recommended: available,
+    personalized: available.some((c) => typeof c.recommendationReason === "string"),
     model,
     holdout,
   };
@@ -458,6 +482,9 @@ export async function handleShoppingRequest(request: Request) {
       actor = await shoppingActor(request, db);
     const action = new URL(request.url).searchParams.get("action") ?? "status";
     if (request.method === "GET") {
+      if (action === "privacy") {
+        return Response.json({ privacy: await shoppingPermission(db, actor.subject) }, { headers });
+      }
       if (action === "similar") {
         if (!(await shoppingControls(db)).recommendations)
           return Response.json({ cards: [] }, { headers });
@@ -493,6 +520,7 @@ export async function handleShoppingRequest(request: Request) {
               ? {
                   ...(await import("./mobile-shopping.ts")).homeRecommendationScope,
                   limit: (await import("./listing-preview.ts")).LISTING_PREVIEW_LIMIT,
+                  homeFeed: true,
                 }
               : undefined,
           ),

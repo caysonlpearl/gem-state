@@ -451,7 +451,7 @@ export const handleMobileRequest = createMobileHandler(async (request, path) => 
         const rows = await (
           await import("./mobile-shopping.server")
         ).handleMobileShopping(request, "recommendations", await database(), user);
-        if ("recommended" in rows) {
+        if ("recommended" in rows && Array.isArray(rows.recommended)) {
           preferredIds = rows.recommended.map((card: any) => card.id);
           if (preferredIds.length) feedModel = `category-mix-v1:${rows.model}`;
         }
@@ -634,7 +634,13 @@ export const handleMobileRequest = createMobileHandler(async (request, path) => 
     const result = await (
       await import("./mobile-shopping.server")
     ).handleMobileShopping(request, path, await database(), user);
-    if (path === "recommendations" && "recent" in result)
+    if (
+      path === "recommendations" &&
+      "recent" in result &&
+      Array.isArray(result.recent) &&
+      Array.isArray(result.continuing) &&
+      Array.isArray(result.recommended)
+    )
       return {
         ...result,
         recent: result.recent.map(dto),
