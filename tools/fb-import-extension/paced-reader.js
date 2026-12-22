@@ -44,6 +44,13 @@ function readerDocumentState() {
   };
 }
 
+const FACEBOOK_PAGE_ACCESS_MESSAGE =
+  "Facebook Pages can’t use Marketplace. Open Marketplace in an eligible personal Facebook profile before retrying.";
+
+function isFacebookMarketplaceIneligible(url) {
+  return /^https:\/\/www\.facebook\.com\/marketplace\/ineligible\/?(?:[?#]|$)/.test(url || "");
+}
+
 function isFacebookMarketplaceLanding(url) {
   return /^https:\/\/www\.facebook\.com\/marketplace\/\d+\/?(?:[?#].*)?$/.test(url || "");
 }
@@ -209,12 +216,18 @@ async function readListingJobs(
           const expected = idOf(item.sourceUrl);
           if (!expected) throw readFailure("unsupported_url");
           const matches = (url) => idOf(url) === expected;
+          const allowUnavailableLanding =
+            siteName === "Facebook" && (withPhotos === false || sourceAccessCheck);
           const redirectedPageReady =
-            siteName === "Facebook" && (withPhotos === false || sourceAccessCheck)
+            siteName === "Facebook"
               ? async (tab) =>
                   !tab.pendingUrl &&
-                  isFacebookMarketplaceLanding(tab.url) &&
-                  (await exec(tabId, facebookUnavailableLanding, [tab.url]).catch(() => false))
+                  (isFacebookMarketplaceIneligible(tab.url) ||
+                    (allowUnavailableLanding &&
+                      isFacebookMarketplaceLanding(tab.url) &&
+                      (await exec(tabId, facebookUnavailableLanding, [tab.url]).catch(
+                        () => false,
+                      ))))
               : undefined;
           const waitForListing = () =>
             waitForPage(tabId, matches, 25000, settleMs, true, redirectedPageReady);
@@ -223,7 +236,7 @@ async function readListingJobs(
             // Every unavailable listing can land at the same URL. Clear the
             // last document so its heading can't be attributed to the next item.
             if (
-              redirectedPageReady &&
+              allowUnavailableLanding &&
               isFacebookMarketplaceLanding((await chrome.tabs.get(tabId))?.url)
             ) {
               await chrome.tabs.update(tabId, { url: "about:blank" });
@@ -234,17 +247,27 @@ async function readListingJobs(
             return waitForListing();
           };
           const opened = await open();
-          if (!opened && !sourceAccessCheck) throw readFailure("page_timeout");
+          if (!opened && !sourceAccessCheck && siteName !== "Facebook")
+            throw readFailure("page_timeout");
           const checkAccess = async () => {
-            const reason = sourceAccessCheck
-              ? await sourceAccessCheck(tabId)
-              : await exec(tabId, readerAccessRestriction).catch(() => null);
-            if (reason !== "rate_limited" && reason !== "verification") return;
+            if (blockedSites.has(siteName)) throw readFailure(blockedSites.get(siteName));
+            const restricted =
+              siteName === "Facebook" &&
+              isFacebookMarketplaceIneligible((await chrome.tabs.get(tabId))?.url);
+            const reason = restricted
+              ? "marketplace_ineligible"
+              : sourceAccessCheck
+                ? await sourceAccessCheck(tabId)
+                : await exec(tabId, readerAccessRestriction).catch(() => null);
+            if (!["rate_limited", "verification", "marketplace_ineligible"].includes(reason))
+              return;
             if (!blockedSites.has(siteName))
               notify?.(
                 reason === "rate_limited"
                   ? `${siteName} paused access because of too many requests. Stopping this source; wait before trying again. Unread listings stay unchanged.`
-                  : `${siteName} requested verification. The group scan stopped.`,
+                  : reason === "marketplace_ineligible"
+                    ? FACEBOOK_PAGE_ACCESS_MESSAGE
+                    : `${siteName} requested verification. The group scan stopped.`,
               );
             blockedSites.set(siteName, reason);
             throw readFailure(reason);
@@ -285,7 +308,11 @@ async function readListingJobs(
             await checkAccess();
             const current = await chrome.tabs.get(tabId);
             if (!matches(current.url)) {
-              if (!redirectedPageReady || !(await redirectedPageReady(current)))
+              if (
+                !allowUnavailableLanding ||
+                !isFacebookMarketplaceLanding(current.url) ||
+                !(await redirectedPageReady(current))
+              )
                 throw readFailure("page_not_verified");
               details = { unavailable: true };
               failure = "";

@@ -1030,6 +1030,9 @@ function ImportedSellers() {
                     ? `${r.unread} pages could not be read; ${r.failed} results could not be saved. Retry this seller after checking the details below.`
                     : "Could not confirm the end of the seller's inventory. Unseen listings were left unchanged."}
               </p>
+              {r.sourceIssue === "marketplace_ineligible" && (
+                <p className="mt-1">{UNREADABLE_REASON_LABELS.marketplace_ineligible}</p>
+              )}
               {r.sourceIssue === "rate_limited" && (
                 <p className="mt-1">
                   The source rate-limited requests. Try this seller again later.

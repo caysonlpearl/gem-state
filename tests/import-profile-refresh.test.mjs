@@ -120,6 +120,8 @@ test("large row application preserves failed rows and idempotent retry", async (
 
 const load = (name) =>
   readFileSync(new URL(`../tools/fb-import-extension/${name}`, import.meta.url), "utf8");
+const readerScope = vm.createContext({});
+vm.runInContext(load("paced-reader.js"), readerScope);
 function profileHarness(site, pages) {
   let current = "",
     visits = 0,
@@ -159,6 +161,9 @@ function profileHarness(site, pages) {
     isDealerCatalogHome: (url) => ["/", "/default.htm"].includes(new URL(url).pathname),
     isBotCheckPage() {},
     readerAccessRestriction() {},
+    collectListingsFromPage() {},
+    isFacebookMarketplaceIneligible: readerScope.isFacebookMarketplaceIneligible,
+    FACEBOOK_PAGE_ACCESS_MESSAGE: "Facebook Pages can’t use Marketplace.",
     kslCollectFromMemberPage() {},
     vintedCollectFromProfile() {},
     whatnotCollectFromShop() {},
@@ -372,6 +377,29 @@ test("Facebook stagnation is incomplete even after finding listings", async () =
   const result = await h.c.collectSellerScan(p, h.c.profileScanConfig(p), () => {});
   assert.equal(result.scan.complete, false);
   assert.equal(result.items.length, 1);
+});
+
+test("a Facebook Page restriction stops seller discovery and leaves inventory unread", async () => {
+  const profile = "https://www.facebook.com/marketplace/profile/test/";
+  const h = profileHarness("Facebook", {});
+  const update = h.c.chrome.tabs.update;
+  h.c.chrome.tabs.update = (id) =>
+    update(id, { url: "https://www.facebook.com/marketplace/ineligible/" });
+  h.c.waitForPage = async (id, sameListing, _timeout, _settle, _interactive, redirect) => {
+    const tab = await h.c.chrome.tabs.get(id);
+    assert.equal(sameListing(tab.url), false);
+    return redirect(tab);
+  };
+  h.c.exec = () => assert.fail("The blocked page should not reach extraction");
+  const statuses = [];
+  const result = await h.c.collectSellerScan(profile, h.c.profileScanConfig(profile), (status) =>
+    statuses.push(status),
+  );
+  assert.equal(result.blockedReason, "marketplace_ineligible");
+  assert.equal(result.scan.complete, false);
+  assert.equal(result.items.length, 0);
+  assert.deepEqual(h.stats(), { visits: 1, removed: 1 });
+  assert.match(statuses[0], /Pages can’t use Marketplace/);
 });
 
 function kslPages(count) {
