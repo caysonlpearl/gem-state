@@ -25,6 +25,7 @@ export async function shoppingDeliveryCandidates(
   db: any,
   delivery: any,
   statuses = ["processing"],
+  { requestedOnly = false } = {},
 ) {
   if (await accountDeletionPending(db, delivery.user_id))
     return { account: { delivery_blocked: true }, permission: null, eligible: [] };
@@ -33,15 +34,16 @@ export async function shoppingDeliveryCandidates(
   // cannot leave a discretionary delivery using earlier permission flags.
   const progress = await shoppingReminderProgress(db, `u:${delivery.user_id}`);
   const activity = await shoppingActivity(db, `u:${delivery.user_id}`);
+  const queue = db
+    .from("shopping_queue")
+    .select("*")
+    .in("id", delivery.queue_ids)
+    .eq("user_id", delivery.user_id)
+    .in("status", statuses);
   const [accountResult, permission, queued, searches, prefs] = await Promise.all([
     db.from("shopping_accounts").select("*").eq("user_id", delivery.user_id).maybeSingle(),
     shoppingPermission(db, `u:${delivery.user_id}`),
-    db
-      .from("shopping_queue")
-      .select("*")
-      .in("id", delivery.queue_ids)
-      .eq("user_id", delivery.user_id)
-      .in("status", statuses),
+    requestedOnly ? queue.eq("requested", true) : queue,
     db
       .from("saved_searches")
       .select("id,search,paused,email_alerts,created_at")
