@@ -648,7 +648,7 @@ function parseVirtualShowroomInventory(input: string, mapping: InventoryMapping)
   };
 }
 
-const dealerOnConditions = new Map([
+const inventoryConditionCodes = new Map([
   ["n", "new"],
   ["new", "new"],
   ["u", "used"],
@@ -698,7 +698,7 @@ function parseDealerOnInventory(input: string, mapping: InventoryMapping) {
 
   const rows = parsed.rows.map((row, index) => {
     const type = clean(row.Type).toLowerCase();
-    const condition = dealerOnConditions.get(type);
+    const condition = inventoryConditionCodes.get(type);
     if (!condition) throw new Error(`DealerOn export row ${index + 2} has an unknown condition.`);
 
     // Prefer the actual unit photos. The vendor's first or stock photos cover
@@ -740,14 +740,351 @@ function parseDealerOnInventory(input: string, mapping: InventoryMapping) {
   };
 }
 
+function parseVAutoInventory(input: string, mapping: InventoryMapping): InventoryParseResult {
+  const parsed = parseCsv(input, { strictColumns: true });
+  const required = ["DealerId", "Stock #", "VIN", "New/Used", "Year", "Make", "Model", "Price"];
+  if (required.some((column) => !parsed.headers.includes(column)))
+    throw new Error("vAuto export is missing required columns.");
+  if (
+    !mapping.__dealer_id ||
+    parsed.rows.some((row) => clean(row.DealerId) !== mapping.__dealer_id)
+  )
+    throw new Error("vAuto export does not match the configured dealership.");
+
+  const rows = parsed.rows.map((row, index) => {
+    const condition = inventoryConditionCodes.get(clean(row["New/Used"]).toLowerCase());
+    if (!condition) throw new Error(`vAuto export row ${index + 2} has an unknown condition.`);
+    return {
+      source_record_key: clean(row.VIN).toUpperCase(),
+      stock_number: clean(row["Stock #"]),
+      vin: clean(row.VIN),
+      make: clean(row.Make),
+      model: clean(row.Model),
+      year: clean(row.Year),
+      trim: clean(row.Series) || clean(row["Series Detail"]),
+      price: clean(row.Price),
+      msrp: clean(row.MSRP).replace(/[$,\s]/g, ""),
+      condition,
+      certified: clean(row.Certified),
+      status: "active",
+      city: clean(mapping.__dealer_city),
+      state: clean(mapping.__dealer_state),
+      postal_code: clean(mapping.__dealer_postal_code),
+      mileage: clean(row.Odometer),
+      body_style: clean(row.Body),
+      transmission: clean(row.Transmission),
+      drivetrain: clean(row["Drivetrain Desc"]),
+      fuel_type: clean(row.Fuel),
+      exterior_color: clean(row.Colour),
+      description: clean(row.Description),
+      url: clean(row["VDP Link"]),
+      photos: [...new Set(splitPhotos(clean(row.Photos)))].slice(0, 80).join("|"),
+    };
+  });
+  return {
+    ...normalizeInventoryRows(
+      rows,
+      { source_record_key: "source_record_key" },
+      { allowUnpriced: true },
+    ),
+    headers: parsed.headers,
+  };
+}
+
+function parseVincueInventory(input: string, mapping: InventoryMapping): InventoryParseResult {
+  // VINCUE can leave an inch mark unescaped inside a quoted trim or body field.
+  const repaired = input.replace(/(?<=[^",\r\n])"(?=[^",\r\n])/g, '""');
+  const parsed = parseCsv(repaired, { strictColumns: true });
+  const required = ["DealerID", "VIN", "StockNo", "New/Used", "Year", "Make", "Model", "PRICE"];
+  if (required.some((column) => !parsed.headers.includes(column)))
+    throw new Error("VINCUE export is missing required columns.");
+  if (
+    !mapping.__dealer_id ||
+    parsed.rows.some((row) => clean(row.DealerID) !== mapping.__dealer_id)
+  )
+    throw new Error("VINCUE export does not match the configured dealership.");
+
+  const rows = parsed.rows.map((row, index) => {
+    const condition = inventoryConditionCodes.get(clean(row["New/Used"]).toLowerCase());
+    if (!condition) throw new Error(`VINCUE export row ${index + 2} has an unknown condition.`);
+    return {
+      source_record_key: normalizeVin(clean(row.VIN)) ?? clean(row.StockNo),
+      stock_number: clean(row.StockNo),
+      vin: clean(row.VIN),
+      make: clean(row.Make),
+      model: clean(row.Model),
+      year: clean(row.Year),
+      trim: clean(row.Trim),
+      price: clean(row.PRICE),
+      msrp: clean(row.MSRP).replace(/[$,\s]/g, ""),
+      condition,
+      certified: clean(row.Certified),
+      city: clean(mapping.__dealer_city),
+      state: clean(mapping.__dealer_state),
+      postal_code: clean(mapping.__dealer_postal_code),
+      mileage: clean(row.Miles),
+      body_style: clean(row.Body),
+      transmission: clean(row.Transmission),
+      drivetrain: clean(row.DriveLine),
+      exterior_color: clean(row.ExteriorColor),
+      description: clean(row.Description),
+      url: clean(row.VDPURL),
+      photos: [...new Set(splitPhotos(clean(row.PhotoURL)))].slice(0, 80).join("|"),
+    };
+  });
+  return {
+    ...normalizeInventoryRows(
+      rows,
+      { source_record_key: "source_record_key" },
+      { allowUnpriced: true },
+    ),
+    headers: parsed.headers,
+  };
+}
+
+function parseNetSourceInventory(input: string, mapping: InventoryMapping): InventoryParseResult {
+  const parsed = parseCsv(input, { strictColumns: true });
+  const required = [
+    "Dealer_ID",
+    "Unit_ID",
+    "Stock_Number",
+    "VIN",
+    "Brand",
+    "Model",
+    "Type",
+    "Year",
+    "Condition",
+    "Price",
+    "Is_Sold",
+    "City",
+    "State",
+    "ZipCode",
+  ];
+  if (required.some((column) => !parsed.headers.includes(column)))
+    throw new Error("NetSource export is missing required columns.");
+  if (
+    !mapping.__dealer_id ||
+    parsed.rows.some((row) => clean(row.Dealer_ID) !== mapping.__dealer_id)
+  )
+    throw new Error("NetSource export does not match the configured dealership.");
+
+  const rows = parsed.rows
+    .filter(
+      (row) =>
+        !(
+          !clean(row.Year) &&
+          !clean(row.VIN) &&
+          !clean(row.Stock_Number) &&
+          !clean(row.Price) &&
+          !clean(row.Sale_Price) &&
+          clean(row.Headline).toLowerCase() === "free roadside"
+        ),
+    )
+    .map((row, index) => {
+      const sold = clean(row.Is_Sold).toLowerCase();
+      const condition = inventoryConditionCodes.get(clean(row.Condition).toLowerCase());
+      if (!condition || !["true", "false"].includes(sold))
+        throw new Error(`NetSource unit ${index + 1} has an unknown sale status or condition.`);
+      const type = clean(row.Type);
+      if (!/trailer/i.test(type))
+        throw new Error(`NetSource unit ${index + 1} is outside the configured trailer inventory.`);
+      // Some NetSource image fields prepend "http:" to an already absolute URL.
+      const photos = clean(row.Images)
+        .split(/,\s*(?=(?:http:)?https?:\/\/)/i)
+        .map((url) => url.replace(/^http:(?=https?:\/\/)/i, "").trim())
+        .filter(Boolean);
+      return {
+        source_record_key: clean(row.Unit_ID),
+        stock_number: clean(row.Stock_Number),
+        vin: clean(row.VIN),
+        year: clean(row.Year),
+        make: clean(row.Brand),
+        model: clean(row.Model) || type,
+        title: clean(row.Headline),
+        body_style: type,
+        category_slug: "trailers",
+        item_type: type,
+        description: clean(row.Description),
+        price: normalizePriceCents(clean(row.Sale_Price))
+          ? clean(row.Sale_Price)
+          : clean(row.Price),
+        msrp: clean(row.MSRP).replace(/[$,\s]/g, ""),
+        condition,
+        status: sold === "true" ? "sold" : clean(row.Status),
+        city: clean(row.City),
+        state: clean(row.State).toUpperCase() === "IDAHO" ? "ID" : clean(row.State),
+        postal_code: clean(row.ZipCode),
+        url: clean(row.VDP).replace(/^http:\/\//i, "https://"),
+        photos: [...new Set(photos)].slice(0, 80).join("|"),
+      };
+    });
+  return {
+    ...normalizeInventoryRows(
+      rows,
+      { source_record_key: "source_record_key" },
+      { allowUnpriced: true },
+    ),
+    headers: parsed.headers,
+  };
+}
+
+function parseDealerCarSearchInventory(input: string, mapping: InventoryMapping) {
+  const parsed = parseCsv(input, { strictColumns: true });
+  const required = ["Dealer ID", "VIN", "Year", "Make", "Model", "New / Used"];
+  if (required.some((field) => !parsed.headers.includes(field)))
+    throw new Error("Dealer Car Search export is missing required columns.");
+  if (
+    !mapping.__dealer_id ||
+    parsed.rows.some((row) => clean(row["Dealer ID"]) !== mapping.__dealer_id)
+  )
+    throw new Error("Dealer Car Search export does not match the configured dealership.");
+
+  const rows = parsed.rows.map((row) => {
+    const vin = normalizeVin(clean(row.VIN));
+    const condition = clean(row["New / Used"]).toLowerCase();
+    if (!vin || !/^[A-HJ-NPR-Z0-9]{17}$/.test(vin) || !/^(new|used)$/.test(condition))
+      throw new Error("Dealer Car Search export contains an invalid VIN or vehicle condition.");
+    const internetPrice = clean(row["Internet Price"]);
+    return {
+      source_record_key: vin,
+      vin,
+      stock_number: clean(row["Stock Number"]),
+      make: clean(row.Make),
+      model: clean(row.Model),
+      year: clean(row.Year),
+      trim: clean(row.Trim),
+      price: normalizePriceCents(internetPrice) ? internetPrice : clean(row.Retail),
+      msrp: clean(row.MSRP).replace(/[$,\s]/g, ""),
+      condition,
+      certified: /^(1|true|y|yes)$/i.test(clean(row["Certified Pre Owned"])) ? "true" : "false",
+      city: clean(mapping.__dealer_city),
+      state: clean(mapping.__dealer_state),
+      postal_code: clean(mapping.__dealer_postal_code),
+      mileage: clean(row.Mileage),
+      body_style: clean(row["Body Type"]),
+      transmission: clean(row["Transmission Type"]),
+      drivetrain: clean(row["Drive Type"]),
+      exterior_color: clean(row["Exterior Color"]),
+      description: clean(row.Comments),
+      url: clean(row["Vehicle Link"]),
+      photos: clean(row.Images).replace(/,\s*(?=https?:\/\/)/gi, "|"),
+    };
+  });
+  return {
+    ...normalizeInventoryRows(
+      rows,
+      { source_record_key: "source_record_key" },
+      { allowUnpriced: true },
+    ),
+    headers: parsed.headers,
+  };
+}
+
 export function parseAndNormalizeInventoryCsv(
   input: string,
   mapping: InventoryMapping = {},
 ): InventoryParseResult {
   if (mapping.__provider === "dealeron") return parseDealerOnInventory(input, mapping);
+  if (mapping.__provider === "dealercarsearch")
+    return parseDealerCarSearchInventory(input, mapping);
+  if (mapping.__provider === "vauto") return parseVAutoInventory(input, mapping);
+  if (mapping.__provider === "vincue") return parseVincueInventory(input, mapping);
+  if (mapping.__provider === "netsource") return parseNetSourceInventory(input, mapping);
   if (mapping.__provider === "virtualshowroom_cycletrader")
     return parseVirtualShowroomInventory(input, mapping);
   const parsed = parseCsv(input);
+  if (mapping.__provider === "dealrcloud") {
+    if (
+      !mapping.__dealer_id ||
+      !parsed.headers.includes("DealerID") ||
+      parsed.rows.some((row) => clean(row.DealerID) !== mapping.__dealer_id)
+    )
+      throw new Error("Dealr.cloud feed does not match the configured dealership.");
+    const rows = parsed.rows.map((row) => ({
+      source_record_key: clean(row.VIN).toUpperCase(),
+      stock_number: clean(row.Stock),
+      vin: clean(row.VIN),
+      description: clean(row.DealerComments),
+      price: normalizePriceCents(clean(row.SpecialPrice))
+        ? clean(row.SpecialPrice)
+        : clean(row.ListPrice),
+      city: clean(row.City),
+      state: clean(row.State),
+      postal_code: clean(row.Zip).replace(/^(\d{5})-\d{4}$/, "$1"),
+      make: clean(row.Make),
+      model: clean(row.Model),
+      year: clean(row.Year),
+      trim: clean(row.Trim),
+      mileage: clean(row.Mileage),
+      body_style: clean(row.BodyStyle) || clean(row.BodyType),
+      transmission: clean(row.Transmission),
+      drivetrain: clean(row.Drivetrain),
+      fuel_type: clean(row.FuelType),
+      exterior_color: clean(row.ExteriorColor),
+      source_updated_at: clean(row.LastModifiedDate),
+      photos: clean(row.PhotoURL).replace(/,\s*(?=https?:\/\/)/gi, "|"),
+      condition: /^(1|true|yes)$/i.test(clean(row.IsNew)) ? "new" : "used",
+      certified:
+        /^(1|true|yes)$/i.test(clean(row.FactoryCertified)) ||
+        /^(1|true|yes)$/i.test(clean(row.DealerCertified))
+          ? "true"
+          : "false",
+    }));
+    return {
+      ...normalizeInventoryRows(rows, {}, { allowUnpriced: true }),
+      headers: parsed.headers,
+    };
+  }
+  if (mapping.__provider === "dealerslink") {
+    // An exporter without account IDs is bound by its dedicated SFTP account and configured path.
+    if (
+      typeof mapping.__dealer_id !== "string" ||
+      !parsed.headers.includes("accountId") ||
+      parsed.rows.some((row) => clean(row.accountId) !== clean(mapping.__dealer_id))
+    )
+      throw new Error("DealersLink feed does not match the configured dealership.");
+    const rows = parsed.rows.map((row) => {
+      const condition = clean(row.newUsed).toLowerCase();
+      const vin = normalizeVin(clean(row.vin));
+      const saleStatus = clean(row.saleStatus).toLowerCase();
+      if (!vin || !/^[A-HJ-NPR-Z0-9]{17}$/.test(vin) || !/^(new|used)$/.test(condition))
+        throw new Error("DealersLink feed contains an invalid VIN or vehicle condition.");
+      if (!saleStatus)
+        throw new Error("DealersLink feed contains a vehicle with missing availability.");
+      return {
+        source_record_key: vin,
+        stock_number: clean(row.stockNumber),
+        vin,
+        description: clean(row.descriptionNoHTML),
+        price: clean(row.internetPrice),
+        city: clean(mapping.__dealer_city),
+        state: clean(mapping.__dealer_state),
+        postal_code: clean(mapping.__dealer_postal_code),
+        status: saleStatus === "available for sale" ? "active" : saleStatus,
+        make: clean(row.make),
+        model: clean(row.model),
+        year: clean(row.year),
+        trim: clean(row.trim),
+        mileage: clean(row.mileage),
+        body_style: clean(row.body),
+        transmission: clean(row.transmission),
+        drivetrain: clean(row.drive),
+        fuel_type: clean(row.fuel),
+        exterior_color: clean(row.exteriorColor),
+        photos: clean(row.imageUrls).replace(/,\s*(?=https?:\/\/)/gi, "|"),
+        condition,
+        certified: /^(1|true|y|yes)$/i.test(clean(row.cpo)) ? "true" : "false",
+      };
+    });
+    return {
+      ...normalizeInventoryRows(
+        rows,
+        { source_record_key: "source_record_key" },
+        { allowUnpriced: true },
+      ),
+      headers: parsed.headers,
+    };
+  }
   if (mapping.__provider === "overfuel") {
     if (
       !mapping.__dealer_id ||

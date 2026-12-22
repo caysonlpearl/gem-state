@@ -33,10 +33,12 @@ const row = {
   Photos: "https://images.example/1.jpg|https://images.example/2.jpg",
   "VDP Url": "https://dealer.example/inventory/car",
 };
-const csv = (rows) =>
-  [Object.keys(row), ...rows.map((r) => Object.keys(row).map((k) => r[k] ?? ""))]
+const csv = (rows) => {
+  const headers = Object.keys(rows[0] ?? row);
+  return [headers, ...rows.map((r) => headers.map((k) => r[k] ?? ""))]
     .map((values) => values.map((v) => '"' + String(v).replaceAll('"', '""') + '"').join(","))
     .join("\r\n");
+};
 const parse = (rows) => parseAndNormalizeInventoryCsv(csv(rows), mapping);
 
 test("Overfuel maps the standard file, preserves unpriced vehicles, and discards dealer cost", () => {
@@ -66,6 +68,97 @@ test("Overfuel rejects wrong/mixed dealer files and keeps modern VIN validation"
   assert.equal(classic.records[0].rawRecord.legacy_vin, "CLASSIC123");
   assert.ok(parse([{ ...row, VIN: "CLASSIC123" }]).errors.some((e) => e.field === "vin"));
 });
+test("DealersLink maps availability and photos, and keeps private fields out of records", () => {
+  const feedRow = {
+    accountId: "",
+    vin: "1HGCM82633A004352",
+    stockNumber: "S1",
+    year: "2003",
+    make: "Honda",
+    model: "Accord",
+    internetPrice: "10000",
+    descriptionNoHTML: "Dealer listing copy",
+    newUsed: "Used",
+    saleStatus: "Available for Sale",
+    imageUrls: "https://images.example/1.jpg, https://images.example/2.jpg",
+    cost: "5555",
+    "Internal Notes": "private",
+  };
+  const profile = {
+    __provider: "dealerslink",
+    __dealer_id: "",
+    __dealer_city: "Lewiston",
+    __dealer_state: "ID",
+    __dealer_postal_code: "83501",
+  };
+  const result = parseAndNormalizeInventoryCsv(
+    csv([feedRow, { ...feedRow, vin: "1HGCM82633A004353", saleStatus: "Sold" }]),
+    profile,
+  );
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(
+    result.records.map((r) => r.inventoryStatus),
+    ["active", "sold"],
+  );
+  assert.equal(result.records[0].sourceRecordKey, feedRow.vin);
+  assert.equal(result.records[0].city, "Lewiston");
+  assert.equal(result.records[0].priceCents, 1000000);
+  assert.equal(result.records[0].media.length, 2);
+  assert.equal(result.records[0].rawRecord.condition, "used");
+  assert.ok(result.rows.every((r) => !("cost" in r || "Internal Notes" in r)));
+  assert.throws(
+    () => parseAndNormalizeInventoryCsv(csv([{ ...feedRow, accountId: "wrong" }]), profile),
+    /configured dealership/,
+  );
+  assert.throws(
+    () => parseAndNormalizeInventoryCsv(csv([{ ...feedRow, saleStatus: "" }]), profile),
+    /missing availability/,
+  );
+  const unknown = parseAndNormalizeInventoryCsv(
+    csv([{ ...feedRow, saleStatus: "Unexpected" }]),
+    profile,
+  );
+  assert.equal(unknown.records.length, 0);
+  assert.equal(unknown.errors[0]?.field, "status");
+});
+test("Dealer Car Search maps Silverado exports without recording wholesale prices or costs", () => {
+  const feedRow = {
+    "Dealer ID": "fixture-silverado",
+    VIN: "1HGCM82633A004352",
+    "Stock Number": "A1",
+    Year: "2003",
+    Make: "Honda",
+    Model: "Accord",
+    "New / Used": "Used",
+    "Internet Price": "0",
+    Retail: "10000",
+    Wholesale: "8000",
+    Cost: "7000",
+    Images: "https://images.example/1.jpg, https://images.example/2.jpg",
+  };
+  const profile = {
+    __provider: "dealercarsearch",
+    __dealer_id: "fixture-silverado",
+    __dealer_city: "Caldwell",
+    __dealer_state: "ID",
+    __dealer_postal_code: "83607",
+  };
+  const result = parseAndNormalizeInventoryCsv(csv([feedRow]), profile);
+  assert.deepEqual(result.errors, []);
+  const [vehicle] = result.records;
+  assert.equal(vehicle.sourceRecordKey, feedRow.VIN);
+  assert.equal(vehicle.stockNumber, feedRow["Stock Number"]);
+  assert.equal(vehicle.priceCents, 1000000);
+  assert.equal(vehicle.media.length, 2);
+  assert.equal(vehicle.city, "Caldwell");
+  assert.ok(!("Cost" in vehicle.rawRecord) && !("Wholesale" in vehicle.rawRecord));
+  assert.throws(
+    () =>
+      parseAndNormalizeInventoryCsv(csv([feedRow, { ...feedRow, "Dealer ID": "other" }]), profile),
+    /configured dealership/,
+  );
+});
+
 test("SFTP waits for stable uploads, rejects symlinks and old files, and deduplicates deliveries", async () => {
   const directory = await mkdtemp(join(tmpdir(), "bluebird-sftp-test-"));
   try {
@@ -154,6 +247,11 @@ test("SFTP reconciliation atomically checkpoints deliveries and never counts a r
     await db.exec("ALTER TABLE dealer_inventory_sources ADD COLUMN dealer_id uuid;");
     await db.exec(await migration("20261110180000_automated_dealer_inventory.sql"));
     await db.exec(await migration("20261111210000_sftp_inventory_delivery.sql"));
+    const filenameMigration = await migration(
+      "20261207221500_allow_spaces_in_sftp_inventory_filenames.sql",
+    );
+    await db.exec(filenameMigration);
+    await db.exec(filenameMigration);
     const owner = "10000000-0000-4000-8000-000000000001";
     await db.query("INSERT INTO auth.users VALUES ($1)", [owner]);
     const source = (
@@ -165,16 +263,25 @@ test("SFTP reconciliation atomically checkpoints deliveries and never counts a r
     const records = recordsForDatabase(
       parse([row, { ...row, "Stock Number": "S2", VIN: "1HGCM82633A004353" }]).records,
     );
-    const apply = async (delivery, items, received = new Date()) =>
+    const apply = async (
+      delivery,
+      items,
+      received = new Date(),
+      filename = "Hansen Motor Co_Bluebird.csv",
+    ) =>
       (
         await db.query("SELECT apply_sftp_inventory_delivery($1,$2,$3,$4,$5::jsonb) AS result", [
           source,
           delivery.repeat(64),
-          "inventory.csv",
+          filename,
           received.toISOString(),
           JSON.stringify(items),
         ])
       ).rows[0].result;
+    await assert.rejects(
+      apply("a", records, new Date(), "../Hansen Motor Co_Bluebird.csv"),
+      /Invalid or expired SFTP delivery/,
+    );
     assert.equal((await apply("a", records)).createdCount, 2);
     const photoIds = (await db.query("SELECT id FROM dealer_inventory_media ORDER BY id")).rows;
     assert.equal((await apply("b", records.slice(0, 1))).status, "completed");
