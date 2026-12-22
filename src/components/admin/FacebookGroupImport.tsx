@@ -69,6 +69,7 @@ const groupIssues: Record<string, string> = {
   feed_short: "Facebook stopped loading posts before 50 listings were selected",
   feed_sort_unconfirmed: "Could not confirm the group was sorted by newest post",
   verification: "Check your Facebook login or verification",
+  marketplace_ineligible: "Facebook Pages can’t use Marketplace",
   rate_limited: "Facebook paused access",
 };
 

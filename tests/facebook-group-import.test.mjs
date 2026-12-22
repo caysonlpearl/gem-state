@@ -8,7 +8,16 @@ const workerScript = readFileSync(
   new URL("../tools/fb-import-extension/group-import.js", import.meta.url),
   "utf8",
 );
-runInNewContext(workerScript, context);
+const readerScope = {};
+runInNewContext(
+  readFileSync(new URL("../tools/fb-import-extension/paced-reader.js", import.meta.url), "utf8"),
+  readerScope,
+);
+function runGroupInContext(script, scope) {
+  scope.isFacebookMarketplaceIneligible = readerScope.isFacebookMarketplaceIneligible;
+  return runInNewContext(script, scope);
+}
+runGroupInContext(workerScript, context);
 
 const { groupImportClock, groupAccessPause } = context.module.exports;
 
@@ -23,6 +32,10 @@ test("daily group scans follow Boise time in winter and summer", () => {
 test("one failed group read does not clear Facebook's pause on tomorrow's run", () => {
   assert.equal(groupAccessPause({ accessIssue: "challenge_detected" }), "challenge_detected");
   assert.equal(groupAccessPause({ groups: [{ issue: "rate_limited" }] }), "rate_limited");
+  assert.equal(
+    groupAccessPause({ groups: [{ issue: "marketplace_ineligible" }] }),
+    "marketplace_ineligible",
+  );
   assert.equal(groupAccessPause({ groups: [{ issue: "date_unverified" }] }), null);
   assert.equal(groupAccessPause({ accessIssue: null, groups: [{ issue: null }] }), null);
 });
@@ -108,7 +121,7 @@ test("the latest 50 are selected in each group even when Chrome interrupts the l
       }
     },
   };
-  await runInNewContext(
+  await runGroupInContext(
     `${workerScript}\nrunFacebookGroupImport("https://onbluebird.com", "fixture", ["222"], {
       retryListings: [{ id: "9999", authors: ["111"], expiresAt: Date.now() + 5000 }],
     });`,
@@ -117,7 +130,7 @@ test("the latest 50 are selected in each group even when Chrome interrupts the l
   assert.equal(journal.last.phase, "failed");
   assert.ok(journal.groupCheckpoint.plans[0].selected.length > 0);
   assert.ok(journal.pending[0].report.results.length > 0);
-  await runInNewContext(
+  await runGroupInContext(
     `${workerScript}\nrunFacebookGroupImport("https://onbluebird.com", "resumed", ["222"], previous);`,
     { ...worker, previous: structuredClone(journal.last) },
   );
@@ -163,9 +176,9 @@ test("the document scrolls through the window while an inner scrolling column sc
     document: { querySelector: () => feed, scrollingElement: root },
     getComputedStyle: () => ({ overflowY: "auto" }),
   };
-  runInNewContext(`${workerScript}\nreadFacebookGroupPage("123", "scroll");`, { ...scope });
+  runGroupInContext(`${workerScript}\nreadFacebookGroupPage("123", "scroll");`, { ...scope });
   feed.scrollHeight = 1000;
-  runInNewContext(`${workerScript}\nreadFacebookGroupPage("123", "scroll");`, { ...scope });
+  runGroupInContext(`${workerScript}\nreadFacebookGroupPage("123", "scroll");`, { ...scope });
   assert.deepEqual(calls, [
     ["window", 800],
     ["feed", 400],
@@ -209,7 +222,7 @@ test("a group scan waits for a slow page and keeps the confirmed sort after its 
       };
     },
   };
-  const result = await runInNewContext(
+  const result = await runGroupInContext(
     `${workerScript}\ncollectFacebookGroupLinks(1, "123", new Set(), new Set(), () => {});`,
     worker,
   );
@@ -250,7 +263,7 @@ test("a group scan records a short feed when Facebook stops loading before 50", 
               posts: [{ author: "111", listings: ["5000"] }],
             },
   };
-  const result = await runInNewContext(
+  const result = await runGroupInContext(
     `${workerScript}\ncollectFacebookGroupLinks(1, "123", new Set(), new Set(), () => {});`,
     worker,
   );
@@ -281,7 +294,7 @@ test("a saved report without the vehicle check stays stored but is not offered f
     importRunStatus: () => null,
   };
   const load = (command) =>
-    runInNewContext(
+    runGroupInContext(
       `${workerScript}\ngroupImportCommand("https://onbluebird.com", 1, ${JSON.stringify(command)});`,
       { ...worker },
     );

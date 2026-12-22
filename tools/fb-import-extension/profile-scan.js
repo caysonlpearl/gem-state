@@ -86,7 +86,26 @@ async function collectSellerScan(profile, config, notify) {
           : supportedDealerCatalog(current)?.sourceProfileUrl === profile &&
               isDealerCatalogHome(current);
       };
-      if (!(await waitForPage(tabId, matchesPage, 25000, 2000, true))) {
+      const ineligibleRedirect = (tab) =>
+        !tab.pendingUrl && isFacebookMarketplaceIneligible(tab.url);
+      const ready = await waitForPage(
+        tabId,
+        matchesPage,
+        25000,
+        2000,
+        true,
+        config.site === "Facebook" ? ineligibleRedirect : undefined,
+      );
+      if (
+        config.site === "Facebook" &&
+        isFacebookMarketplaceIneligible((await chrome.tabs.get(tabId))?.url)
+      ) {
+        blockedReason = "marketplace_ineligible";
+        complete = false;
+        notify(FACEBOOK_PAGE_ACCESS_MESSAGE);
+        break;
+      }
+      if (!ready) {
         complete = false;
         break;
       }

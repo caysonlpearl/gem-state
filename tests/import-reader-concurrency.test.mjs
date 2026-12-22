@@ -413,6 +413,44 @@ test("rate-limited pages stop subsequent source requests without marking listing
   assert.equal(navigated.length, 1);
 });
 
+test("a Facebook Page restriction stops the remaining Marketplace reads without marking them sold", async () => {
+  const h = harness();
+  const navigated = [];
+  const statuses = [];
+  const navigate = h.context.chrome.tabs.update;
+  h.context.chrome.tabs.update = async (tabId, { url }) => {
+    navigated.push(url);
+    return navigate(tabId, { url: "https://www.facebook.com/marketplace/ineligible/" });
+  };
+  h.context.waitForPage = async (tabId, matches, _timeout, _settle, _interactive, redirect) => {
+    const tab = h.tabs.get(tabId);
+    assert.equal(matches(tab.url), false);
+    assert.equal(await redirect(tab), true);
+    return true;
+  };
+  const jobs = [123, 456, 789].map((id) => {
+    const sourceUrl = `https://www.facebook.com/marketplace/item/${id}/`;
+    return {
+      ...h.context.readerForSource(sourceUrl),
+      item: { sourceUrl },
+      withPhotos: true,
+      notify: (message) => statuses.push(message),
+    };
+  });
+  const blockedSites = new Map();
+  await h.context.readListingJobs(jobs, { blockedSites, concurrency: 1 });
+  assert.equal(navigated.length, 1);
+  assert.equal(blockedSites.get("Facebook"), "marketplace_ineligible");
+  assert.equal(statuses.length, 1);
+  assert.match(statuses[0], /Pages can’t use Marketplace/);
+  assert.ok(
+    jobs.every(
+      ({ item }) => item.unreadableReason === "marketplace_ineligible" && !item.unavailable,
+    ),
+  );
+  assert.deepEqual(h.seen, []);
+});
+
 test("rate-limit recognition uses the actual page heading, not product-description words", () => {
   const c = vm.createContext({
     document: { title: "You are rate limited | Vinted", querySelector: () => null },

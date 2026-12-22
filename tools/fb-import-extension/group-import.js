@@ -130,10 +130,11 @@ function facebookTemporaryBlockInPage() {
 }
 
 async function facebookGroupAccessIssue(tabId) {
+  const current = await chrome.tabs.get(tabId);
+  if (isFacebookMarketplaceIneligible(current.url)) return "marketplace_ineligible";
   const rateLimited = await exec(tabId, readerAccessRestriction).catch(() => null);
   if (rateLimited || (await exec(tabId, facebookTemporaryBlockInPage).catch(() => false)))
     return "rate_limited";
-  const current = await chrome.tabs.get(tabId);
   if (
     /^https:\/\/www\.facebook\.com\/(?:checkpoint|login)(?:[/?]|$)/.test(current.url || "") ||
     (await exec(tabId, isBotCheckPage).catch(() => false))
@@ -221,7 +222,9 @@ async function collectFacebookGroupLinks(
 function groupAccessPause(last) {
   return (
     last?.accessIssue ??
-    last?.groups?.find((group) => ["rate_limited", "verification"].includes(group.issue))?.issue ??
+    last?.groups?.find((group) =>
+      ["rate_limited", "verification", "marketplace_ineligible"].includes(group.issue),
+    )?.issue ??
     null
   );
 }
@@ -462,7 +465,8 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
     const tabId = reader.tabs[0].id;
     trackImportReader(tabId, true);
     let blocked;
-    const accessStopped = (issue) => ["rate_limited", "verification"].includes(issue);
+    const accessStopped = (issue) =>
+      ["rate_limited", "verification", "marketplace_ineligible"].includes(issue);
 
     async function collect(plan, index) {
       const message = `Finding Marketplace links in Facebook group ${index + 1} of 3…`;
@@ -545,7 +549,9 @@ async function runFacebookGroupImport(origin, requestId, exclusions, last) {
     if (run.accessIssue) {
       run.phase = "partial";
       run.message =
-        "Facebook paused access. Daily scans will wait until you run a group scan after restoring access.";
+        run.accessIssue === "marketplace_ineligible"
+          ? FACEBOOK_PAGE_ACCESS_MESSAGE
+          : "Facebook paused access. Daily scans will wait until you run a group scan after restoring access.";
     }
   } catch {
     run.phase = "failed";
