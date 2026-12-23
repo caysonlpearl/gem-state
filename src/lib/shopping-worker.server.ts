@@ -16,6 +16,13 @@ import {
   shoppingHoldout,
   shoppingPermission,
 } from "./shopping.server";
+import {
+  matchSavedSearchChanges,
+  type ChangeSavedSearch,
+  type SavedSearchListingChange,
+} from "./saved-search-listing-changes.ts";
+import { readRequestedAlertDelivery } from "./requested-alert-delivery.server.ts";
+import { nextRequestedDelivery } from "./requested-alert-delivery.ts";
 import { sendTemplateEmail } from "./email-templates/send-email";
 import { brand } from "@/config/brand";
 import {
@@ -139,7 +146,10 @@ async function queueRecentRequestedSearches(db: any, readyAt: string | null) {
   // The existing full sweep catches older inventory after a longer outage.
   const since = new Date(Math.max(Date.parse(readyAt), now - 3600000)).toISOString();
   const cards = await all(db, "shopping_inventory", "listing_id,card,first_seen_at", (q) =>
-    q.gt("first_seen_at", since).gt("valid_until", new Date(now).toISOString()),
+    q
+      .eq("saved_search_tracked", false)
+      .gt("first_seen_at", since)
+      .gt("valid_until", new Date(now).toISOString()),
   );
   if (!cards.length) return 0;
   const searches = await all(db, "saved_searches", "id,user_id,search,paused,created_at", (q) =>
@@ -178,6 +188,80 @@ async function queueRecentRequestedSearches(db: any, readyAt: string | null) {
   return queued;
 }
 
+async function queueSavedSearchChanges(db: any, readyAt: string | null) {
+  if (!readyAt) return 0;
+  const result = await db
+    .from("shopping_saved_search_changes")
+    .select("id,listing_id,observed_at,previous_card,current_card,new_listing")
+    .is("processed_at", null)
+    .order("observed_at")
+    .order("id")
+    .limit(250);
+  if (result.error) throw Error("Listing changes could not be loaded.");
+  const changes: SavedSearchListingChange[] = result.data;
+  if (!changes.length) return 0;
+
+  const searches = (await all(
+    db,
+    "saved_searches",
+    "id,user_id,name,search,paused,created_at,updated_at",
+    (query) => query.eq("paused", false),
+  )) as ChangeSavedSearch[];
+  const byUser = new Map<string, ChangeSavedSearch[]>();
+  for (const search of searches) {
+    const owned = byUser.get(search.user_id) ?? [];
+    owned.push(search);
+    byUser.set(search.user_id, owned);
+  }
+
+  const now = Date.now();
+  let queued = 0;
+  for (const [userId, owned] of byUser) {
+    const account = await db
+      .from("shopping_accounts")
+      .select("suppressed_at")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (account.error) throw Error("Shopping preferences unavailable.");
+    const matches = matchSavedSearchChanges(userId, owned, changes, {
+      suppressedAt: account.data?.suppressed_at,
+      readyAt,
+      now,
+    });
+    if (!matches.length) continue;
+    const preferences = await readRequestedAlertDelivery(db, userId);
+    const available_at = new Date(
+      preferences.revision ? now : nextMarketingWindow(now),
+    ).toISOString();
+    for (let offset = 0; offset < matches.length; offset += 200) {
+      const written = await db
+        .from("shopping_queue")
+        .upsert(
+          matches.slice(offset, offset + 200).map((item) => ({ ...item, available_at })),
+          {
+            onConflict: "user_id,listing_id,event_key",
+            ignoreDuplicates: true,
+          },
+        )
+        .select("id");
+      if (written.error) throw Error("Changed listing matches could not be queued.");
+      queued += written.data.length;
+    }
+  }
+
+  // A retry after any failure reuses the same queue key. Mark the source
+  // events only after all shopper writes have succeeded.
+  const processed = await db
+    .from("shopping_saved_search_changes")
+    .update({ processed_at: new Date(now).toISOString() })
+    .in(
+      "id",
+      changes.map((change) => change.id),
+    );
+  if (processed.error) throw Error("Listing change checkpoint could not be saved.");
+  return queued;
+}
+
 export async function generateShoppingAlerts(db: any) {
   const controls = await shoppingControls(db),
     now = Date.now();
@@ -198,6 +282,7 @@ export async function generateShoppingAlerts(db: any) {
     ...accounts.filter((a) => a.shopping_alerts === true).map((a) => a.user_id),
     ...searches.filter((s) => !s.paused).map((s) => s.user_id),
   ]);
+  const legacyCards = cards.filter((card) => !card.saved_search_tracked);
   let queued = 0;
   for (const userId of users) {
     const account = accounts.find((a) => a.user_id === userId);
@@ -224,7 +309,7 @@ export async function generateShoppingAlerts(db: any) {
     const matches = savedSearchMatches(
       userId,
       searches,
-      cards,
+      legacyCards,
       account,
       controls.catalog_ready_at,
       now,
@@ -421,9 +506,13 @@ function shoppingNotificationRows(eligible: any[], userId: string) {
           : item.kind === "price_drop"
             ? "A listing dropped in price"
             : item.kind === "match"
-              ? "A new listing matches your search"
+              ? item.payload.listing_changed
+                ? "A listing now matches your search"
+                : "A new listing matches your search"
               : "New shopping updates for you",
-    body: item.card.title,
+    body: item.searchNames?.length
+      ? `${item.card.title} · ${item.searchNames.join(", ")}`
+      : item.card.title,
     entity_type: "shopping_alert",
     entity_id: item.id,
     destination_url: `/listings/${item.listing_id}`,
@@ -484,8 +573,9 @@ export async function processRequestedShoppingInbox(processRequests = false) {
   const controls = await shoppingControls(db);
   if (!controls.notifications) return { paused: true, published: 0 };
   if (processRequests) {
-    const [matches, requests] = await Promise.allSettled([
+    const [matches, changes, requests] = await Promise.allSettled([
       queueRecentRequestedSearches(db, controls.catalog_ready_at),
+      queueSavedSearchChanges(db, controls.catalog_ready_at),
       (async () => {
         const recovered = await db.rpc("recover_requested_price_alerts");
         if (recovered.error) return recovered;
@@ -493,12 +583,61 @@ export async function processRequestedShoppingInbox(processRequests = false) {
       })(),
     ]);
     const published = await publishPendingShoppingNotifications(db, true);
-    if (matches.status === "rejected" || requests.status === "rejected" || requests.value.error)
+    if (
+      matches.status === "rejected" ||
+      changes.status === "rejected" ||
+      requests.status === "rejected" ||
+      requests.value.error
+    )
       throw Error("Some requested shopping alerts could not be queued.");
-    return { searched: matches.value, queued: requests.value.data, published };
+    return {
+      searched: matches.value,
+      changed: changes.value,
+      queued: requests.value.data,
+      published,
+    };
   }
   return { published: await publishPendingShoppingNotifications(db, true) };
 }
+async function readyShoppingEmail(
+  db: any,
+  delivery: { user_id: string; id: string },
+  items: any[],
+  defer: Map<string, number>,
+) {
+  const emails = items.filter((item) => item.email);
+  if (!emails.some((item) => item.requested)) return emails;
+  const settings = await readRequestedAlertDelivery(db, delivery.user_id);
+  const now = Date.now();
+  return emails.filter((item) => {
+    if (!item.requested) return true;
+    const at = nextRequestedDelivery(
+      settings,
+      "email",
+      Date.parse(item.created_at),
+      now,
+      item.kind === "match",
+    );
+    if (at === null) return false;
+    if (at <= now) return true;
+    defer.set(item.id, at);
+    return false;
+  });
+}
+
+async function deferShoppingEmail(db: any, deliveryId: string, schedule: Map<string, number>) {
+  for (const at of new Set(schedule.values())) {
+    const ids = [...schedule].filter(([, time]) => time === at).map(([id]) => id);
+    const result = await db
+      .from("shopping_queue")
+      .update({ status: "pending", delivery_id: null, available_at: new Date(at).toISOString() })
+      .eq("delivery_id", deliveryId)
+      .eq("status", "processing")
+      .in("id", ids);
+    if (result.error) throw Error("Remaining updates could not be deferred.");
+  }
+}
+
 export async function deliverShoppingAlerts(db: any, limit = 20) {
   await recoverExhaustedDeliveries(db);
   let sent = 0,
@@ -540,8 +679,9 @@ export async function deliverShoppingAlerts(db: any, limit = 20) {
           });
         if (r.error) throw Error("Website notifications unavailable.");
       }
-      const eligibleEmail = eligible.filter((e) => e.email),
-        origin = brand.urls.siteUrl.replace(/\/$/, "");
+      const deferredUntil = new Map<string, number>();
+      const eligibleEmail = await readyShoppingEmail(db, delivery, eligible, deferredUntil);
+      const origin = brand.urls.siteUrl.replace(/\/$/, "");
       const campaign = eligibleEmail.length ? campaignForItem(eligibleEmail[0]) : "similar_new";
       const emailById = new Map(eligibleEmail.map((e) => [e.card.id, e]));
       const emailItems = variedMarketingCards(
@@ -572,8 +712,9 @@ export async function deliverShoppingAlerts(db: any, limit = 20) {
                 latest.account.marketing_preferences?.dailySearches !== true
               )
                 return false;
+              const ready = await readyShoppingEmail(db, delivery, latest.eligible, deferredUntil);
               return emailItems.every((item) =>
-                latest.eligible.some(
+                ready.some(
                   (e) =>
                     e.id === item.id &&
                     e.email &&
@@ -624,8 +765,20 @@ export async function deliverShoppingAlerts(db: any, limit = 20) {
           },
         );
         if (!result.sent) {
-          const r = await db.from("shopping_queue").update({ status: "suppressed" }).in("id", ids);
-          if (r.error) throw Error("Suppression unavailable.");
+          // Preferences can change while the email renders. Defer requested
+          // items that entered quiet hours and keep valid peers for the next batch.
+          if (deferredUntil.size)
+            for (const item of eligibleEmail)
+              if (!deferredUntil.has(item.id)) deferredUntil.set(item.id, Date.now());
+          await deferShoppingEmail(db, delivery.id, deferredUntil);
+          const inactive = ids.filter((id: string) => !deferredUntil.has(id));
+          if (inactive.length) {
+            const r = await db
+              .from("shopping_queue")
+              .update({ status: "suppressed" })
+              .in("id", inactive);
+            if (r.error) throw Error("Suppression unavailable.");
+          }
           const d = await db
             .from("shopping_deliveries")
             .update({ status: "suppressed", lease_until: null })
@@ -654,21 +807,12 @@ export async function deliverShoppingAlerts(db: any, limit = 20) {
         !user.app_metadata?.managed_import &&
         !user.email.endsWith(".invalid"),
       );
-      const deferred = eligibleEmail
-        .filter((item) => awaitingConfirmation || !emailItems.some((shown) => shown.id === item.id))
-        .map((item) => item.id);
-      if (deferred.length) {
-        const update = await db
-          .from("shopping_queue")
-          .update({
-            status: "pending",
-            delivery_id: null,
-            available_at: new Date(Date.now() + 86400000).toISOString(),
-          })
-          .in("id", deferred);
-        if (update.error) throw Error("Remaining updates could not be deferred.");
+      for (const item of eligibleEmail) {
+        if (awaitingConfirmation || !emailItems.some((shown) => shown.id === item.id))
+          deferredUntil.set(item.id, Date.now() + 86400000);
       }
-      const completed = ids.filter((id: string) => !deferred.includes(id));
+      await deferShoppingEmail(db, delivery.id, deferredUntil);
+      const completed = ids.filter((id: string) => !deferredUntil.has(id));
       if (completed.length) {
         const r = await db
           .from("shopping_queue")
@@ -727,6 +871,11 @@ export async function processShoppingWorker() {
   const inventory = await syncShoppingInventory(db);
   const retention = await db.rpc("retain_shopping_data");
   if (retention.error) throw Error("Shopping retention unavailable.");
+  const oldChanges = await db
+    .from("shopping_saved_search_changes")
+    .delete()
+    .lt("observed_at", new Date(Date.now() - 14 * 86400000).toISOString());
+  if (oldChanges.error) throw Error("Listing change retention unavailable.");
   await evaluateWeeklyRanking(db);
   const advertising = await (
     await import("./shopping-advertising.server")

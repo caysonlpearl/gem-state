@@ -1,3 +1,5 @@
+import { readRequestedAlertDelivery } from "../../src/lib/requested-alert-delivery.server.ts";
+import { nextRequestedDelivery } from "../../src/lib/requested-alert-delivery.ts";
 import { createClient } from "@supabase/supabase-js";
 import { readFile } from "node:fs/promises";
 import { createPrivateKey, sign } from "node:crypto";
@@ -265,7 +267,19 @@ export async function shoppingPushStillEligible(db, userId, queueId, listingId, 
     ["pending", "processing", "sent", "failed"],
     { requestedOnly: platform === "android" },
   );
-  return current.eligible.some((row) => row.listing_id === listingId);
+  const item = current.eligible.find((row) => row.listing_id === listingId);
+  if (!item) return false;
+  if (!item.requested) return true;
+  const preferences = await readRequestedAlertDelivery(db, userId);
+  const now = Date.now();
+  const at = nextRequestedDelivery(
+    preferences,
+    "phone",
+    Date.parse(item.created_at),
+    now,
+    item.kind === "match",
+  );
+  return at === null ? false : at <= now ? true : { availableAt: new Date(at).toISOString() };
 }
 export async function runMobilePushWorker({
   db,
@@ -304,6 +318,14 @@ export async function runMobilePushWorker({
           reference.platform,
         ));
       const latest = listing && shoppingAllowed ? await eligiblePush(db, row, listing, now) : null;
+      if (latest?.payload && typeof shoppingAllowed === "object") {
+        await finish({
+          status: "pending",
+          available_at: shoppingAllowed.availableAt,
+          attempts: row.attempts - 1,
+        });
+        continue;
+      }
       if (!latest?.payload) {
         await finish({ status: "suppressed" });
         counts.suppressed++;

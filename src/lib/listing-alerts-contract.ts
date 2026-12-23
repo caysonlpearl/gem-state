@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { RequestedAlertDelivery } from "./requested-alert-delivery.ts";
 
 export const alertListingId = z
   .string()
@@ -40,6 +41,7 @@ export type ListingAlert = {
 };
 export type ListingAlertScreen = {
   items: ListingAlert[];
+  delivery?: RequestedAlertDelivery;
   listing: { id: string; title: string; priceCents: number } | null;
 };
 export type ListingAlertRead = { listingId?: string };

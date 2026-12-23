@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { shoppingFoundationDatabase } from "./helpers/shopping-foundation-database.mjs";
 import { shoppingEvent } from "../src/lib/shopping-contract.ts";
 import { mobileShoppingEvent } from "../src/lib/mobile-shopping.ts";
@@ -160,4 +161,76 @@ test("retrieval provenance accepts only the four known candidate lanes on web an
         undefined,
       );
   }
+});
+
+test("ranker labels a real buyer message once across website and mobile impressions", async (t) => {
+  const { db, user: buyer, subject } = await shoppingFoundationDatabase();
+  t.after(() => db.close());
+  await db.exec(
+    readFileSync(
+      new URL(
+        "../supabase/migrations/20261222232000_shopping_verified_ranking_labels.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const seller = randomUUID(),
+    listing = randomUUID(),
+    other = randomUUID(),
+    conversation = randomUUID();
+  const contacted = new Date(Date.now() - 9 * 86400000);
+  await db.query("insert into auth.users(id) values ($1)", [seller]);
+  await db.query("insert into shopping_privacy(subject,personalization) values ($1,true)", [
+    subject,
+  ]);
+  await db.query("insert into asks(id,is_demo) values ($1,false),($2,false)", [listing, other]);
+  const model = "rules-v1";
+  const batch = randomUUID();
+  const sessions = [];
+  for (const [index, parse] of [shoppingEvent, shoppingEvent, mobileShoppingEvent].entries()) {
+    const payload = parse({
+      id: randomUUID(),
+      listingId: listing,
+      session: randomUUID(),
+      kind: "impression",
+      context: { source: "recommendation", visible: true, model, rank_batch: batch, position: 1 },
+    });
+    sessions.push(payload.session);
+    await db.query(
+      `insert into shopping_events(id,subject,user_id,session_id,kind,listing_id,context,occurred_at)
+        values($1,$2,$3,$4,'impression',$5,$6,$7)`,
+      [
+        payload.id,
+        subject,
+        buyer,
+        payload.session,
+        listing,
+        payload.context,
+        new Date(contacted.getTime() - (3 - index) * 1000),
+      ],
+    );
+  }
+  await db.query(
+    "insert into conversations(id,buyer_id,seller_id,listing_id) values($1,$2,$3,$4)",
+    [conversation, buyer, seller, listing],
+  );
+  await db.query("update shopping_events set occurred_at=$1 where id=$2", [
+    contacted,
+    conversation,
+  ]);
+  const labels = async () =>
+    (await db.query("select session,contact from shopping_training_rows()")).rows;
+  assert.equal((await labels()).length, 3);
+  assert.ok((await labels()).every((row) => !row.contact));
+  await db.query(
+    "insert into conversation_messages(conversation_id,sender_id,created_at) values($1,$2,$3)",
+    [conversation, buyer, contacted],
+  );
+  assert.deepEqual(
+    (await labels()).filter((row) => row.contact),
+    [{ session: sessions[2], contact: true }],
+  );
+  await db.query("update shopping_privacy set personalization=false where subject=$1", [subject]);
+  assert.deepEqual(await labels(), []);
 });

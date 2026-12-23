@@ -1,3 +1,5 @@
+import { AlertDeliverySettings } from "./AlertDeliverySettings";
+import type { RequestedAlertDelivery } from "../../lib/requested-alert-delivery";
 import { useEffect, useState, type FormEvent } from "react";
 import type {
   ListingAlert,
@@ -24,12 +26,14 @@ export function ListingAlertsView({
   kind,
   load,
   save,
+  saveDelivery,
   listingHref,
 }: {
   listingId?: string;
   kind?: ListingAlert["kind"];
   load: (listingId?: string) => Promise<ListingAlertScreen>;
   save: (input: ListingAlertChange) => Promise<unknown>;
+  saveDelivery?: (input: RequestedAlertDelivery) => Promise<RequestedAlertDelivery>;
   listingHref: (id: string) => string;
 }) {
   const [data, setData] = useState<ListingAlertScreen | null>(null);
@@ -87,6 +91,25 @@ export function ListingAlertsView({
     }
   }
 
+  function snooze(row: ListingAlert) {
+    const now = Date.now();
+    const day = 86400000;
+    const when = Math.max(now, Date.parse(row.remindAt ?? "") || 0) + day;
+    if (when > now + 365 * day) {
+      setError("A reminder can be scheduled up to one year ahead.");
+      return;
+    }
+    void commit({
+      listingId: row.listingId,
+      kind: "reminder",
+      enabled: true,
+      email: row.email,
+      targetCents: null,
+      remindAt: new Date(when).toISOString(),
+      previous: row.revision,
+    });
+  }
+
   return (
     <section
       className="my-5 space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-6"
@@ -115,6 +138,9 @@ export function ListingAlertsView({
         )
       ) : (
         <>
+          {data.delivery && saveDelivery && !listingId && (
+            <AlertDeliverySettings initial={data.delivery} save={saveDelivery} />
+          )}
           {selection && (
             <ListingAlertEditor
               key={`${selection.listingId}:${selection.kind}:${selection.initial?.revision ?? "new"}`}
@@ -154,6 +180,16 @@ export function ListingAlertsView({
                     >
                       {row.enabled ? "Edit" : "Set again"}
                     </button>
+                    {row.enabled && row.kind === "reminder" && (
+                      <button
+                        type="button"
+                        className={button}
+                        disabled={busy}
+                        onClick={() => snooze(row)}
+                      >
+                        Snooze 1 day
+                      </button>
+                    )}
                     {row.enabled && (
                       <button
                         type="button"
