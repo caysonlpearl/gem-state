@@ -85,7 +85,9 @@ async function mobileControl(name: "push_enabled" | "advertising_enabled") {
 async function mobilePushAvailable(platform: string | null, userId: string | null = null) {
   if (platform !== "android" && platform !== "ios") return false;
   if (platform === "ios" && serverEnv("BLUEBIRD_MOBILE_PUSH_ENABLED") !== "true") return false;
-  const result = await (await database()).rpc("mobile_push_available", {
+  const result = await (
+    await database()
+  ).rpc("mobile_push_available", {
     _platform: platform,
     _user: userId,
   });
@@ -364,7 +366,8 @@ const browseSchema = z.object({
 export const handleMobileRequest = createMobileHandler(async (request, path) => {
   const method = request.method;
   if (method === "GET" && path === "bootstrap") {
-    const platform = new URL(request.url).searchParams.get("platform") ??
+    const platform =
+      new URL(request.url).searchParams.get("platform") ??
       (/\bAndroid\b/i.test(request.headers.get("user-agent") ?? "") ? "android" : null);
     const supabaseUrl =
       serverEnv("GEM_STATE_SUPABASE_URL") || serverEnv("SUPABASE_URL") || PUBLIC_SUPABASE_URL;
@@ -717,6 +720,11 @@ export const handleMobileRequest = createMobileHandler(async (request, path) => 
       );
     const data = await mobileJson(request);
     return domain(() => alerts.changeListingAlert(db, user.id, data));
+  }
+  if (method === "PUT" && path === "account/listing-alerts/delivery") {
+    const { saveRequestedAlertDelivery } = await import("./requested-alert-delivery.server");
+    const [db, data] = await Promise.all([database(), mobileJson(request)]);
+    return domain(() => saveRequestedAlertDelivery(db, user.id, data));
   }
   if (method === "GET" && path === "notifications")
     return (await import("./mobile-notifications.server")).loadMobileNotifications(
@@ -1283,7 +1291,9 @@ export const handleMobileRequest = createMobileHandler(async (request, path) => 
   }
   if (method === "POST" && path === "devices/tap") {
     const eventId = z.string().uuid().parse(body.eventId);
-    const result = await (await database())
+    const result = await (
+      await database()
+    )
       .from("mobile_push_outbox")
       .update({ tapped_at: new Date().toISOString() })
       .eq("id", eventId)

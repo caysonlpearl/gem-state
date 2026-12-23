@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- migration-backed account records */
+import { readRequestedAlertDelivery } from "./requested-alert-delivery.server.ts";
 import { shoppingExternalEligibility } from "./shopping.server.ts";
 import {
   alertListingId,
@@ -54,7 +55,7 @@ export async function readListingAlerts(
   userId: string,
   listingId?: string,
 ): Promise<ListingAlertScreen> {
-  const [rows, listing] = await Promise.all([
+  const [rows, listing, delivery] = await Promise.all([
     db
       .from("shopping_listing_alerts")
       .select("*")
@@ -63,6 +64,7 @@ export async function readListingAlerts(
       .order("updated_at", { ascending: false })
       .limit(100),
     listingId ? currentListingAlertCard(db, alertListingId.parse(listingId)) : null,
+    listingId ? undefined : readRequestedAlertDelivery(db, userId),
   ]);
   if (rows.error) throw Error("Could not load My Alerts.");
   const keys = rows.data.map((row: any) => `request:${row.revision}`);
@@ -86,6 +88,7 @@ export async function readListingAlerts(
       .map((row: any) => row.event_key),
   );
   return {
+    delivery,
     listing: listing
       ? { id: listing.id, title: listing.title, priceCents: listing.priceCents }
       : null,

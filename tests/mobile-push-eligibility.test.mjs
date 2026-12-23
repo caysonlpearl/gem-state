@@ -17,6 +17,7 @@ function fixture() {
   };
   const rows = {
     shopping_controls: [{ id: true, notifications: true }],
+    requested_alert_delivery_preferences: [],
     shopping_accounts: [{ user_id: user, shopping_alerts: true, history_after: "1970-01-01" }],
     mobile_account_deletions: [],
     shopping_privacy: [

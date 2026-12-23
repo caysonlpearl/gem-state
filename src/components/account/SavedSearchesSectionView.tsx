@@ -104,7 +104,7 @@ export function SavedSearchesSectionView({
       <SectionHeader
         eyebrow="Saved searches"
         title={`${searches.length} saved ${searches.length === 1 ? "search" : "searches"}`}
-        body="Save the filters you use often and get an in-app or email alert when new matches arrive."
+        body="Save your filters to hear when a new or updated listing matches."
         action={
           <BrowseLink className="inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-[12.5px] font-semibold text-accent-foreground hover:opacity-90">
             <Plus size={16} weight="bold" /> New search
@@ -210,7 +210,7 @@ export function SavedSearchesSectionView({
                         ? `“${item.search["q"]}” · `
                         : `${formatSavedSearchScope(item.search as Record<string, unknown>)} · `}
                       {filterEntries.length ? `${filterEntries.length} filters · ` : ""}
-                      {item.emailAlerts ? "Email alerts on" : "In-app only"}
+                      {item.emailAlerts ? "Email alerts on" : "Email alerts off"}
                     </p>
                     {item.search.mobileCatalog === true && (
                       <p className="mt-2 text-[11px] text-muted-foreground">

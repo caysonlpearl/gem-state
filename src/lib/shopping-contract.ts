@@ -378,6 +378,12 @@ export function matchesShoppingSearch(
   const { input: filters, unsupported } = savedSearchBrowseInput(search);
   if (unsupported.length) return false;
   if (
+    (filters.priceMin != null || filters.priceMax != null) &&
+    typeof card.currency === "string" &&
+    card.currency !== "USD"
+  )
+    return false;
+  if (
     search.location &&
     !`${card.city ?? ""} ${card.state ?? ""} ${card.region ?? ""}`
       .toLowerCase()

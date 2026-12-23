@@ -46,7 +46,7 @@ export async function shoppingDeliveryCandidates(
     requestedOnly ? queue.eq("requested", true) : queue,
     db
       .from("saved_searches")
-      .select("id,search,paused,email_alerts,created_at")
+      .select("id,name,search,paused,email_alerts,created_at,updated_at")
       .eq("user_id", delivery.user_id)
       .limit(500),
     db
@@ -89,7 +89,7 @@ export async function shoppingDeliveryCandidates(
   const native = nativeIds.length
     ? await db
         .from("asks")
-        .select("id,products!inner(status)")
+        .select("id,price_cents,currency,products!inner(status)")
         .in("id", nativeIds)
         .eq("status", "active")
         .eq("is_demo", false)
@@ -98,7 +98,9 @@ export async function shoppingDeliveryCandidates(
         .eq("products.status", "published")
     : { data: [] };
   if (native.error) throw Error("Native availability unavailable.");
-  const liveNative = new Set(native.data.map((r: any) => r.id)),
+  const liveNative = new Map<string, { price_cents?: number; currency?: string }>(
+      native.data.map((r: any) => [r.id, r]),
+    ),
     byId = new Map<string, any>(inventory.data.map((r: any) => [r.listing_id, r]));
   const profile = interests(permission?.personalization ? activity : []);
   const eligible: any[] = [];
@@ -194,22 +196,40 @@ export async function shoppingDeliveryCandidates(
     )
       continue;
     let email = accountResult.data !== null && marketingAllowed(account, campaign);
+    let card = inv.card;
+    let searchNames: string[] | undefined;
     if (item.requested) {
+      const live = liveNative.get(item.listing_id);
+      if (live?.price_cents != null)
+        card = {
+          ...card,
+          priceCents: Number(live.price_cents),
+          currency: live.currency ?? card.currency,
+        };
       const matching = searches.data.filter(
         (s: any) =>
           item.payload.search_ids?.includes(s.id) &&
           !s.paused &&
           (!account.suppressed_at ||
             Date.parse(s.created_at) > Date.parse(account.suppressed_at)) &&
-          matchesShoppingSearch(inv.card, s.search ?? {}),
+          (!item.payload.trigger_search_ids ||
+            Date.parse(s.updated_at) < item.payload.observed_ms) &&
+          matchesShoppingSearch(card, s.search ?? {}),
       );
-      if (!matching.length) continue;
+      const triggering = item.payload.trigger_search_ids
+        ? matching.filter((s: any) => item.payload.trigger_search_ids.includes(s.id))
+        : matching;
+      if (!triggering.length) continue;
+      searchNames = [...new Set<string>(matching.map((s: any) => s.name).filter(Boolean))].slice(
+        0,
+        2,
+      );
       email =
         email &&
-        matching.some((s: any) => s.email_alerts) &&
+        triggering.some((s: any) => s.email_alerts) &&
         prefs.data?.saved_search_matches !== false;
     }
-    eligible.push({ ...item, card: inv.card, email });
+    eligible.push({ ...item, card, email, searchNames });
   }
   const allowed = await shoppingExternalEligibility(
     db,

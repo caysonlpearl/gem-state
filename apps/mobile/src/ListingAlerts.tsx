@@ -1,3 +1,4 @@
+import type { RequestedAlertDelivery } from "../../../src/lib/requested-alert-delivery";
 import { useCallback } from "react";
 import { ListingAlertsView } from "../../../src/components/account/ListingAlertsView";
 import type {
@@ -36,12 +37,21 @@ export function NativeListingAlerts({
       }),
     [ownerId],
   );
+  const saveDelivery = useCallback(
+    (data: RequestedAlertDelivery) =>
+      api<RequestedAlertDelivery>("account/listing-alerts/delivery", "PUT", data, undefined, {
+        userId: ownerId,
+        installId: installIdentifier(),
+      }),
+    [ownerId],
+  );
   return (
     <ListingAlertsView
       listingId={listingId}
       kind={kind}
       load={load}
       save={save}
+      saveDelivery={saveDelivery}
       listingHref={(id) => `#/listings/${encodeURIComponent(id)}`}
     />
   );
