@@ -184,6 +184,13 @@ test("the real sweep reports retention failure before ranking, advertising or sh
       or() {
         return q;
       },
+      delete() {
+        calls.push("retire_listing_changes");
+        return q;
+      },
+      lt() {
+        return { error: null };
+      },
       select() {
         return q;
       },
@@ -238,7 +245,13 @@ test("the real sweep reports retention failure before ranking, advertising or sh
         paused: true,
         exported: 0,
       });
-      assert.deepEqual(calls, ["inventory", "retain_shopping_data", "ranking", "advertising"]);
+      assert.deepEqual(calls, [
+        "inventory",
+        "retain_shopping_data",
+        "retire_listing_changes",
+        "ranking",
+        "advertising",
+      ]);
     }
   }
 });

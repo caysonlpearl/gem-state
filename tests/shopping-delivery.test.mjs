@@ -7,6 +7,9 @@ import { shoppingActivity } from "../src/lib/shopping.server.ts";
 import * as contract from "../src/lib/shopping-contract.ts";
 import * as deliveryEligibility from "../src/lib/shopping-delivery-eligibility.ts";
 import * as marketing from "../src/lib/shopping-marketing.ts";
+import * as listingChanges from "../src/lib/saved-search-listing-changes.ts";
+import * as settingsContract from "../src/lib/requested-alert-delivery.ts";
+import * as settingsServer from "../src/lib/requested-alert-delivery.server.ts";
 const source = readFileSync(
   new URL("../src/lib/shopping-worker.server.ts", import.meta.url),
   "utf8",
@@ -71,6 +74,7 @@ function harness({
         previous_price_cents: 3300000,
         price_version: "one",
         first_seen_at: now,
+        saved_search_tracked: false,
         valid_until: new Date(Date.now() + 86400000).toISOString(),
       },
     ],
@@ -82,6 +86,7 @@ function harness({
         paused: false,
         email_alerts: true,
         created_at: "2026-01-01",
+        updated_at: "2026-01-01",
       },
     ],
     mobile_account_deletions: [],
@@ -295,8 +300,13 @@ function harness({
           error: null,
         };
       }
+      if (name === "recover_requested_price_alerts") return { data: null, error: null };
+      if (name === "queue_requested_listing_alerts") return { data: 0, error: null };
       assert.equal(name, "claim_shopping_delivery");
-      const rows = tables.shopping_queue.filter((r) => r.status === "pending");
+      const rows = tables.shopping_queue.filter(
+        (r) =>
+          r.status === "pending" && (!r.available_at || Date.parse(r.available_at) <= Date.now()),
+      );
       if (!rows.length) return { data: [], error: null };
       const d = {
         id: randomUUID(),
@@ -307,7 +317,7 @@ function harness({
         tracking_token: randomUUID(),
         created_at: new Date().toISOString(),
       };
-      rows.forEach((r) => (r.status = "processing"));
+      rows.forEach((r) => Object.assign(r, { status: "processing", delivery_id: d.id }));
       tables.shopping_deliveries.push(d);
       return { data: [structuredClone(d)], error: null };
     },
@@ -335,6 +345,9 @@ function harness({
   const exports = {};
   new Function("require", "exports", compiled)((name) => {
     if (name === "./shopping-contract") return contract;
+    if (name === "./saved-search-listing-changes.ts") return listingChanges;
+    if (name === "./requested-alert-delivery.ts") return settingsContract;
+    if (name === "./requested-alert-delivery.server.ts") return settingsServer;
     if (name === "./shopping-marketing.ts") return marketing;
     if (name === "./shopping-delivery-eligibility.ts") return deliveryEligibility;
     if (name === "./shopping.server")
@@ -799,4 +812,61 @@ test("web views must stay half visible in the foreground for a full impression",
   assert.deepEqual(tracked, [["impression", "listing-id", { rank_retrieval: 2, visible: true }]]);
   stop();
   assert.equal(visibilityListeners.size, 0);
+});
+
+test("the scheduled inbox publishes a changed listing once with both saved-search reasons", async () => {
+  const h = harness();
+  const budget = { category: "cars-trucks", priceMax: 31000 };
+  h.tables.shopping_queue = [];
+  h.tables.saved_searches = ["Trucks under $31,000", "Boise trucks"].map((name) => ({
+    ...h.tables.saved_searches[0],
+    id: randomUUID(),
+    name,
+    search: budget,
+  }));
+  h.tables.shopping_inventory[0].saved_search_tracked = true;
+  h.tables.shopping_saved_search_changes = [
+    {
+      id: randomUUID(),
+      listing_id: h.card.id,
+      observed_at: new Date().toISOString(),
+      previous_card: { ...h.card, priceCents: 3_300_000 },
+      current_card: h.card,
+      new_listing: false,
+      processed_at: null,
+    },
+  ];
+  const first = await h.worker.processRequestedShoppingInbox(true);
+  const second = await h.worker.processRequestedShoppingInbox(true);
+  assert.equal(first.changed, 1);
+  assert.equal(first.published, 1);
+  assert.equal(second.changed, 0);
+  assert.equal(second.published, 0);
+  assert.equal(h.tables.notifications[0].title, "A listing now matches your search");
+  assert.equal(h.tables.notifications[0].destination_url, "/listings/dealerfeed-a");
+  assert.match(h.tables.notifications[0].body, /Trucks under \$31,000, Boise trucks/);
+});
+
+test("quiet hours defer requested email without delaying the inbox or claiming again immediately", async () => {
+  const h = harness({ requested: true });
+  const now = new Date();
+  const clock = now.getUTCHours() * 60 + now.getUTCMinutes();
+  h.tables.requested_alert_delivery_preferences = [
+    {
+      user_id: h.user,
+      phone: true,
+      email: true,
+      frequency: "as_requested",
+      time_zone: "UTC",
+      quiet_start: (clock + 1439) % 1440,
+      quiet_end: (clock + 15) % 1440,
+      revision: randomUUID(),
+    },
+  ];
+  await h.worker.deliverShoppingAlerts(h.db);
+  assert.equal(h.tables.notifications.length, 1);
+  assert.equal(h.emails.length, 0);
+  assert.equal(h.tables.shopping_deliveries.length, 1);
+  assert.equal(h.tables.shopping_queue[0].status, "pending");
+  assert.ok(Date.parse(h.tables.shopping_queue[0].available_at) > Date.now());
 });
