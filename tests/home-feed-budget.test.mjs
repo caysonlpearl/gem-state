@@ -353,3 +353,38 @@ test("Twin Falls rental houses take priority over apartments and nearby homes wh
   await f.api.advanceHomeFeed("magic-valley");
   assert.deepEqual(f.calls, [{ type: "detail", id: "5", provider: "realestate" }]);
 });
+
+test("Twin Falls and the rest of the Real Estate Data feed share detail turns after initial fill", async () => {
+  const extraHomes = [
+    { id: "east-next", address: "7 Main St", city: "Idaho Falls" },
+    { id: "twin-next", address: "8 Main St", city: "Twin Falls" },
+    { id: "east-live", address: "9 Main St", city: "Idaho Falls" },
+    { id: "twin-live", address: "10 Main St", city: "Twin Falls" },
+  ].map((home) => ({
+    ...home,
+    state: "ID",
+    mode: "rent",
+    propertyType: "Single-family home",
+  }));
+  for (const [lastDetail, expected] of [
+    ["east-live", "twin-next"],
+    ["twin-live", "east-next"],
+  ]) {
+    const f = fixture({
+      complete: ["2", "east-live", "twin-live"],
+      extraHomes,
+      recent: [
+        {
+          ...request(lastDetail, "realestate"),
+          created_at: new Date(Date.now() - 86_400_000).toISOString(),
+        },
+        {
+          ...request(lastDetail === "east-live" ? "twin-live" : "east-live", "realestate"),
+          created_at: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+        },
+      ],
+    });
+    await f.api.advanceHomeFeed();
+    assert.equal(f.calls.find((call) => call.provider === "realestate").id, expected);
+  }
+});
