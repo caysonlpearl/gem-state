@@ -138,8 +138,9 @@ async function advanceHomeFeedFor(
   const ninja = await import("./openwebninja.server");
   const db = ninja.cacheDb();
   if (!db || !ninja.openWebNinjaConfigured(provider)) return { skipped: "not configured" };
-  const since = new Date(Date.now() - 31 * 86_400_000).toISOString();
-  const today = Date.now() - 86_400_000;
+  const now = Date.now();
+  const since = new Date(now - 31 * 86_400_000).toISOString();
+  const today = now - 86_400_000;
   const { data: recentRequests, error: paceError } = await db
     .from("openwebninja_api_requests")
     .select("cache_key,provider,account,created_at")
@@ -156,11 +157,16 @@ async function advanceHomeFeedFor(
   // A failed/partial property must not monopolize the queue or be retried by
   // the other subscription immediately. Retry it after a day, within DB caps.
   const attempted = new Set<string>();
+  let lastProviderDetail: { id: string; requestedAt: number } | undefined;
   for (const row of recentRequests ?? []) {
-    if ((Date.parse(row.created_at) || Date.now()) < today) continue;
     try {
       const key = JSON.parse(row.cache_key);
-      if (key.kind === "property") attempted.add(String(key.id));
+      if (key.kind !== "property" || key.id == null) continue;
+      const id = String(key.id);
+      const requestedAt = Date.parse(row.created_at) || now;
+      if (requestedAt >= today) attempted.add(id);
+      if (row.provider === provider && requestedAt > (lastProviderDetail?.requestedAt ?? 0))
+        lastProviderDetail = { id, requestedAt };
     } catch {
       /* Old malformed diagnostics are not property candidates. */
     }
@@ -258,10 +264,15 @@ async function advanceHomeFeedFor(
   });
   const regionMode = (home: OpenWebNinjaHome) => `${homeFeedRegion(home)?.key}:${home.mode}`;
   const completeModes = new Set(homes.filter((home) => have.has(home.id)).map(regionMode));
+  const twinFallsRentals = new Set(
+    homes
+      .filter((home) => home.mode === "rent" && home.city.trim().toLowerCase() === "twin falls")
+      .map((home) => home.id),
+  );
   const houseTypes = ["Single-family home", "Townhome", "Duplex"];
   const needsLocalRentalHouse = !homes.some(
     (home) =>
-      home.city.toLowerCase() === "twin falls" &&
+      twinFallsRentals.has(home.id) &&
       have.has(home.id) &&
       houseTypes.includes(canonicalHomePropertyType(home.propertyType) ?? ""),
   );
@@ -272,8 +283,13 @@ async function advanceHomeFeedFor(
       !houseTypes.includes(canonicalHomePropertyType(home.propertyType) ?? "")
     )
       return 0;
-    return home.city.toLowerCase() === "twin falls" ? 2 : 1;
+    return twinFallsRentals.has(home.id) ? 2 : 1;
   };
+  // Search pages arrive at different times. Alternating successful reservations
+  // gives Twin Falls a turn even when Eastern Idaho's newer searches sort first.
+  const twinFallsTurn = !twinFallsRentals.has(lastProviderDetail?.id ?? "");
+  const detailTurn = (home: OpenWebNinjaHome) =>
+    Number(provider === "realestate" && !areaKey && twinFallsRentals.has(home.id) === twinFallsTurn);
   const ids = [
     ...new Set(
       homes
@@ -282,6 +298,7 @@ async function advanceHomeFeedFor(
           (a, b) =>
             priorityHouse(b) - priorityHouse(a) ||
             Number(!completeModes.has(regionMode(b))) - Number(!completeModes.has(regionMode(a))) ||
+            detailTurn(b) - detailTurn(a) ||
             Number(dueDetails.has(b.id)) - Number(dueDetails.has(a.id)),
         )
         .map((home) => home.id),
