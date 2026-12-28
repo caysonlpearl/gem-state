@@ -61,6 +61,27 @@ test("an incomplete or throwing build is never saved or served", async () => {
   assert.equal(f.store.writes, 0);
 });
 
+test("a stale complete sitemap is served immediately while a rebuild runs in the background", async () => {
+  const f = fixture(savedAt(1_000_000_000 - SITEMAP_FRESH_MS - 1));
+  let release;
+  const started = new Promise((resolve) => { release = resolve; });
+  const scheduled = [];
+  const served = await f.snapshots.serve(
+    "full",
+    async () => {
+      await started;
+      return { xml: xml(5), urls: 5 };
+    },
+    (task) => scheduled.push(task),
+  );
+  assert.equal(served.source, "last-good");
+  assert.equal(served.snapshot.urls, 3);
+  assert.equal(f.store.writes, 0);
+  release();
+  await Promise.all(scheduled);
+  assert.equal(f.store.saved.urls, 5);
+});
+
 test("simultaneous requests share one build, and a storage outage does not block a complete sitemap", async () => {
   const f = fixture(null);
   f.store.read = async () => { throw new Error("down"); };

@@ -63,7 +63,7 @@ export type EditorialSource = {
   nextRefreshAt: string | null;
   lastError: string | null;
 };
-export type NewsFilters = { topic?: NewsTopic; state?: "ID" | "UT"; page: number };
+export type NewsFilters = { topic?: NewsTopic; state?: "ID" | "UT"; page?: number };
 export const NEWS_PAGE_SIZE = 16;
 export const NEWS_REFRESH_MS = 6 * 60 * 60_000;
 export const NEWS_UTAH_DAILY_AUTO_LIMIT = 4;
@@ -212,7 +212,9 @@ export function newsFilters(value: Record<string, unknown>): NewsFilters {
   return {
     topic: newsTopic(value.topic),
     state: value.state === "ID" || value.state === "UT" ? value.state : undefined,
-    page: Number.isInteger(page) && page >= 1 ? Math.min(page, 1000) : 1,
+    // Omit the default first page so /news stays the canonical URL instead of
+    // redirecting to /news?page=1.
+    ...(Number.isInteger(page) && page > 1 ? { page: Math.min(page, 1000) } : {}),
   };
 }
 const categoryNames: Record<string, string> = {

@@ -110,14 +110,14 @@ test("news filters ignore marketplace location and constrain paging", () => {
   assert.deepEqual(newsFilters({ city: "Twin Falls", radiusMiles: 25, page: -1 }), {
     topic: undefined,
     state: undefined,
-    page: 1,
   });
   assert.deepEqual(newsFilters({ topic: "business-jobs", state: "UT", page: "2" }), {
     topic: "business-jobs",
     state: "UT",
     page: 2,
   });
-  assert.equal(newsFilters({ topic: "invented", page: Infinity }).page, 1);
+  assert.equal(newsFilters({ topic: "invented", page: Infinity }).page, undefined);
+  assert.equal(newsFilters({ page: 1 }).page, undefined);
   assert.equal(canonicalPagePath("/news/", { page: 2, city: "Twin Falls" }), "/news?page=2");
 });
 test("CTA destinations use real categories, home aliases, cities, and state", () => {

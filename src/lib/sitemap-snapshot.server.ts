@@ -1,4 +1,5 @@
 import { serverEnv } from "./runtime-env.server";
+import { runRequestBackground } from "./request-background.server";
 import {
   createSitemapSnapshots,
   type SitemapBuild,
@@ -30,7 +31,7 @@ const shared = createSitemapSnapshots({
     const response = await fetch(
       `${base}/storage/v1/object/public/${bucket}/${objectPath(scope)}`,
       {
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(8000),
       },
     );
     if (!response.ok) throw new Error("Saved sitemap unavailable.");
@@ -62,4 +63,33 @@ const shared = createSitemapSnapshots({
 });
 
 export const serveSitemap = (scope: SitemapScope, build: () => Promise<SitemapBuild>) =>
-  shared.serve(scope, build);
+  shared.serve(scope, build, (task) => {
+    void runRequestBackground(() => task);
+  });
+
+export const refreshSitemap = (scope: SitemapScope, build: () => Promise<SitemapBuild>) =>
+  shared.refresh(scope, build);
+
+/** Rebuild both public sitemap views from saved inventory. Used by cron. */
+export async function refreshPublicSitemaps() {
+  const { buildSitemap } = await import("@/routes/sitemap[.]xml");
+  const listings = await refreshSitemap("listings", async () => {
+    const response = await buildSitemap(true);
+    if (response.status !== 200)
+      return { stage: response.headers.get("X-Bluebird-Sitemap-Stage") ?? "build" };
+    return {
+      xml: await response.text(),
+      urls: Number(response.headers.get("X-Bluebird-Sitemap-URLs")),
+    };
+  });
+  const full = await refreshSitemap("full", async () => {
+    const response = await buildSitemap(false);
+    if (response.status !== 200)
+      return { stage: response.headers.get("X-Bluebird-Sitemap-Stage") ?? "build" };
+    return {
+      xml: await response.text(),
+      urls: Number(response.headers.get("X-Bluebird-Sitemap-URLs")),
+    };
+  });
+  return { listings: listings?.urls ?? 0, full: full?.urls ?? 0 };
+}

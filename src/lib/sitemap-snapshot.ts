@@ -18,6 +18,7 @@ type Store = {
   read(scope: SitemapScope): Promise<unknown>;
   write(snapshot: SitemapSnapshot): Promise<void>;
 };
+type Schedule = (task: Promise<unknown>) => void;
 
 const completeXml = (xml: unknown, urls: unknown) =>
   typeof xml === "string" &&
@@ -66,19 +67,30 @@ export function createSitemapSnapshots(store: Store, clock: () => number = Date.
     await store.write(snapshot).catch(() => undefined);
     return snapshot;
   }
-  async function serve(
-    scope: SitemapScope,
-    build: () => Promise<SitemapBuild>,
-  ): Promise<SitemapServed> {
-    const remote = await store.read(scope).catch(() => null);
-    const saved = usableSitemapSnapshot(remote, scope, clock()) ? remote : null;
-    if (saved && clock() - saved.generatedAt < SITEMAP_FRESH_MS)
-      return { snapshot: saved, source: "saved" };
+  function startBuild(scope: SitemapScope, build: () => Promise<SitemapBuild>) {
     // Simultaneous requests share one build instead of competing for the same reads.
     let task = building.get(scope);
     if (!task) {
       task = rebuild(scope, build).finally(() => building.delete(scope));
       building.set(scope, task);
+    }
+    return task;
+  }
+  async function serve(
+    scope: SitemapScope,
+    build: () => Promise<SitemapBuild>,
+    schedule?: Schedule,
+  ): Promise<SitemapServed> {
+    const remote = await store.read(scope).catch(() => null);
+    const saved = usableSitemapSnapshot(remote, scope, clock()) ? remote : null;
+    if (saved && clock() - saved.generatedAt < SITEMAP_FRESH_MS)
+      return { snapshot: saved, source: "saved" };
+    const task = startBuild(scope, build);
+    // A crawler should never wait on a multi-second rebuild when a complete
+    // last-good copy is still inside the stale window.
+    if (saved && schedule) {
+      schedule(task.then(() => undefined));
+      return { snapshot: saved, source: "last-good" };
     }
     const result = await task;
     if ("xml" in result) return { snapshot: result, source: "built" };
@@ -86,5 +98,9 @@ export function createSitemapSnapshots(store: Store, clock: () => number = Date.
       return { snapshot: saved, source: "last-good" };
     return { stage: result.stage };
   }
-  return { serve };
+  async function refresh(scope: SitemapScope, build: () => Promise<SitemapBuild>) {
+    const result = await startBuild(scope, build);
+    return "xml" in result ? result : null;
+  }
+  return { serve, refresh };
 }

@@ -13,7 +13,12 @@ import { guides } from "@/content/guides";
 import { dealerSitemapEntries } from "@/lib/dealer-sitemap.server";
 import { listingPath } from "@/lib/listing-url";
 import { isIndexablePartnerDetail } from "@/lib/partner-seo";
-import { fetchLiveListings, tallyLandingPages, landingPathsFor } from "@/lib/landing-pages.server";
+import {
+  fetchLiveListings,
+  tallyLandingPages,
+  landingPathsFor,
+  isUncategorizedPlaceHub,
+} from "@/lib/landing-pages.server";
 import { vehicleLandingReferences } from "@/lib/vehicle-sitemap";
 import { reportMonthOf } from "@/lib/market-stats";
 import { MARKET_REPORT_MIN_LISTINGS } from "@/lib/market-report.functions";
@@ -118,7 +123,10 @@ function browseSitemapSources() {
 
 function xmlResponse(entries: ReturnType<typeof urlEntry>[]) {
   const uniqueEntries = new Map<string, string>();
-  for (const { path, xml } of entries) uniqueEntries.set(path, xml);
+  for (const { path, xml } of entries) {
+    if (!isSitemapAllowedPath(path.split("?")[0] ?? path)) continue;
+    uniqueEntries.set(path, xml);
+  }
   const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...uniqueEntries.values()].join("\n")}\n</urlset>\n`;
   return new Response(body, {
     headers: {
@@ -166,33 +174,37 @@ export const Route = createFileRoute("/sitemap.xml")({
   server: {
     handlers: {
       GET: async ({ request }) => {
-        const listingsOnly = new URL(request.url).searchParams.get("scope") === "listings";
-        const served = await serveSitemap(listingsOnly ? "listings" : "full", async () => {
-          const response = await buildSitemap(listingsOnly);
-          if (response.status !== 200)
-            return { stage: response.headers.get("X-Bluebird-Sitemap-Stage") ?? "build" };
-          return {
-            xml: await response.text(),
-            urls: Number(response.headers.get("X-Bluebird-Sitemap-URLs")),
-          };
-        });
-        if (!("snapshot" in served)) return unavailable(served.stage);
-        return new Response(served.snapshot.xml, {
-          headers: {
-            "Content-Type": "application/xml; charset=utf-8",
-            "Cache-Control": "public, max-age=300, stale-if-error=600",
-            "X-Bluebird-Sitemap-URLs": String(served.snapshot.urls),
-            "X-Bluebird-Sitemap-Revision": "public-pages-v2",
-            "X-Bluebird-Sitemap-Generated": new Date(served.snapshot.generatedAt).toISOString(),
-            "X-Bluebird-Sitemap-Source": served.source,
-          },
-        });
+        try {
+          const listingsOnly = new URL(request.url).searchParams.get("scope") === "listings";
+          const served = await serveSitemap(listingsOnly ? "listings" : "full", async () => {
+            const response = await buildSitemap(listingsOnly);
+            if (response.status !== 200)
+              return { stage: response.headers.get("X-Bluebird-Sitemap-Stage") ?? "build" };
+            return {
+              xml: await response.text(),
+              urls: Number(response.headers.get("X-Bluebird-Sitemap-URLs")),
+            };
+          });
+          if (!("snapshot" in served)) return unavailable(served.stage);
+          return new Response(served.snapshot.xml, {
+            headers: {
+              "Content-Type": "application/xml; charset=utf-8",
+              "Cache-Control": "public, max-age=300, stale-if-error=600",
+              "X-Bluebird-Sitemap-URLs": String(served.snapshot.urls),
+              "X-Bluebird-Sitemap-Revision": "public-pages-v2",
+              "X-Bluebird-Sitemap-Generated": new Date(served.snapshot.generatedAt).toISOString(),
+              "X-Bluebird-Sitemap-Source": served.source,
+            },
+          });
+        } catch {
+          return unavailable("build");
+        }
       },
     },
   },
 });
 
-async function buildSitemap(listingsOnly: boolean): Promise<Response> {
+export async function buildSitemap(listingsOnly: boolean): Promise<Response> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
   const live = await shortCache("sitemap-native-listings", PUBLIC_PAGE_CACHE_MS, async () => {
@@ -286,7 +298,10 @@ async function buildSitemap(listingsOnly: boolean): Promise<Response> {
 
   const pages = tallyLandingPages(listings);
   for (const reference of vehicleLandingReferences(cachedVehicles)) {
+    // City/region hubs show dealer-feed vehicles, not MarketCheck inventory.
+    const placeHubs = reference.id.startsWith("dealerfeed-");
     for (const { path, minimum } of landingPathsFor(reference.categorySlug, reference.details)) {
+      if (!placeHubs && isUncategorizedPlaceHub(path)) continue;
       // Seen dates qualify freshness but are not content-modification timestamps.
       pages.add(path, reference.createdAt, "", minimum);
     }
@@ -303,12 +318,17 @@ async function buildSitemap(listingsOnly: boolean): Promise<Response> {
       home_property_type: card.home?.propertyType,
       job_employment_type: card.job?.employmentType,
     };
-    for (const { path, minimum } of landingPathsFor(card.categorySlug, details))
+    // Homes stay on homes pages; jobs and pets also appear on city/region hubs.
+    const placeHubs = card.categorySlug !== "other-real-estate";
+    for (const { path, minimum } of landingPathsFor(card.categorySlug, details)) {
+      if (!placeHubs && isUncategorizedPlaceHub(path)) continue;
       pages.add(path, card.createdAt, "", minimum, hasCurrentHomeCache(card));
+    }
   }
   for (const row of directoryReferences) {
     // Count every saved business toward the broad service collections,
     // while each focused trade uses the same primary/secondary taxonomy.
+    // Directory businesses are not part of uncategorized city/region hubs.
     const paths = new Map<string, number>();
     for (const trade of new Set([row.trade, ...row.trades])) {
       for (const { path, minimum } of landingPathsFor("services", {
@@ -318,8 +338,10 @@ async function buildSitemap(listingsOnly: boolean): Promise<Response> {
         vehicle_make: null,
         vehicle_model: null,
         service_subcategory: trade,
-      }))
+      })) {
+        if (isUncategorizedPlaceHub(path)) continue;
         paths.set(path, minimum);
+      }
     }
     for (const [path, minimum] of paths)
       pages.add(path, row.verifiedAt ?? row.createdAt, "", minimum);
