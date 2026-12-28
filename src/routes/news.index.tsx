@@ -11,7 +11,7 @@ export const Route = createFileRoute("/news/")({
   loaderDeps: ({ search }) => search,
   loader: async ({ deps }) => {
     const data = await getNewsIndex({ data: deps });
-    if (deps.page > 1 && data.cards.length === 0) throw notFound();
+    if ((deps.page ?? 1) > 1 && data.cards.length === 0) throw notFound();
     return data;
   },
   staleTime: 0,

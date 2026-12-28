@@ -12,6 +12,7 @@ const card = (id, createdAt = "2026-10-30T00:00:00Z") => ({
 });
 test("cached vehicles preserve geography and taxonomy without generating seller records", () => {
   assert.deepEqual(vehicleLandingReferences([card("marketcheck-dealer-1")]), [{
+    id: "marketcheck-dealer-1",
     createdAt: "2026-10-30T00:00:00Z",
     categorySlug: "cars-trucks",
     details: { city: "Boise", state: "ID", region: "Treasure Valley", vehicle_make: "Toyota", vehicle_model: "Tacoma" },
@@ -36,6 +37,8 @@ test("direct inventory categories are retained rather than counted as cars and t
 });
 test("sitemap includes regional cached vehicles, all published direct categories, and fresh rescue profiles", () => {
   const source = readFileSync(new URL("../src/routes/sitemap[.]xml.ts", import.meta.url), "utf8");
+  assert.match(source, /isUncategorizedPlaceHub/);
+  assert.match(source, /Directory businesses are not part of uncategorized city\/region hubs/);
   assert.match(source, /dealerFeedCards\(\{\}\)/);
   assert.match(source, /cachedRegionalMarketCheckCards\(\)/);
   const cache = readFileSync(new URL("../src/lib/marketcheck.server.ts", import.meta.url), "utf8");

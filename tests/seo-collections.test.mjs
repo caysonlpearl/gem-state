@@ -160,6 +160,10 @@ test("the same real city radius and home mode qualify sitemap collections", () =
     home_property_type: "Single-family home",
   };
   const paths = landings.landingPathsFor("other-real-estate", details).map((x) => x.path);
+  assert.equal(landings.isUncategorizedPlaceHub("/idaho/twin-falls"), true);
+  assert.equal(landings.isUncategorizedPlaceHub("/idaho/magic-valley"), true);
+  assert.equal(landings.isUncategorizedPlaceHub("/idaho/homes"), false);
+  assert.equal(landings.isUncategorizedPlaceHub("/idaho/twin-falls/homes"), false);
   assert.ok(paths.includes("/idaho/twin-falls/houses-for-rent"));
   assert.ok(!paths.includes("/idaho/boise/houses-for-rent"));
   assert.ok(!paths.includes("/idaho/homes-for-sale"));

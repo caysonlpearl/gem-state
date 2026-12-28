@@ -5,6 +5,7 @@ import {
   canonicalMake,
   canonicalModel,
   categoryPagePath,
+  placeFromSlug,
   placePath,
   vehiclePagePath,
 } from "@/lib/place-pages";
@@ -129,6 +130,12 @@ export async function fetchLiveListings(
     if (batch.length < pageSize) break;
   }
   return rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+}
+
+/** City and region hubs have no category segment: /idaho/boise, /idaho/treasure-valley. */
+export function isUncategorizedPlaceHub(path: string) {
+  const match = /^\/idaho\/([a-z0-9-]+)$/.exec(path);
+  return Boolean(match && placeFromSlug(match[1]));
 }
 
 /** The landing pages one listing appears on, with each page's listing minimum. */

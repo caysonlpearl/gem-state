@@ -14,6 +14,7 @@ export function vehicleLandingReferences(cards: readonly {
     seen.add(card.id);
     return true;
   }).map((card) => ({
+    id: card.id,
     createdAt: card.createdAt,
     categorySlug: card.categorySlug ?? "cars-trucks",
     details: {

@@ -225,6 +225,9 @@ export default {
         import("./lib/seo-prewarm.server")
           .then((module) => module.prewarmSeoPages())
           .catch(() => null),
+        import("./lib/sitemap-snapshot.server")
+          .then((module) => module.refreshPublicSitemaps())
+          .catch(() => console.warn("Sitemap refresh deferred; last complete copy retained.")),
         import("./lib/saved-search-worker.server").then(({ processSavedSearchAlerts }) =>
           processSavedSearchAlerts(),
         ),

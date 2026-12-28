@@ -68,6 +68,7 @@ export const getNewsIndex = createServerFn({ method: "GET" })
       .select(`${EDITORIAL_CARD_COLUMNS},source_images_permitted`, { count: "exact" });
     if (data.topic) query = query.eq("topic", data.topic);
     if (data.state) query = query.eq("state", data.state);
+    const page = data.page ?? 1;
     const {
       data: rows,
       error,
@@ -77,18 +78,18 @@ export const getNewsIndex = createServerFn({ method: "GET" })
       .order("state", { ascending: true })
       .order("published_at", { ascending: false })
       .order("id")
-      .range((data.page - 1) * NEWS_PAGE_SIZE, data.page * NEWS_PAGE_SIZE - 1)
+      .range((page - 1) * NEWS_PAGE_SIZE, page * NEWS_PAGE_SIZE - 1)
       .abortSignal(AbortSignal.timeout(8000));
     // PostgREST reports an out-of-range page as 416 rather than an empty
     // result. Let the route return its normal 404 for that page.
-    if (error && !(data.page > 1 && error.code === "PGRST103"))
+    if (error && !(page > 1 && error.code === "PGRST103"))
       throw new Error("Bluebird Local is temporarily unavailable. Please try again.");
     return {
       cards: ((rows || []) as any[]).map((row: any) =>
         publicCard({ ...articleFromRow(row), sourceImagesPermitted: row.source_images_permitted }),
       ),
       total: count || 0,
-      page: data.page,
+      page,
       pageSize: NEWS_PAGE_SIZE,
     };
   });
