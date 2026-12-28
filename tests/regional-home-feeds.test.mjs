@@ -36,7 +36,28 @@ import {
   propertyCacheFetchedAt,
   HOME_DETAIL_REFRESH_MS,
 } from "../src/lib/openwebninja-cache.ts";
-import { OPENWEBNINJA_ID } from "../src/lib/openwebninja-contract.ts";
+import { normalizeOpenWebNinjaProperty, OPENWEBNINJA_ID } from "../src/lib/openwebninja-contract.ts";
+
+test("a verified studio bedroom count qualifies as one of two property facts", () => {
+  const input = {
+    homeType: "APARTMENT",
+    description: "Furnished studio with a private bathroom.",
+    photos: ["https://example.com/studio.jpg", "https://example.com/bathroom.jpg"],
+    resoFacts: { bedrooms: 0, bathrooms: 1 },
+  };
+  const studio = normalizeOpenWebNinjaProperty({ data: input });
+  assert.equal(studio.bedrooms, 0);
+  assert.equal(studio.bathrooms, 1);
+  assert.equal(studio.squareFeet, null);
+  assert.equal(hasCompleteHomeDetails(studio), true);
+
+  const missing = normalizeOpenWebNinjaProperty({
+    data: { ...input, resoFacts: { bedrooms: "   ", bathrooms: 1 } },
+  });
+  assert.equal(missing.bedrooms, null);
+  assert.equal(hasCompleteHomeDetails(missing), false);
+  assert.equal(hasCompleteHomeDetails({ ...studio, images: [studio.images[0]] }), false);
+});
 const home = (city, extra = {}) => ({
   id: "1",
   address: "1 Main St",

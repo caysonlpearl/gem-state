@@ -89,7 +89,8 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
     : null;
 
 const num = (value: unknown) => {
-  const n = typeof value === "string" ? Number(value.replace(/[$,]/g, "")) : value;
+  const cleaned = typeof value === "string" ? value.replace(/[$,]/g, "").trim() : value;
+  const n = typeof cleaned === "string" && cleaned ? Number(cleaned) : cleaned;
   return typeof n === "number" && Number.isFinite(n) ? n : null;
 };
 
@@ -447,8 +448,10 @@ export function normalizeOpenWebNinjaProperty(payload: unknown): OpenWebNinjaPro
     propertyType: canonicalHomePropertyType(
       firstValue(record, "homeType", "propertyTypeDimension", "property_type"),
     ),
-    bedrooms: num(firstValue(record, "bedrooms", "beds")),
-    bathrooms: num(firstValue(record, "bathrooms", "baths")),
+    bedrooms:
+      num(firstValue(record, "bedrooms", "beds")) ?? num(firstValue(facts, "bedrooms", "beds")),
+    bathrooms:
+      num(firstValue(record, "bathrooms", "baths")) ?? num(firstValue(facts, "bathrooms", "baths")),
     squareFeet: num(firstValue(record, "livingArea", "livingAreaValue", "squareFeet", "sqft")),
     description:
       text(firstValue(record, ...DESCRIPTION_KEYS)) ??

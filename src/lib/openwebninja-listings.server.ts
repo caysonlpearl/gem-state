@@ -421,7 +421,8 @@ export async function openWebNinjaDetail(listingId: string): Promise<ClassifiedD
     home: {
       ...card.home!,
       propertyType: extra?.propertyType ?? card.home!.propertyType,
-      bedrooms: extra?.bedrooms && extra.bedrooms > 0 ? extra.bedrooms : card.home!.bedrooms,
+      bedrooms:
+        extra?.bedrooms != null && extra.bedrooms >= 0 ? extra.bedrooms : card.home!.bedrooms,
       bathrooms: extra?.bathrooms && extra.bathrooms > 0 ? extra.bathrooms : card.home!.bathrooms,
       squareFeet:
         extra?.squareFeet && extra.squareFeet > 0 ? extra.squareFeet : card.home!.squareFeet,

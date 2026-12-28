@@ -73,14 +73,17 @@ export function hasCompleteHomeDetails(value: unknown): boolean {
   const images = Array.isArray(detail.images)
     ? detail.images.filter((image): image is string => typeof image === "string")
     : [];
-  const facts = [detail.bedrooms, detail.bathrooms, detail.squareFeet, detail.yearBuilt].filter(
+  const hasBedroomCount =
+    (typeof detail.bedrooms === "number" && detail.bedrooms > 0) ||
+    (detail.propertyType === "Apartment" && detail.bedrooms === 0);
+  const facts = [detail.bathrooms, detail.squareFeet, detail.yearBuilt].filter(
     (fact) => typeof fact === "number" && fact > 0,
   );
   return (
     dedupeImageUrls(images).length >= 2 &&
     typeof detail.description === "string" &&
     detail.description.trim().length > 0 &&
-    facts.length >= 2
+    facts.length + Number(hasBedroomCount) >= 2
   );
 }
 
