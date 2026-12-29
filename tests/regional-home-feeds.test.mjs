@@ -113,15 +113,15 @@ test("address identities deduplicate source aliases without merging separate uni
     homeAddressIdentity({ ...b, address: "111 N Main St UNIT 2" }),
   );
 });
-test("the three provider subscriptions cover 45 searches and 255 detail attempts", () => {
+test("the three provider subscriptions cover 50 searches and 250 detail attempts", () => {
   const plan = homeFeedCapacity();
   assert.equal(plan.providers, 3);
-  assert.equal(plan.totalSearchCalls, 45);
-  assert.equal(plan.totalDetailCalls, 255);
-  assert.equal(plan.estimatedUsableHomes, 229);
+  assert.equal(plan.totalSearchCalls, 50);
+  assert.equal(plan.totalDetailCalls, 250);
+  assert.equal(plan.estimatedUsableHomes, 225);
   assert.deepEqual(
     plan.regions.map((r) => r.detailCalls),
-    [85, 80, 90],
+    [85, 75, 90],
   );
 });
 test("Redfin search IDs are namespaced, unit numbers are retained, and inactive records are excluded", () => {
