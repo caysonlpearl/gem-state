@@ -176,7 +176,7 @@ async function advanceHomeFeedFor(
 
   const searchKeys = HOME_FEED_REGIONS.filter((area) => area.provider === provider).flatMap((area) =>
     (["buy", "rent"] as const).flatMap((mode) =>
-      Array.from({ length: mode === "buy" ? area.salePages : 1 }, (_, index) => ({
+      Array.from({ length: mode === "buy" ? area.salePages : area.rentPages }, (_, index) => ({
         area,
         mode,
         page: index + 1,
@@ -340,7 +340,7 @@ export async function refreshOpenWebNinjaSearches() {
   const responses = await Promise.all(
     HOME_FEED_REGIONS.flatMap((area) =>
       (["buy", "rent"] as const).flatMap((mode) =>
-        Array.from({ length: mode === "buy" ? area.salePages : 1 }, (_, index) =>
+        Array.from({ length: mode === "buy" ? area.salePages : area.rentPages }, (_, index) =>
           searchArea("ID", area, mode, {
             forceRefresh: true,
             provider: area.provider,

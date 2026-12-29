@@ -13,6 +13,7 @@ export const HOME_FEED_REGIONS = [
     diameterMiles: 75,
     bounds: { south: 42.7, west: -117.5, north: 44.4, east: -115.4 },
     salePages: 2,
+    rentPages: 1,
   },
   {
     key: "eastern-idaho",
@@ -24,6 +25,7 @@ export const HOME_FEED_REGIONS = [
     diameterMiles: 100,
     bounds: { south: 41.95, west: -113.5, north: 44.7, east: -110.9 },
     salePages: 2,
+    rentPages: 1,
   },
   {
     key: "magic-valley",
@@ -35,6 +37,7 @@ export const HOME_FEED_REGIONS = [
     diameterMiles: 75,
     bounds: { south: 42, west: -115.4, north: 43.25, east: -113.5 },
     salePages: 0,
+    rentPages: 2,
   },
   {
     key: "north-idaho",
@@ -46,6 +49,7 @@ export const HOME_FEED_REGIONS = [
     diameterMiles: 150,
     bounds: { south: 47.0, west: -117.2, north: 49.1, east: -115.1 },
     salePages: 1,
+    rentPages: 1,
   },
 ] as const;
 
@@ -167,7 +171,7 @@ export function homeFeedCapacity({
   const regions = providers.map((provider) => {
     const areas = HOME_FEED_REGIONS.filter((area) => area.provider === provider);
     const searchCalls = cycles * areas.reduce(
-      (count, area) => count + area.salePages + (modes === 2 ? 1 : 0),
+      (count, area) => count + area.salePages + (modes === 2 ? area.rentPages : 0),
       0,
     );
     return {
