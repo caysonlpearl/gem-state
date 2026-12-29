@@ -980,11 +980,96 @@ function parseDealerCarSearchInventory(input: string, mapping: InventoryMapping)
   };
 }
 
+function parseAuction123Inventory(input: string, mapping: InventoryMapping): InventoryParseResult {
+  const parsed = parseCsv(input, { strictColumns: true });
+  const required = ["Dealer ID", "VIN", "Year", "Make", "Model", "Type", "Condition"];
+  if (required.some((field) => !parsed.headers.includes(field)))
+    throw Error("Auction123 export is missing required columns.");
+  if (
+    !mapping.__dealer_id ||
+    parsed.rows.some((row) => clean(row["Dealer ID"]) !== mapping.__dealer_id)
+  )
+    throw Error("Auction123 export does not match the configured dealership.");
+
+  const rows = parsed.rows.map((row) => {
+    const identifier = normalizeVin(clean(row.VIN));
+    const vin = identifier && /^[A-HJ-NPR-Z0-9]{17}$/.test(identifier) ? identifier : "";
+    const rawType = clean(row.Type);
+    const rawSubtype = clean(row["Sub Type"]);
+    const offRoadMotorcycle = /^motorcycles?$/i.test(rawType) && /^off[- ]road$/i.test(rawSubtype);
+    const type = offRoadMotorcycle ? "Dirt bike" : normalizePowersportsType(rawType);
+    const condition = clean(row.Condition).toLowerCase();
+    if (!identifier || !/^[A-Z0-9]+$/.test(identifier) || !type || !/^(new|used)$/.test(condition))
+      throw Error("Auction123 export contains an invalid unit ID, vehicle type, or condition.");
+
+    const make = powersportsMake(clean(row.Make));
+    const { model, trim } = powersportsModelAndTrim(make, type, clean(row.Model), clean(row.Trim));
+    const year = clean(row.Year);
+    const subtype = rawSubtype.toLowerCase();
+    const photos = clean(row["Image Urls"])
+      .split(/\s*[|;\n]\s*|,\s*(?=https?:\/\/)/i)
+      .map((url) =>
+        url
+          .trim()
+          .replace(/^http:\/\/images\.auction123\.com\//i, "https://images.auction123.com/"),
+      )
+      .filter(
+        (url) => /^https:\/\//i.test(url) && !/[?&](?:api_?key|key|token|access_token)=/i.test(url),
+      );
+
+    return {
+      source_record_key: identifier,
+      vin,
+      stock_number: clean(row["Stock Number"]),
+      make,
+      model,
+      trim,
+      year,
+      title: clean(row["Inventory Title"]) || [year, make, model, trim].filter(Boolean).join(" "),
+      description: clean(row["Inventory Description"]).replace(/<[^>]*>/g, " "),
+      price: clean(row["Internet Price"]),
+      msrp: clean(row["MSRP Price"]).replace(/[$,]/g, ""),
+      condition,
+      city: clean(mapping.__dealer_city),
+      state: clean(mapping.__dealer_state),
+      postal_code: clean(mapping.__dealer_postal_code),
+      mileage: clean(row.Mileage),
+      body_style: type,
+      transmission: clean(row.Transmission),
+      drivetrain: clean(row.Drivetrain),
+      exterior_color: clean(row["Exterior Color"] || row["Primary Color"]),
+      photos: [...new Set(photos)].slice(0, 80).join("|"),
+      category_slug: categoryForPowersportsType(type),
+      item_type: type,
+      powersports_subtype: offRoadMotorcycle
+        ? ""
+        : normalizePowersportsSubtype(
+            type,
+            subtype === "dual-purpose"
+              ? "Dual sport"
+              : subtype === "sport bike"
+                ? "Sport"
+                : rawSubtype,
+          ),
+      url: /^https:\/\//i.test(clean(row["Inventory URL"])) ? clean(row["Inventory URL"]) : "",
+    };
+  });
+  return {
+    ...normalizeInventoryRows(
+      rows,
+      { source_record_key: "source_record_key" },
+      { allowUnpriced: true },
+    ),
+    headers: parsed.headers,
+  };
+}
+
 export function parseAndNormalizeInventoryCsv(
   input: string,
   mapping: InventoryMapping = {},
 ): InventoryParseResult {
   if (mapping.__provider === "dealeron") return parseDealerOnInventory(input, mapping);
+  if (mapping.__provider === "auction123") return parseAuction123Inventory(input, mapping);
   if (mapping.__provider === "dealercarsearch")
     return parseDealerCarSearchInventory(input, mapping);
   if (mapping.__provider === "vauto") return parseVAutoInventory(input, mapping);

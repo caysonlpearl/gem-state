@@ -8,6 +8,7 @@ import {
 } from "../src/config/powersports.ts";
 import {
   inventorySnapshotRejection,
+  parseAndNormalizeInventoryCsv,
   parseAndNormalizeInventoryXml,
   recordsForDatabase,
 } from "../src/lib/dealer-inventory.ts";
@@ -43,6 +44,38 @@ const unit = ([type, subtype, make, model], id, status = "In Stock") => `<Unit i
   <Images><Image><Url>https://images.example/front.jpg</Url></Image><Image url="//images.example/side.jpg"/><Image>https://images.example/private.jpg?token=test</Image></Images></Unit>`;
 const xml = (entries) => `<Inventory><Units>${entries.join("")}</Units></Inventory>`;
 const parse = (document) => parseAndNormalizeInventoryXml(document, map);
+
+test("Auction123 distinguishes off-road motorcycles and keeps provider IDs out of the VIN field", () => {
+  const headers =
+    "Dealer ID,VIN,Year,Make,Model,Type,Sub Type,Condition,Internet Price,Image Urls,Invoice Price";
+  const road =
+    '20825,1HD1KBC15AB123456,2025,Honda,Trail125,MotorCycle,Dual-Purpose,Used,3999,"http://images.auction123.com/a.jpg,https://images.auction123.com/b.jpg",999';
+  const dirt =
+    "20825,7A5DF824D1774A7A8132,2026,Honda,CRF125F,MotorCycle,Off-Road,New,2999,https://images.auction123.com/c.jpg,899";
+  const mapping = { ...map, __provider: "auction123", __dealer_id: "20825" };
+  const result = parseAndNormalizeInventoryCsv([headers, road, dirt].join("\n"), mapping);
+  assert.equal(inventorySnapshotRejection(result, 2), null);
+  const [street, offRoad] = recordsForDatabase(result.records);
+  assert.equal(street.raw_record.powersports_subtype, "Dual sport");
+  assert.equal(street.price_cents, 399900);
+  assert.deepEqual(
+    street.media.map(({ media_url }) => media_url),
+    ["https://images.auction123.com/a.jpg", "https://images.auction123.com/b.jpg"],
+  );
+  assert.equal(offRoad.source_record_key, "7A5DF824D1774A7A8132");
+  assert.equal(offRoad.vin, null);
+  assert.equal(offRoad.raw_record.item_type, "Dirt bike");
+  assert.equal(offRoad.raw_record.category_slug, "motorcycles");
+  assert.equal(Object.hasOwn(street.raw_record, "Invoice Price"), false);
+  assert.throws(
+    () =>
+      parseAndNormalizeInventoryCsv(
+        [headers, road, dirt.replace("20825", "20826")].join("\n"),
+        mapping,
+      ),
+    /configured dealership/,
+  );
+});
 
 test("browse suggestions are type specific and cover the Honda gaps and major makes", () => {
   const motorcycle = powersportsTypesForCategory("motorcycles");
