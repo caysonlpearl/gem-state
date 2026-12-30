@@ -8,7 +8,12 @@ import * as jsx from "react/jsx-runtime";
 import { createClient } from "@supabase/supabase-js";
 import { withCatalogReadDeadline } from "../src/lib/catalog-read-deadline.ts";
 import { shortCache } from "../src/lib/short-cache.server.ts";
-import { homesFromSavedSearches } from "../src/lib/openwebninja-cache.ts";
+import {
+  hasCompleteHomeDetails,
+  homesFromSavedSearches,
+  propertyCacheFetchedAt,
+} from "../src/lib/openwebninja-cache.ts";
+import { dedupeImageUrls } from "../src/lib/openwebninja-contract.ts";
 import { listingPhotoUrl } from "../src/lib/listing-photo-url.ts";
 
 function compile(file, name, globals = {}) {
@@ -485,6 +490,40 @@ test("a failed saved-home read is evicted and successful empty inventory is not 
   assert.deepEqual(Array.from(await read()), []);
   assert.deepEqual(Array.from(await read()), []);
   assert.equal(requests, 2);
+});
+
+test("the public home detail summary verifies studios with no square footage", async () => {
+  const photos = ["https://images.example/studio.jpg", "https://images.example/bathroom.jpg"];
+  const database = createClient("https://fixture.invalid", "fixture-key", {
+    auth: { persistSession: false },
+    global: {
+      fetch: async (url) => {
+        const fields = new URL(url).searchParams.get("select").split(",");
+        const row = {
+          cache_key: '{"v":4,"kind":"property","id":"123"}',
+          expires_at: new Date(Date.now() + 60000).toISOString(),
+          "images:payload->images": photos,
+          "description:payload->description": "A studio with a private bathroom.",
+          "propertyType:payload->propertyType": "Apartment",
+          "bedrooms:payload->bedrooms": 0,
+          "bathrooms:payload->bathrooms": 1,
+        };
+        return Response.json([
+          Object.fromEntries(fields.map((field) => [field.split(":")[0], row[field]])),
+        ]);
+      },
+    },
+  });
+  const read = compile("../src/lib/openwebninja.server.ts", "completeHomeCacheEntries", {
+    cacheDb: () => database,
+    shortCache: (_key, _ttl, load) => load(),
+    PUBLIC_PAGE_CACHE_MS: 60000,
+    hasCompleteHomeDetails,
+    propertyCacheFetchedAt,
+    dedupeImageUrls,
+  });
+  const entries = await read();
+  assert.equal(entries.get("123")?.imageUrl, photos[0]);
 });
 
 test("property-detail cache outages are not presented as a missing description and never call the provider", async () => {
