@@ -46,7 +46,9 @@
     "test:marketplace:ui": "node scripts/marketplace-interactions-ui.mjs"
   },
   "overrides": {
-    "rolldown": "1.1.8"
+    "rolldown": "1.1.8",
+    "htmlparser2": "^12.0.0",
+    "domutils": "4.1.2"
   },
   "dependencies": {
     "@cf-wasm/photon": "0.4.0",
@@ -102,7 +104,7 @@
     "embla-carousel-react": "^8.6.0",
     "entities": "^4.5.0",
     "fast-xml-parser": "^5.11.2",
-    "htmlparser2": "^10.1.0",
+    "htmlparser2": "^12.0.0",
     "image-size": "2.1.0",
     "input-otp": "^1.4.2",
     "leaflet": "^1.9.4",
