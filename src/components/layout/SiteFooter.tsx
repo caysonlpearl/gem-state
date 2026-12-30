@@ -45,7 +45,18 @@ export function SiteFooter() {
   return (
     <footer className="mt-10 border-t border-border bg-secondary/45">
       <div className="mx-auto max-w-[1400px] px-4 py-5 sm:px-8 sm:py-6">
-        <p className="mb-1 text-sm font-semibold text-foreground">{brand.tagline}</p>
+        <p className="mb-1 flex items-center gap-2 text-sm font-semibold text-foreground">
+          <span>{brand.tagline}</span>
+          <img
+            src="/images/brand/bluebird-footer-peeking-mascot.webp"
+            alt=""
+            width={40}
+            height={23}
+            loading="lazy"
+            decoding="async"
+            className="h-auto w-10 shrink-0"
+          />
+        </p>
         <nav aria-label="Footer quick links" className="flex flex-wrap gap-x-6 gap-y-0.5">
           <Link to="/create-listing" className={quickLinkClass} {...pinned}>
             Post a listing
