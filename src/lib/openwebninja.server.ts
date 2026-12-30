@@ -273,7 +273,7 @@ async function completeHomeCacheEntries(): Promise<
       db
         .from("openwebninja_cache")
         .select(
-          "cache_key,expires_at,images:payload->images,description:payload->description,bedrooms:payload->bedrooms,bathrooms:payload->bathrooms,squareFeet:payload->squareFeet,yearBuilt:payload->yearBuilt",
+          "cache_key,expires_at,images:payload->images,description:payload->description,propertyType:payload->propertyType,bedrooms:payload->bedrooms,bathrooms:payload->bathrooms,squareFeet:payload->squareFeet,yearBuilt:payload->yearBuilt",
         )
         .like("cache_key", '%"kind":"property"%')
         .limit(5000),
